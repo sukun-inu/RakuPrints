@@ -741,14 +741,20 @@ MUTS = [
     (
         "印刷していないときも断り、更新が入らず、パソコンも切れない",
         P,
-        "        if self._pending_jobs or self._is_printing():\n",
+        "        if self._pending_jobs or self._is_printing() or self._telling_failure:\n",
         "        if True:\n",
     ),
     (
         "［印刷開始］を押したのに、向きを調べている途中で、窓ごと消える",
         P,
+        "        if self._pending_jobs or self._is_printing() or self._telling_failure:\n",
+        "        if self._is_printing() or self._telling_failure:\n",
+    ),
+    (
+        "失敗の知らせが、だれも読まないうちに、更新で消える",
+        P,
+        "        if self._pending_jobs or self._is_printing() or self._telling_failure:\n",
         "        if self._pending_jobs or self._is_printing():\n",
-        "        if self._is_printing():\n",
     ),
     # --- 右の設定のうち、窓に並べないと確かめられないもの ---
     (

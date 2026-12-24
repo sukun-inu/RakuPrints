@@ -309,6 +309,19 @@ class FailuresTest(PrintingTestCase):
         [call] = opened.call_args_list
         self.assertEqual(Path(call.args[0].toLocalFile()), self.context.log_path)
 
+    def test_a_failure_that_nobody_has_read_keeps_the_app_open(self):
+        """席を外しているあいだに会社が新しい版を入れると、知らせごと消えて、出ていない書類があることに気づけない。"""
+        answers = []
+
+        def away(_box):
+            wait_until(lambda: self.window._executor is None)
+            answers.append(self.may_close())
+
+        self.answer(QtWidgets.QMessageBox, away)
+        self.print_all()
+        self.assertEqual(answers, [False])
+        self.assertTrue(self.may_close())
+
     def test_a_failure_of_a_file_no_longer_listed_is_still_told(self):
         """理由も名前も分からなくても、「失敗した」ことだけは伝える。"""
         self.window._on_job_failed("もう無い")

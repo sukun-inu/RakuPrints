@@ -1112,9 +1112,9 @@ class MainWindow(QtWidgets.QMainWindow):
         """Windows が「閉じてよいか」と聞いてきた。会社の配布ソフトが新しい版を入れに来たときと、パソコンを切るとき。
 
         断らないと、Qt は、開いている窓を手前から閉じる。［印刷中］の窓を閉じるのは ［キャンセル］ と同じなので、残りの
-        紙が出ない。
+        紙が出ない。失敗の知らせも、だれも読まないうちに消えて、出ていない書類があることに気づけない。
         """
-        if self._pending_jobs or self._is_printing():
+        if self._pending_jobs or self._is_printing() or self._telling_failure:
             session.cancel()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:

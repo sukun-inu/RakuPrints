@@ -293,8 +293,14 @@ class InstallFromTheCompanyTest(TrialTestCase):
             self.addCleanup(winreg.DeleteKey, winreg.HKEY_LOCAL_MACHINE, rf"{key}\{name}")
 
     @unittest.skipUnless(ON_RUNNER, "prints, and pretends to be the Word of this computer")
-    def test_nothing_is_installed_until_the_printing_is_done(self):
+    def test_nothing_is_installed_until_the_result_has_been_read(self):
         """途中で閉じたり、［キャンセル］と同じに扱ったりすると、残りの紙が出ないまま、だれも気づかない。"""
+
+        def refused() -> None:
+            self.assertNotEqual(self.install(NEW), 0)
+            self.assertEqual((self.registered(), self.product_version()), (OLD, OLD))
+            self.assertEqual(self.in_the_folder(), ["RakuPrint.exe", f"app-{OLD}"])
+
         self.silent_word()
         letter = self.work / "手紙.docx"
         letter.touch()
@@ -303,12 +309,13 @@ class InstallFromTheCompanyTest(TrialTestCase):
             self.add_file(window.pid, path)
         self.press(window.pid, "印刷開始")
         self.wait_for_text(window.pid, "印刷中: 手紙.docx")
-        self.assertNotEqual(self.install(NEW), 0)
-        self.assertEqual((self.registered(), self.product_version()), (OLD, OLD))
-        self.assertEqual(self.in_the_folder(), ["RakuPrint.exe", f"app-{OLD}"])
+        refused()
         self.assertIn("印刷中: 手紙.docx", self.texts(window.pid).splitlines())
         self.wait_for_cell(window.pid, "完了", 180)  # 手紙はあきらめて、次の書類が出た
-        # 一度断ったあと、断り続けない。手紙が出なかったことを知らせる窓が、開いたままでも。
+        # 手紙が出なかったことを知らせる窓が、まだ開いている。
+        refused()
+        self.press(window.pid, "閉じる")
+        # 断ったあと、断り続けない。
         self.assertEqual(self.install(NEW), 0)
         self.assertEqual(window.wait(60), 0)
         self.assertEqual((self.registered(), self.product_version()), (NEW, NEW))
