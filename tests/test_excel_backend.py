@@ -2,9 +2,8 @@
 
 import itertools
 import unittest
-from types import SimpleNamespace
 
-from app.backend import excel_backend, office_utils
+from app.backend import excel_backend, printer_utils
 from app.backend.excel_backend import ExcelBackend
 from app.model.print_job import FileType, PrintJob
 from tests.fake_office import EXCEL_CONSTANTS, SLIPS, USUAL, ComError, OfficeTestCase, Sheet, Workbook
@@ -63,11 +62,15 @@ class PrinterAndCopiesTest(ExcelBackendTest):
         self.assertEqual({printer for _, _, printer in self.printed()}, {USUAL})
         self.assertNotIn("ActivePrinter", " ".join(self.office.log))
 
-    def test_the_usual_printer_is_not_named_to_excel_when_the_usual_one_is_wanted(self):
-        """Excel は共有プリンターの名前を受け付けないことがある。いつものプリンターでよいなら、名指しせずに出せる。"""
-        self.office.refused_printers = {USUAL, f"{USUAL} on USB001"}
-        self.office.win32print.refused_as_default = {USUAL}
-        self.context.settings.use_default_printer = True
+    def test_a_printer_that_excel_has_already_chosen_is_not_named_again(self):
+        """選ぶたびに、Excel は、そのプリンターへ聞きに行く。共有プリンターだと、1 件ごとに何秒もかかる。"""
+        self.print(printer_name=USUAL)
+        self.assertEqual({printer for _, _, printer in self.printed()}, {USUAL})
+        self.assertNotIn("ActivePrinter", " ".join(self.office.log))
+
+    def test_the_usual_printer_is_named_when_excel_has_chosen_another_one(self):
+        """アドインが、起きたときに選び直していることがある。確かめずに任せると、そちらへ出る。"""
+        self.office.printer_excel_starts_with = SLIPS
         self.print(printer_name=USUAL)
         self.assertEqual({printer for _, _, printer in self.printed()}, {USUAL})
 
@@ -77,34 +80,38 @@ class PrinterAndCopiesTest(ExcelBackendTest):
         self.print(printer_name=SLIPS)
         self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
 
-    def test_a_printer_chosen_by_name_is_named_even_if_it_is_the_usual_one_now(self):
-        """名指しで選んだなら Excel にも名指しで伝える（Excel は、前に使ったプリンターを覚えていることがある）。"""
-        self.context.settings.use_default_printer = False
-        self.print(printer_name=USUAL)
-        self.assert_order(f"ActivePrinter {USUAL}", "PrintOut")
-
-    def test_excel_is_told_the_printer_together_with_its_port(self):
-        """Excel は「名前 on ポート」の形しか受け取らないことがある。ポートが 2 つなら、はじめの 1 つ。"""
-        self.office.refused_printers = {SLIPS}
+    def test_excel_is_told_the_printer_the_way_excel_writes_it(self):
+        """これで通れば、Windows の既定のプリンターを変えずに済む。"""
         self.print(printer_name=SLIPS)
-        self.assert_order(f"ActivePrinter {SLIPS} on LPT1:", "PrintOut")
-        self.assertNotIn("SetDefaultPrinter", " ".join(self.office.log))
-        self.assertEqual(" ".join(self.office.log).count("ActivePrinter"), 1, "渡す相手がいないのに、選び直さない")
+        told = [line for line in self.office.log if "Printer" in line]
+        self.assertEqual(told, [f"ActivePrinter {SLIPS} on Ne01:"], "選ぶのは、1 度だけ")
 
-    def test_the_plain_name_is_tried_when_excel_refuses_the_name_with_the_port(self):
-        """ポートの書き方は PC によって違う。名前だけで通るなら、いつものプリンターを変えずに済ませる。"""
-        self.office.refused_printers = {f"{SLIPS} on LPT1:"}
-        self.print(printer_name=SLIPS)
+    def test_other_ways_to_write_it_are_tried_when_excel_refuses(self):
+        """書き方は PC によって違う。どれか 1 つで通るなら、既定のプリンターを変えずに済ませる。"""
+        ways = [f"{SLIPS} on Ne01:", f"{SLIPS} on LPT1:", SLIPS]
+        for refused in (1, 2):
+            with self.subTest(refused=refused):
+                self.office.log.clear()
+                self.office.refused_printers = set(ways[:refused])
+                self.print(printer_name=SLIPS)
+                told = [line for line in self.office.log if "Printer" in line]
+                self.assertEqual(told, [f"ActivePrinter {ways[refused]}"])
         self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
-        self.assertNotIn("SetDefaultPrinter", " ".join(self.office.log))
+
+    def test_another_window_waits_until_this_file_is_done(self):
+        """起きたばかりの Excel は、そのときの既定のプリンターを選んでいる。もう 1 つの窓が借りたものでは、困る。"""
+        self.log_the_turns()
+        self.print(printer_name=USUAL)
+        self.assert_order("WaitForSingleObject", "DispatchEx", "Quit", "ReleaseMutex")
 
 
 class BorrowedDefaultPrinterTest(ExcelBackendTest):
-    """Excel がどちらの名前も断ったら、Windows の「いつものプリンター」を一瞬だけ差し替えて印刷する。"""
+    """Excel がどう書いても断ったら、Windows の「いつものプリンター」を一瞬だけ差し替えて印刷する。"""
 
     def setUp(self):
         super().setUp()
-        self.office.refused_printers = {SLIPS, f"{SLIPS} on LPT1:"}
+        for name in (USUAL, SLIPS):
+            self.office.refused_printers |= {name, *printer_utils.excel_printer_names(name)}
 
     def test_the_usual_printer_is_swapped_only_while_printing(self):
         """戻し忘れると、その日からほかのソフトの印刷が全部、伝票プリンターに出る。閉じるのを待つあいだも、同じ。"""
@@ -120,6 +127,13 @@ class BorrowedDefaultPrinterTest(ExcelBackendTest):
             self.print(printer_name=SLIPS)
         self.assertIn(f"SetDefaultPrinter {SLIPS}", self.office.log)
         self.assertEqual(self.office.win32print.default, USUAL)
+
+    def test_the_usual_printer_is_not_touched_when_it_is_the_one_wanted(self):
+        """名指しできなくても、いつものプリンターへ出すだけなら、何も変えなくてよい。"""
+        self.office.win32print.without_number = {USUAL}  # Excel の答えとは、書き方が違う
+        self.print(printer_name=USUAL)
+        self.assertEqual({printer for _, _, printer in self.printed()}, {USUAL})
+        self.assertNotIn("SetDefaultPrinter", " ".join(self.office.log))
 
     def test_nothing_is_printed_when_the_printer_cannot_be_selected_at_all(self):
         """選べなかったのに印刷すると、違うプリンターに出る。出さずに、どうすればよいかを伝える。
@@ -406,26 +420,22 @@ class CleanUpTest(ExcelBackendTest):
         self.assertEqual([app.running for app in self.office.apps], [True, True])
 
     def test_an_excel_that_is_handed_over_prints_to_the_usual_printer(self):
-        """伝票プリンターを選んだまま渡すと、利用者が自分の表を印刷したときに、そちらへ出る。"""
+        """伝票プリンターを選んだまま渡すと、利用者が自分の表を印刷したときに、そちらへ出る。
+
+        もう打ち始めていて、断られても、答えるまで聞き直す。
+        """
         self.office.opened_by_the_user[BOOK] = "書類"
+        self.office.files[BOOK].typing_after = [False] * 3
         self.print(printer_name=SLIPS)
         self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
-        self.assertEqual(self.office.apps[0].ActivePrinter, USUAL)
+        self.assertEqual(self.office.apps[0].ActivePrinter, f"{USUAL} on Ne00:")
 
     def test_the_window_does_not_freeze_for_an_excel_that_is_being_typed_into(self):
         """シートの名前は、画面を止めて読む。セルに打っている途中の Excel を何十秒も待つと、「応答なし」になる。"""
-
-        class TypedInto(Workbook):
-            def Close(self, SaveChanges=None) -> None:
-                super().Close(SaveChanges)
-                self.app.answers = itertools.repeat(False)
-
-        waits: list[float] = []
-        self.patch(office_utils, "time", SimpleNamespace(monotonic=lambda: sum(waits), sleep=waits.append))
-        self.office.files[BOOK] = TypedInto(Sheet("売上"))
+        self.office.files[BOOK].typing_after = itertools.repeat(False)
         self.office.opened_by_the_user[BOOK] = "書類"
-        self.assertEqual(self.backend.list_sheets(BOOK), ["売上"])
-        self.assertTrue(1 < sum(waits) < 3, waits)
+        self.assertEqual(self.backend.list_sheets(BOOK), ["売上", "経費", "メモ"])
+        self.assertTrue(1 < self.office.waited < 3, self.office.waited)
         self.office.apps.clear()  # 答えないままなので、確認の窓は戻せていない
 
     def test_trouble_while_closing_neither_fails_a_printed_job_nor_leaves_excel_behind(self):

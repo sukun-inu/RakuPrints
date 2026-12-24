@@ -24,21 +24,22 @@ _BUSY = (winerror.RPC_E_CALL_REJECTED, winerror.RPC_E_SERVERCALL_RETRYLATER, -21
 _PATIENCE = 30
 
 
-def hand_over(app, patience: float = _PATIENCE) -> bool:
+def hand_over(app, printer: str = "", patience: float = _PATIENCE) -> bool:
     """利用者の書類が入ってきていたら、その Excel か Word を利用者に渡して、True を返す。あとは、もう使わない。
 
+    `printer` は、選び直してから渡すプリンター。印刷のために変えたままだと、利用者の次の印刷が、そちらへ出る。
     落ちたか、最後まで断り続けたときは、例外のまま返す。それも、もう使えない。
     """
     if not _until_it_answers(lambda: _in_use(app), patience):
         return False
-    _until_it_answers(lambda: _give_back(app), patience)
+    _until_it_answers(lambda: _give_back(app, printer), patience)
     return True
 
 
-def quit_office(app, patience: float = _PATIENCE) -> bool:
+def quit_office(app, printer: str = "", patience: float = _PATIENCE) -> bool:
     """使い終わった Excel か Word を終わらせる。中に利用者の書類が無いと確かめられたときだけ、True を返す。"""
     try:
-        if hand_over(app, patience):
+        if hand_over(app, printer, patience):
             return False
     except Exception:
         return False  # 確かめないまま終わらせると、打ちかけの書類ごと消すかもしれない
@@ -55,10 +56,12 @@ def _in_use(app) -> bool:
     return documents.Count > 0 or app.ProtectedViewWindows.Count > 0
 
 
-def _give_back(app) -> None:
+def _give_back(app, printer: str) -> None:
     app.DisplayAlerts = True  # 止めたままだと、利用者が閉じるときに、保存するかを聞かれない
     with contextlib.suppress(AttributeError):  # Word では変えられない（窓が出ていれば残る）
         app.UserControl = True  # このアプリが手を放しても、終わらない
+    if printer:
+        app.ActivePrinter = printer
 
 
 def _until_it_answers(ask: Callable[[], T], patience: float) -> T:

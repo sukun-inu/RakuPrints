@@ -87,7 +87,7 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 - `ppt_backend.py` - COM automation for PowerPoint files.
 - `office_utils.py` - How Excel and Word are ended. A document the user opens meanwhile lands in our hidden Excel or Word; then it is handed over instead (Excel refuses every call while a cell is being typed into, so it is asked again). Never call `Quit()` on them directly.
 - `pdf_draw.py` - How a PDF page is drawn, and how a damaged PDF is recognised. Used by the worker and the preview.
-- `printer_utils.py` - Windows printer enumeration and management via `win32print`. Anything that changes the Windows default printer (choosing a printer in Word does) belongs inside `default_printer_lent_to()`.
+- `printer_utils.py` - Windows printer enumeration and management via `win32print`. Anything that changes the Windows default printer (choosing a printer in Word does) belongs inside `default_printer_lent_to()`; it puts the printer back and makes two open windows take turns. Excel only takes a printer in its own spelling (`excel_printer_names()`).
 
 **UI (`app/ui/`)**
 - `main_window.py` - Main application window with file list, settings panel, and menu bar.

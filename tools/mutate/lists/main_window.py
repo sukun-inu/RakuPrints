@@ -772,14 +772,20 @@ MUTS = [
     ),
     # --- パソコンが切れるとき ---
     ("パソコンが切れることを、聞いていない", P, "        app.aboutToQuit.connect(self._on_quitting)\n", ""),
-    ("送っている 1 件を待たずに消える", P, "            self._executor.wait(_LAST_FILE_MS)\n", ""),
+    ("送っている 1 件を待たずに消える", P, "if not self._executor.wait(_LAST_FILE_MS):", "if True:"),
+    (
+        "待ち切れなかった 1 件が借りたプリンターを、戻さない",
+        P,
+        "                put_default_printer_back()\n",
+        "                pass\n",
+    ),
     ("止まった Word を、いつまでも待つ", P, "self._executor.wait(_LAST_FILE_MS)", "self._executor.wait()"),
     ("Windows が待ち切れない", P, "_LAST_FILE_MS = 4000", "_LAST_FILE_MS = 40000"),
     (
         "消える間際に、次の 1 件を送り始める",
         P,
-        "            self._executor.request_cancel()\n            self._executor.wait(",
-        "            self._executor.wait(",
+        "            self._executor.request_cancel()\n            if not self._executor.wait(",
+        "            if not self._executor.wait(",
     ),
     (
         "印刷していないときに、終わり際で落ちる",

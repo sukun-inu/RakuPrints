@@ -29,10 +29,23 @@ MUTS = [
         "    with contextlib.nullcontext():",
     ),
     (
+        "この印刷のプリンターを選んだまま渡す",
+        P,
+        "    if printer:\n        app.ActivePrinter = printer\n",
+        "",
+    ),
+    ("何も選んでいないのに、プリンターを選び直す", P, "    if printer:\n", "    if True:\n"),
+    (
+        "プリンターを選び直せないと、確認の窓を止めたまま渡す",
+        P,
+        "    app.DisplayAlerts = True  #",
+        "    if printer:\n        app.ActivePrinter = printer\n    app.DisplayAlerts = True  #",
+    ),
+    (
         "渡したことを、呼んだ側に言わない",
         P,
-        "        if hand_over(app, patience):\n            return False\n",
-        "        if hand_over(app, patience):\n            return True\n",
+        "        if hand_over(app, printer, patience):\n            return False\n",
+        "        if hand_over(app, printer, patience):\n            return True\n",
     ),
     (
         "答えない Excel を、自分だけのものと言う",
@@ -54,7 +67,7 @@ MUTS = [
     (
         "確認の窓を戻すのを断られると、そこで諦める",
         P,
-        "    _until_it_answers(lambda: _give_back(app), patience)\n",
-        "    _give_back(app)\n",
+        "    _until_it_answers(lambda: _give_back(app, printer), patience)\n",
+        "    _give_back(app, printer)\n",
     ),
 ]

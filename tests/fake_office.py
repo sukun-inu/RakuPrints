@@ -28,7 +28,10 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
   （か "保護ビュー"）で、このアプリが path を開いている間に、利用者の書類がその Office に入ってきて、窓が出る。それごと
   終わらせたり、確認の窓を止めたまま渡したりしていないかは、テストが終わるときに必ず確かめる
 - 利用者がセルに打っているあいだ、Excel は、何を頼んでも断る（これも Microsoft の説明）。Word も、窓を出して返事を
-  待っているあいだは、同じ。`app.answers = iter([False] * 3)` で、次の 3 回を断る
+  待っているあいだは、同じ。`app.answers = iter([False] * 3)` で、次の 3 回を断る。文書の `typing_after` に書くと、その
+  文書を閉じた直後からになる。聞き直すあいだの時計は偽物で、待った秒数が `office.waited` に残る
+- Excel は、プリンターを自分の書き方（「名前 on Ne01:」）で答える。番号は、Windows が利用者ごとに付けたもので、
+  プリンターのポート（USB001 など）とは違う。ほかの書き方を受け取るかは、PC によって違う（`refused_printers`）
 - Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
@@ -45,7 +48,9 @@ from pathlib import PureWindowsPath
 from types import ModuleType, SimpleNamespace
 from typing import Any, Iterable, Iterator
 
-from app.backend import printer_utils
+import win32event
+
+from app.backend import office_utils, printer_utils
 from app.model.print_job import DuplexMode, FileType, PrintJob
 from tests.support import AppTestCase
 
@@ -108,6 +113,7 @@ class FakeWin32Print:
     def __init__(self, log: list[str]) -> None:
         self._log = log
         self.ports = {USUAL: "USB001", SLIPS: "LPT1:, LPT2:"}
+        self.without_number: set[str] = set()
         self.default = USUAL
         self.papers: dict[str, list[str]] = {}
         self.refused_as_default: set[str] = set()
@@ -122,6 +128,16 @@ class FakeWin32Print:
             for name in self.ports
             if flags & (shared if name.startswith("\\\\") else local)
         ]
+
+    def number(self, name: str) -> str:
+        """Windows が付けた番号。Excel は、これで呼ぶ。"""
+        return f"Ne{list(self.ports).index(name):02}:" if name in {*self.ports} - self.without_number else ""
+
+    def GetProfileVal(self, section: str, name: str, default: str) -> str:
+        """これだけは win32api のもの。"""
+        if section != "Devices":
+            raise ComError("聞いている所が違います")
+        return f"winspool,{self.number(name)}" if self.number(name) else default
 
     def GetDefaultPrinter(self) -> str:
         if not self.default:
@@ -193,11 +209,13 @@ class OfficeFile:
     is_open = False
     read_only = False
     closed_with: Any = None  # Close に渡された「保存するか」
+    typing_after: Iterable[bool] = ()  # 閉じた直後に、利用者が打ち始める。頼みごとに、答えるか
 
     def _close(self, save_changes: Any) -> None:
         self.closed_with = save_changes
         self.is_open = False
         self.app.office.log.append("Close")
+        self.app.answers = iter(self.typing_after)
         if self.close_error is not None:
             raise self.close_error
 
@@ -354,10 +372,7 @@ class FakeApp:
 
     def effective_printer(self) -> str:
         """この瞬間に印刷したら出てくるプリンター。何も選んでいなければ、Windows の「いつものプリンター」。"""
-        ports = self.office.win32print.ports
-        return (
-            self.printer if self.printer in ports else self.printer.split(" on ")[0]
-        ) or self.office.win32print.default
+        return self.printer or self.office.win32print.default
 
     def choose(self, name: str) -> None:
         if name in self.office.refused_printers:
@@ -445,7 +460,24 @@ class SeparateApp(FakeApp):
 
 
 class ExcelApp(SeparateApp):
-    ActivePrinter = property(FakeApp.effective_printer, FakeApp.choose)
+    def __init__(self, office: FakeOffice) -> None:
+        super().__init__(office)
+        self.printer = office.printer_excel_starts_with
+
+    def active_printer(self) -> str:
+        name = self.effective_printer()
+        return f"{name} on {self.office.win32print.number(name)}"
+
+    def choose(self, name: str) -> None:
+        windows = self.office.win32print
+        for printer, ports in windows.ports.items():
+            if name in (printer, *(f"{printer} on {end}" for end in (windows.number(printer), ports.split(",")[0]))):
+                super().choose(name)
+                self.printer = printer
+                return
+        raise ComError("ActivePrinter プロパティを設定できません。")
+
+    ActivePrinter = property(active_printer, choose)
     UserControl = False  # このままだと、手を放したときに終わる
 
     @property
@@ -529,15 +561,25 @@ class FakeOffice:
         self.apps: list[Any] = []
         self.not_installed: set[str] = set()
         self.refused_printers: set[str] = set()
+        self.printer_excel_starts_with = ""  # 起きたときから選んであるもの。空なら、Windows の既定
         self.users_presentations = 0  # 利用者が自分で開いている資料の数
         self.users_powerpoint = False  # 資料は無くても、利用者の PowerPoint の窓が出ている
         self.other_presentations = 0  # このアプリの別の仕事が、窓を出さずに開いている資料の数
         self.opened_by_the_user: dict[str, str] = {}  # このファイルを開いている間に、利用者が開いたもの
         self.quit_error: Exception | None = None  # 終わりはするが、エラーも返す
         self.background: Iterator[int] = iter(())  # Word の「裏で印刷中の数」。尽きたら 0
+        self.waited = 0.0  # 断られて、聞き直すまでに待った秒数
         self.constants = SimpleNamespace()
         self.win32print = FakeWin32Print(self.log)
         self._com_users: dict[int, int] = {}
+
+    def wait(self, seconds: float) -> None:
+        if seconds <= 0:
+            self.problems.append("休まずに聞き続けた（CPU を使い切る）")
+        self.waited += seconds or 1
+        if self.waited > 1000:
+            self.problems.append("いつまでも待っている")
+            raise ComError("テストを終わらせる")
 
     def generate_constants(self) -> None:
         """makepy を動かしたことのある PC にする（xlPaperA4 などの名前が引ける）。"""
@@ -580,6 +622,8 @@ class FakeOffice:
                 found.append(f"確認の窓を止めたまま、返した: {type(app).__name__}")
             elif app.running and app.guests and not app.UserControl:
                 found.append(f"手を放すと、利用者の書類ごと終わる: {type(app).__name__}")
+            elif app.running and app.guests and app.effective_printer() != self.win32print.default:
+                found.append(f"この印刷のプリンターを選んだまま、渡した: {type(app).__name__}")
         found += ["CoInitialize と CoUninitialize の数が合わない"] if any(self._com_users.values()) else []
         found += [f"閉じていないプリンター: {name}" for name in self.win32print.open_handles]
         return found
@@ -600,12 +644,24 @@ class OfficeTestCase(AppTestCase):
         self.replace_module("win32com", package)
         self.replace_module("win32com.client", client)
         self.replace_module("win32print", self.office.win32print)
+        self.patch(office_utils, "time", SimpleNamespace(monotonic=lambda: self.office.waited, sleep=self.office.wait))
+        self.patch(printer_utils, "win32api", SimpleNamespace(GetProfileVal=self.office.win32print.GetProfileVal))
         # 同じ PC で並んで動くほかのテストや、本物のらーく印刷と、順番を待ち合わない。
         self.patch(printer_utils, "_LENT_MUTEX", f"RakuPrintTest-{os.getpid()}")
+        self.patch(printer_utils, "_LENT_NOTE", f"RakuPrintTestNote-{os.getpid()}")
+        self.patch(printer_utils, "_wait_ms", printer_utils._LENT_WAIT_MS)
 
     def tearDown(self) -> None:
         self.assertEqual(self.office.leftovers(), [])
         super().tearDown()
+
+    def log_the_turns(self) -> None:
+        """既定のプリンターを借りる順番を、取ったときと、渡したときも、`office.log` に書く。"""
+        for name in ("WaitForSingleObject", "ReleaseMutex"):
+            real = getattr(win32event, name)
+            self.patch(
+                win32event, name, lambda *args, name=name, real=real: self.office.log.append(name) or real(*args)
+            )
 
     def replace_module(self, name: str, module: Any) -> None:
         """`import name` で得られるものを差し替える。None を渡すと「入っていない」になる。

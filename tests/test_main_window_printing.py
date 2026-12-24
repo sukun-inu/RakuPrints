@@ -235,12 +235,17 @@ class WhilePrintingTest(PrintingTestCase):
         self.assertEqual(self.backends.files(), ["a.pdf", "b.pdf"], "残りは、送り始めない")
 
     def test_a_file_that_hangs_does_not_hold_up_the_pc(self):
-        """見えない Word が何かを聞いて止まっている。待ち切ろうとすると、Windows に「応答していません」と言われる。"""
+        """見えない Word が何かを聞いて止まっている。待ち切ろうとすると、Windows に「応答していません」と言われる。
+
+        その Word のために借りた既定のプリンターは、戻してから消える。
+        """
+        put_back = self.patch(main_window, "put_default_printer_back")
         self.start_and_stop_at_b()
         self.assertLess(main_window._LAST_FILE_MS, 5000)
         self.patch(main_window, "_LAST_FILE_MS", 50)
         self.window._on_quitting()
         self.assertTrue(self.executors[0].isRunning())
+        put_back.assert_called_once_with()
         self.finish()
 
     def test_nothing_can_be_changed_or_started_twice(self):

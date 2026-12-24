@@ -43,13 +43,23 @@ class PrintingTest(WordBackendTest):
         self.assertEqual(self.printed(), [("案内状.docx", 2, USUAL)])
 
     def test_the_usual_printer_of_windows_is_the_same_as_before(self):
-        """Word でプリンターを選ぶと、Windows の既定も変わる。次に足すファイルも、ほかのアプリも、そちらへ出る。"""
+        """Word でプリンターを選ぶと、Windows の既定も変わる。次に足すファイルも、ほかのアプリも、そちらへ出る。
+
+        閉じるところで、Word が止まることがある。戻すのは、その前。
+        """
         self.print(printer_name=SLIPS)
+        self.assert_order("PrintOut", f"SetDefaultPrinter {USUAL}", "Close")
         self.assertEqual(self.office.win32print.default, USUAL)
         self.put(Document(print_error=ComError("プリンターがオフラインです")))
         with self.assertRaisesRegex(ComError, "オフライン"):
             self.print(printer_name=SLIPS)
         self.assertEqual(self.office.win32print.default, USUAL)
+
+    def test_another_window_waits_until_this_file_is_done(self):
+        """もう 1 つの窓の印刷が重なると、どちらの Word も、あとから選んだプリンターへ出しかねない。"""
+        self.log_the_turns()
+        self.print(printer_name=USUAL)
+        self.assert_order("WaitForSingleObject", "DispatchEx", "Quit", "ReleaseMutex")
 
     def test_the_usual_printer_is_not_set_again_when_it_has_not_changed(self):
         """決め直すと、Windows が開いている窓の全部に知らせるので、件数の分だけ、ほかのアプリがちらつく。"""

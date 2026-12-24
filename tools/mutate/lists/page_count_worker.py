@@ -121,6 +121,7 @@ MUTS = [
         "        if app is not None and not hand_over(app):\n",
         "        if app is not None and (app.Visible, True):\n",
     ),
+    ("打っている途中の Excel を、1 度で諦める", P, "not hand_over(app):", "not hand_over(app, patience=0):"),
     ("隠したシートまで数える", P, " if sheet.Visible == -1]", "]"),
     ("グラフだけのシートを数えない", P, "total = int(workbook.Charts.Count)", "total = 0"),
 ]

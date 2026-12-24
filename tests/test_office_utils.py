@@ -5,11 +5,19 @@
 
 import itertools
 import unittest
-from types import SimpleNamespace
 
-from app.backend import office_utils
 from app.backend.office_utils import quit_office
-from tests.fake_office import Document, OfficeTestCase, Refused, SeparateApp, Sheet, Workbook
+from tests.fake_office import (
+    SLIPS,
+    USUAL,
+    ComError,
+    Document,
+    OfficeTestCase,
+    Refused,
+    SeparateApp,
+    Sheet,
+    Workbook,
+)
 
 
 class QuitOfficeTest(OfficeTestCase):
@@ -18,13 +26,6 @@ class QuitOfficeTest(OfficeTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.office.CoInitialize()
-        self.waited = 0.0
-        self.patch(office_utils, "time", SimpleNamespace(monotonic=lambda: self.waited, sleep=self.wait))
-
-    def wait(self, seconds: float) -> None:
-        self.assertGreater(seconds, 0, "休まずに聞き続けると、CPU を使い切る")
-        self.waited += seconds
-        self.assertLess(self.waited, 100, "いつまでも待っている")
 
     def tearDown(self) -> None:
         self.office.CoUninitialize()
@@ -50,6 +51,13 @@ class QuitOfficeTest(OfficeTestCase):
                 self.assertTrue(quit_office(app))
                 self.assertFalse(app.running)
 
+    def test_trouble_while_quitting_is_not_passed_on(self):
+        """終わりはしたのに、エラーも返すことがある。そのまま上げると、紙は出ているのに「失敗」になり、また印刷される。"""
+        self.office.quit_error = ComError("RPC サーバーを利用できません")
+        app = self.used("Excel")
+        self.assertTrue(quit_office(app))
+        self.assertFalse(app.running)
+
     def test_what_the_user_opened_meanwhile_stays_open(self):
         """終わらせると、打ちかけの書類が、保存するかも聞かれずに消える。メールで届いた書類は、保護ビューで開く。"""
         for name in self.KINDS:
@@ -58,7 +66,8 @@ class QuitOfficeTest(OfficeTestCase):
                     app = self.used(name, opened)
                     self.assertFalse(quit_office(app))
                     self.assertTrue(app.running)
-                    self.assertEqual(self.waited, 0, "断られていないのに、待たない")
+                    self.assertEqual(self.office.waited, 0, "断られていないのに、待たない")
+                    self.assertNotIn("ActivePrinter", " ".join(self.office.log), "選んでいないのに、選び直さない")
 
     def test_a_window_without_a_document_does_not_keep_it_alive(self):
         """書類のマクロが窓を出しただけで残すと、印刷した数だけ、空の Excel が画面に並ぶ。"""
@@ -83,14 +92,31 @@ class QuitOfficeTest(OfficeTestCase):
         × を押したときに、保存するかを聞かれずに消える。打ち始めるのは、どの頼みの前かもしれない。
         """
         for code in (-2147418111, -2147417846, -2146777998):
-            for answered in range(5):
+            for answered in range(6):
                 with self.subTest(code=code, answered=answered):
-                    app, self.waited = self.used("Excel", "書類"), 0.0
+                    app, self.office.waited = self.used("Excel", "書類"), 0.0
+                    app.printer = SLIPS
                     app.refusal, app.answers = Refused(code), iter([True] * answered + [False] * 3)
-                    self.assertFalse(quit_office(app))
+                    self.assertFalse(quit_office(app, printer=USUAL))
                     self.assertTrue(app.running)
                     self.assertIsNone(next(app.answers, None), "断られたまま、終わりにした")
-                    self.assertLess(self.waited, 1, "次のセルへ移る短い間を、のがす")
+                    self.assertLess(self.office.waited, 1, "次のセルへ移る短い間を、のがす")
+
+    def test_it_is_handed_over_with_the_printer_of_the_user(self):
+        """印刷のために選んだ伝票プリンターのまま渡すと、利用者が自分の書類を印刷したときに、そちらへ出る。"""
+        for name in self.KINDS:
+            with self.subTest(name=name):
+                app = self.used(name, "書類")
+                app.printer = SLIPS
+                self.assertFalse(quit_office(app, printer=USUAL))
+                self.assertEqual(app.effective_printer(), USUAL)
+
+    def test_a_printer_that_is_gone_does_not_spoil_the_hand_over(self):
+        """印刷している間に、いつものプリンターが消えた。それでも、保存するかは聞かれるようにして渡す。"""
+        self.office.refused_printers = {USUAL}
+        app = self.used("Excel", "書類")
+        self.assertFalse(quit_office(app, printer=USUAL))
+        self.assertTrue(app.DisplayAlerts)
 
     def test_a_refusal_may_look_like_a_missing_name(self):
         """名前を引く段で断られると、pywin32 は、番号ではなく「そんな名前は無い」と言う。"""
@@ -107,7 +133,7 @@ class QuitOfficeTest(OfficeTestCase):
         app = self.used("Excel", "書類")
         app.answers = itertools.repeat(False)
         self.assertFalse(quit_office(app))
-        self.assertAlmostEqual(self.waited, 30, delta=1)
+        self.assertAlmostEqual(self.office.waited, 30, delta=1)
         self.assertNotIn("Refused Quit", self.office.log)
         self.office.apps.clear()  # 確認の窓は止まったまま。これより先は、手が無い
 
@@ -116,7 +142,7 @@ class QuitOfficeTest(OfficeTestCase):
         app = self.used("Word")
         app.crash()
         self.assertFalse(quit_office(app))
-        self.assertEqual(self.waited, 0)
+        self.assertEqual(self.office.waited, 0)
 
 
 if __name__ == "__main__":

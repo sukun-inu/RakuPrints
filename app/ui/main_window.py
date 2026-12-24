@@ -13,6 +13,7 @@ from app.backend.printer_utils import (
     get_default_printer_name,
     open_printer_properties,
     list_paper_sizes,
+    put_default_printer_back,
 )
 from app.backend.qt_print_utils import apply_qt_paper_size, select_printer
 from app.backend.pdf_options import resolve_pdf_options
@@ -1128,12 +1129,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_quitting(self) -> None:
         """印刷の途中でも、これで終わる（パソコンが切れるとき）。送っている 1 件だけは、終わるのを少し待つ。
 
-        Word と Excel は、印刷のあいだ、Windows の既定のプリンターを変えることがある。戻す前に消えると、次に使うときも、
-        そのままになる。
+        Word と Excel は、印刷のあいだ、Windows の既定のプリンターを変えることがある。待っても終わらなければ、それだけは
+        戻す。戻さずに消えると、次に使うときも、そのままになる。
         """
         if self._is_printing():
             self._executor.request_cancel()
-            self._executor.wait(_LAST_FILE_MS)
+            if not self._executor.wait(_LAST_FILE_MS):
+                put_default_printer_back()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if self._is_printing():

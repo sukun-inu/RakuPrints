@@ -284,6 +284,17 @@ class OfficeAppsTest(PageCountWorkerTest):
                 self.assertIsNot(second, first)
                 self.assertIs(third, second)
 
+    def test_an_excel_the_user_is_typing_into_is_handed_over_properly(self):
+        """数えている間に開いたブックに、もう打ち始めている。1 度断られただけで手を放すと、確認の窓を止めたままなので、
+        あとで × を押したときに、保存するかを聞かれずに消える。
+        """
+        book = Workbook(Sheet("売上"))
+        book.typing_after = [False] * 3
+        job = self.ask(EXCEL, book)
+        self.office.opened_by_the_user[self.requests[0].file_path] = "書類"
+        self.assertEqual(self.count(), {job: 1})
+        self.assertGreater(self.office.waited, 0, "断られなかった")
+
     def test_counting_slides_does_not_close_the_powerpoint_the_user_is_working_in(self):
         """一覧に .pptx を足しただけで、利用者が作りかけの資料ごと、PowerPoint が閉じてしまう。"""
         self.office.users_presentations = 1
