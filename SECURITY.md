@@ -20,7 +20,7 @@
 
 ## 更新が本物かどうか
 
-アプリは、更新の情報の署名と、インストーラーの SHA-256 を確かめてから入れます（v0.3.4 から）。落としたファイルを自分で確かめる
+アプリは、更新の情報の署名と、インストーラーの SHA-256 を確かめてから入れます（v0.4.0 から）。落としたファイルを自分で確かめる
 方法と、守れること・守れないことは、[docs/RELEASE.ja.md の 8.](docs/RELEASE.ja.md#8-守れるもの守れないもの) にあります。
 
 ---
@@ -33,9 +33,9 @@ version of the app, the version of Windows, what you did, what happened, and who
 
 This is a one-person project, so an answer can take a while. Only the newest version gets fixes.
 
-From v0.3.4 on, the app installs an update only if the signature of the update information and the SHA-256 of the
+From v0.4.0 on, the app installs an update only if the signature of the update information and the SHA-256 of the
 installer are right. To check a downloaded installer yourself:
 
 ```powershell
-gh attestation verify RakuPrint_Setup_0.3.4.exe --repo sukun-inu/RakuPrints
+gh attestation verify RakuPrint_Setup_0.4.0.exe --repo sukun-inu/RakuPrints
 ```

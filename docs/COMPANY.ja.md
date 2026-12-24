@@ -55,7 +55,7 @@ Windows 11 の 64 ビット版で動きます。
 たくさんのパソコンに、画面を出さずに入れるとき（管理者で実行します）:
 
 ```powershell
-.\RakuPrint_Setup_0.3.4.exe /ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log"
+.\RakuPrint_Setup_0.4.0.exe /ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log"
 ```
 
 - 終了コードが 0 なら、入りました。それ以外は、`/LOG` のファイルのおわりに理由があります
@@ -74,10 +74,10 @@ Windows 11 の 64 ビット版で動きます。
 
 ```powershell
 # 同じページにある SHA256SUMS.txt と見比べる
-Get-FileHash .\RakuPrint_Setup_0.3.4.exe -Algorithm SHA256
+Get-FileHash .\RakuPrint_Setup_0.4.0.exe -Algorithm SHA256
 
-# 公開されているソースから、GitHub の上で自動で作られたものか確かめる（GitHub CLI が要ります。v0.3.4 から）
-gh attestation verify .\RakuPrint_Setup_0.3.4.exe --repo sukun-inu/RakuPrints
+# 公開されているソースから、GitHub の上で自動で作られたものか確かめる（GitHub CLI が要ります。v0.4.0 から）
+gh attestation verify .\RakuPrint_Setup_0.4.0.exe --repo sukun-inu/RakuPrints
 ```
 
 **AppLocker などで、許可したプログラムだけを動かしているとき**は、管理者が `/ALLUSERS` で入れてください。その人だけのところに

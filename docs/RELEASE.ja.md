@@ -7,10 +7,10 @@
 の 2 つ。
 
 ```
-main ──┬──────────────────────────────▶ main ──▶ 検査 ──▶ 承認 ──▶ v0.3.4 を公開
+main ──┬──────────────────────────────▶ main ──▶ 検査 ──▶ 承認 ──▶ v0.4.0 を公開
        │                                 ▲
-       └─ release/v0.3.4 ─ 直し ─ 直し ──┘
-          （版を 0.3.4 に）      プルリクエスト
+       └─ release/v0.4.0 ─ 直し ─ 直し ──┘
+          （版を 0.4.0 に）      プルリクエスト
 ```
 
 ---
@@ -20,12 +20,12 @@ main ──┬──────────────────────
 CI の `Version` が、次を確かめる。
 
 - 版は `app/version.py` の 1 か所にだけ書く。exe もインストーラーもアプリの画面も、ここから読む
-- 形は `0.3.4` のような 3 つの数だけ（`0.4.0-rc1` は使わない。配ったアプリが、版の新しさを正しく比べられない）
-- 版を変えられるのは、同じ番号のリリースブランチだけ。`release/v0.3.4` の中の版は、いつも `0.3.4`
+- 形は `0.4.0` のような 3 つの数だけ（`0.5.0-rc1` は使わない。配ったアプリが、版の新しさを正しく比べられない）
+- 版を変えられるのは、同じ番号のリリースブランチだけ。`release/v0.4.0` の中の版は、いつも `0.4.0`
 - main より新しい番号にする
-- リリースノート `RELEASE_NOTES/v0.3.4.md` がある。main に入れるときは、`TODO` が残っていない
+- リリースノート `RELEASE_NOTES/v0.4.0.md` がある。main に入れるときは、`TODO` が残っていない
 
-**どの番号にするか**: 直しだけなら最後の数（0.3.3 → 0.3.4）、できることが増えたら真ん中（0.3.4 → 0.4.0）。
+**どの番号にするか**: 直しだけなら最後の数（0.4.0 → 0.4.1）、できることが増えたら真ん中（0.4.1 → 0.5.0）。
 
 版の変わらない変更（文書、CI、依存の更新）は、ふつうのブランチから main に入れてよい。**何も公開されない。** ただし、main の
 版をまだ公開していないあいだ（承認待ちや、「Reject」したあと）は、入れたものもその版の中身になる。**公開が済むまで、ほかの
@@ -40,23 +40,23 @@ CI の `Version` が、次を確かめる。
    ```powershell
    git switch main
    git pull
-   python -m tools.release prepare 0.3.4
-   git switch -c release/v0.3.4
+   python -m tools.release prepare 0.4.0
+   git switch -c release/v0.4.0
    git add app/version.py app/update_keys.py RELEASE_NOTES
-   git commit -m "release: prepare v0.3.4"
-   git push -u origin release/v0.3.4
+   git commit -m "release: prepare v0.4.0"
+   git push -u origin release/v0.4.0
    ```
 
 2. 直しを、このブランチに積む（ほかのブランチから、ここへのプルリクエストでもよい）。push のたびに、インストーラーまで
    作られる
 
-3. `RELEASE_NOTES/v0.3.4.md` を書く。**アプリの中で、使う人がそのまま読む**
+3. `RELEASE_NOTES/v0.4.0.md` を書く。**アプリの中で、使う人がそのまま読む**
 
 4. main へのプルリクエストを作る。`Merge gate` が 2 つ出る（push の分と、プルリクエストの分）。**両方とも** 緑になったら
    入れる
 
    ```powershell
-   gh pr create --base main --title "release: v0.3.4" --fill
+   gh pr create --base main --title "release: v0.4.0" --fill
    ```
 
 5. main での検査が終わると、承認を求める知らせが来る。承認する前に、**実機で試す**（下の 3.）
@@ -91,7 +91,7 @@ PySide6・PyMuPDF・pywin32 を上げた版では、必ず見る。**
 アプリの「今すぐ更新」と同じ始め方で、新しいインストーラーを動かす）
 
 ```powershell
-.\RakuPrint_Setup_0.3.4.exe /SILENT /SUPPRESSMSGBOXES /NOCANCEL /NORESTART /ALLUSERS /InAppUpdate=1
+.\RakuPrint_Setup_0.4.0.exe /SILENT /SUPPRESSMSGBOXES /NOCANCEL /NORESTART /ALLUSERS /InAppUpdate=1
 ```
 
 - [ ] 許可を断る → 前の版が、そのまま使える
@@ -111,7 +111,7 @@ PySide6・PyMuPDF・pywin32 を上げた版では、必ず見る。**
 意味になる。
 
 1. GitHub の知らせか、Actions の画面のその run から「Review deployments」を開く
-2. `sign v0.3.4` の番号が、いま出そうとしているものか見る
+2. `sign v0.4.0` の番号が、いま出そうとしているものか見る
 3. `release` に印を付けて「Approve and deploy」
 
 承認すると、CI が更新の情報に署名して、公開する。公開するのは、検査で確かめたインストーラーそのもので、作り直さない。
@@ -122,7 +122,7 @@ PySide6・PyMuPDF・pywin32 を上げた版では、必ず見る。**
 gh workflow run ci.yml --ref main
 
 # タグで出す版（下の 5.）は
-gh workflow run ci.yml --ref v0.3.5
+gh workflow run ci.yml --ref v0.4.1
 ```
 
 ---
@@ -131,22 +131,22 @@ gh workflow run ci.yml --ref v0.3.5
 
 次のときは、もう出した版からブランチを作り、タグで出す。
 
-- 0.4.0 を出したあとに、0.3 を使い続けている会社のために 0.3.5 を出す
+- 0.5.0 を出したあとに、0.4 を使い続けている会社のために 0.4.1 を出す
 - main に作りかけのものがあり、いまの版の間違いだけを急いで直したい
 
 1. もう出した版から始める
 
    ```powershell
    git fetch
-   git switch -c release/v0.3.5 v0.3.4
+   git switch -c release/v0.4.1 v0.4.0
 
-   # いまの公開鍵を入れる（v0.3.4 のあとで鍵を取り替えていなければ、何も変わらない）
+   # いまの公開鍵を入れる（v0.4.0 のあとで鍵を取り替えていなければ、何も変わらない）
    git checkout origin/main -- app/update_keys.py
 
-   python -m tools.release prepare 0.3.5
+   python -m tools.release prepare 0.4.1
    git add app/version.py app/update_keys.py RELEASE_NOTES
-   git commit -m "release: prepare v0.3.5"
-   git push -u origin release/v0.3.5
+   git commit -m "release: prepare v0.4.1"
+   git push -u origin release/v0.4.1
    ```
 
 2. 直して、リリースノートを書いて、push する。検査が緑になったら、そのブランチの run の `installer` を、実機で試す
@@ -156,18 +156,18 @@ gh workflow run ci.yml --ref v0.3.5
 
    ```powershell
    git pull
-   git tag v0.3.5
-   git push origin v0.3.5
+   git tag v0.4.1
+   git push origin v0.4.1
    ```
 
 4. 承認する（上の 4.）
 
-5. **直しを main にも入れる。** 忘れると、次の版で、直したはずの間違いが戻る。0.3.5 がいちばん新しい版なら、
-   `release/v0.3.5` から main へプルリクエストを出す（もう公開した版なので、何も公開されない）。main のほうが新しければ、
+5. **直しを main にも入れる。** 忘れると、次の版で、直したはずの間違いが戻る。0.4.1 がいちばん新しい版なら、
+   `release/v0.4.1` から main へプルリクエストを出す（もう公開した版なので、何も公開されない）。main のほうが新しければ、
    直しの commit だけを `git cherry-pick` で、main 向けのブランチに写す
 
-0.3.5 がいちばん新しい版なら、全員に知らせが届く。0.4.0 がもうあるなら、**「最新」の印は 0.4.0 に付いたまま** なので、
-アプリは 0.3.4 の人にも 0.4.0 をすすめる。0.3.5 は、Releases のページから手で入れてもらう。
+0.4.1 がいちばん新しい版なら、全員に知らせが届く。0.5.0 がもうあるなら、**「最新」の印は 0.5.0 に付いたまま** なので、
+アプリは 0.4.0 の人にも 0.5.0 をすすめる。0.4.1 は、Releases のページから手で入れてもらう。
 
 ---
 
@@ -175,10 +175,10 @@ gh workflow run ci.yml --ref v0.3.5
 
 | 起きたこと | すること |
 |---|---|
-| main に入れたのに公開されない | Actions の画面で、main の run を見る。検査が赤いか、承認待ちのまま。タグ `v0.3.4` だけがあって Releases に無いときは、`gh workflow run ci.yml --ref v0.3.4` |
-| main に入れたあと、承認の前に間違いに気づいた | 「Reject」を押す。同じ `release/v0.3.4` で直して push し、もう一度 main へのプルリクエストを出す（公開していない番号は、そのまま使える）。「Revert」は使わない（版が戻るので、`Version` が必ず赤くなる） |
+| main に入れたのに公開されない | Actions の画面で、main の run を見る。検査が赤いか、承認待ちのまま。タグ `v0.4.0` だけがあって Releases に無いときは、`gh workflow run ci.yml --ref v0.4.0` |
+| main に入れたあと、承認の前に間違いに気づいた | 「Reject」を押す。同じ `release/v0.4.0` で直して push し、もう一度 main へのプルリクエストを出す（公開していない番号は、そのまま使える）。「Revert」は使わない（版が戻るので、`Version` が必ず赤くなる） |
 | プルリクエストに「This branch has conflicts」と出て、検査が始まらない | 先に別の版が main に入った。リリースブランチで `git fetch`、`git merge origin/main` し、`app/version.py` は自分の番号を残して、commit して push する。版は、小さい番号から順に main に入れる |
-| 検査か公開が、通信の失敗で落ちた | 「Re-run failed jobs」。公開の途中で落ちても、続きからやり直せる（直前まで「下書き」なので、使う人には見えない）。残った下書きを、手で公開しない（ファイルが足りないまま、直せなくなる）。ログに `published v0.3.4` とあれば、もう公開されていて、やり直すと、使う人に届くかだけを確かめ直す |
+| 検査か公開が、通信の失敗で落ちた | 「Re-run failed jobs」。公開の途中で落ちても、続きからやり直せる（直前まで「下書き」なので、使う人には見えない）。残った下書きを、手で公開しない（ファイルが足りないまま、直せなくなる）。ログに `published v0.4.0` とあれば、もう公開されていて、やり直すと、使う人に届くかだけを確かめ直す |
 | `sign` が `UPDATE_SIGNING_KEY is empty` と言う | 鍵がまだ無い。下の 7. |
 | `app/update_keys.py has no public key` | 同じ。もう作ったのに出るなら、`app/update_keys.py` を commit し忘れている |
 | `the key on GitHub is not the usual key` | 鍵を取り替えたあと、`app/update_keys.py` を commit し忘れている |
@@ -201,7 +201,10 @@ gh workflow run ci.yml --ref v0.3.5
 
 ### はじめに作る
 
-`scripts\setup-github.ps1 -Apply` を流したあと、**PowerShell 7（pwsh）** で、USB メモリーなどを挿して:
+（2026-12-24 に作ってある。やり直すのは、下の「漏れたとき」と「失くしたとき」だけ）
+
+`scripts\setup-github.ps1 -Apply` を流したあと、**PowerShell 7（pwsh）** で、USB メモリーなどを挿して（`E:` は、挿したものの
+文字に替える。エクスプローラーの「PC」に出る）:
 
 ```powershell
 .\scripts\setup-signing.ps1 -NewSpare E:\rakuprint-spare.pem
@@ -255,14 +258,14 @@ gh workflow run ci.yml --ref v0.3.5
 - 公開したものは、このリポジトリの CI がその commit から作ったものだと、誰でも確かめられる
 
   ```powershell
-  gh attestation verify RakuPrint_Setup_0.3.4.exe --repo sukun-inu/RakuPrints
+  gh attestation verify RakuPrint_Setup_0.4.0.exe --repo sukun-inu/RakuPrints
   ```
 
 - push の権限が盗まれただけでは、公開されない（持ち主の承認が要る）
 
 **守れないこと**
 
-- **v0.3.3 までの版には、署名の確かめが無い。** その版からの更新は、GitHub との通信の安全だけが頼り。0.3.4 以降を入れて
+- **v0.3.3 までの版には、署名の確かめが無い。** その版からの更新は、GitHub との通信の安全だけが頼り。0.4.0 以降を入れて
   もらえば直る
 - インストーラーには、Windows の「発行元」の署名（コードサイニング証明書）が無い。ブラウザーで落とすと「発行元不明」と
   出て、SmartScreen に止められることがある
