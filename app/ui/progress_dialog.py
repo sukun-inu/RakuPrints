@@ -71,7 +71,10 @@ class ProgressDialog(QtWidgets.QDialog):
         self.cancel_button.setEnabled(False)
 
     def _cancel(self) -> None:
-        """止まるのは、いま送っている分のあと。画面が何も変わらないと、効いていないと思って、何度も押す。"""
+        """止まるのは、いま送っている分のあと。画面が何も変わらないと、効いていないと思って、何度も押す。
+
+        プリンターは、たいてい、こちらより何件か遅れている。もう渡した分が出てくることも、ここで言っておく。
+        """
         self._cancelling = True
         self.status_label.setText(t("progress_cancelling"))
         self.cancel_requested.emit()

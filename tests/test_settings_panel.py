@@ -2,7 +2,7 @@
 
 import unittest
 
-from PySide6 import QtCore, QtTest, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.i18n import set_language, t
 from app.ui.printer_selector import PrinterSelectorDialog
@@ -408,7 +408,9 @@ class RulesTableTest(SettingsPanelTestCase):
         self.process_events()
         for row, extension in ((0, ".doc"), (1, ".pdf")):
             table.cellWidget(row, 1).setFocus()
-            QtTest.QTest.keyClick(table.cellWidget(row, 1), QtCore.Qt.Key_Delete)
+            # 本物のキーボードと同じく、文字（0x7f）も付けて送る。
+            key = QtGui.QKeyEvent(QtCore.QEvent.KeyPress, QtCore.Qt.Key_Delete, QtCore.Qt.NoModifier, "\x7f")
+            QtWidgets.QApplication.sendEvent(table.cellWidget(row, 1), key)
             self.assertEqual(self.take(), [("rule_remove_requested", [extension])])
         QtTest.QTest.keyClick(self.panel.copies_spin, QtCore.Qt.Key_Delete)
         self.assertEqual(self.take(), [], "部数の数字を消しただけで、種類が消えない")

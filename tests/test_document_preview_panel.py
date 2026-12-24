@@ -1080,6 +1080,16 @@ class LanguageTest(PreviewTestCase):
         self.assertEqual((self.panel.zoom_mode(), self.panel.zoom_percent()), ("custom", 150))
         self.assertEqual(changes, [])
 
+    def test_a_file_that_cannot_be_shown_says_so_in_the_new_language(self):
+        """画面は全部変わったのに、カードの下の「表示できません」だけが、前の言葉で残る。"""
+        broken = self.pdf("broken.pdf", "red")
+        Path(broken.file_path).write_bytes(CORRUPT_PDF)
+        for language in ("en", "ko"):  # この 2 つは、種類の名前（PDF）が同じ
+            set_language(language)
+            self.panel.retranslate()
+            self.show_jobs(broken)
+            self.assertIn(TRANSLATIONS[language]["preview_failed"], self.panel.preview_list.item(0).text())
+
 
 class ClosingTest(PreviewTestCase):
     def test_closing_the_panel_stops_the_drawing(self):

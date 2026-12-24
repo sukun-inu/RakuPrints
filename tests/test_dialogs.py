@@ -72,7 +72,7 @@ class ProgressDialogTest(DialogTestCase):
         """止まるのは、いま送っている分のあと。画面が何も変わらないと、効いていないと思って、何度も押す。"""
         label, answer = (
             self.dialog.status_label,
-            "キャンセルしています...（いまのファイルは最後まで出ることがあります）",
+            "キャンセルしています...（いまのファイルまでは、出ることがあります）",
         )
         self.dialog.update_progress(1, 5, "見積.pdf")
         QtTest.QTest.mouseClick(self.dialog.cancel_button, QtCore.Qt.LeftButton)
