@@ -234,10 +234,10 @@ MUTS = [
         "            self.printer_selected_requested.emit(selected_ids)\n",
     ),
     (
-        "「有効にする」で外れる",
+        "右クリックの「チェックを付ける」で外れる",
         P,
-        "            self._job_manager.set_jobs_enabled(selected_ids, True)\n",
-        "            self._job_manager.set_jobs_enabled(selected_ids, False)\n",
+        "            self._job_manager.set_jobs_enabled(selected_ids, action == enable_action)\n",
+        "            self._job_manager.set_jobs_enabled(selected_ids, action == disable_action)\n",
     ),
     (
         "「上へ」で下へ動く",
@@ -447,6 +447,12 @@ MUTS = [
     ),
     ("3 行つかんで動かしても、1 行しか動かない", P, '",".join(map(str, rows))', "str(rows[0])"),
     ("動かした行どうしの順番が、逆になる", P, "                destination_row += 1\n", ""),
+    (
+        "何行かを元の場所に戻しただけで、動かしたことになる",
+        P,
+        "        moved = self._order() != before\n",
+        "        moved = True\n",
+    ),
     ("並べ替えると、印が消える", P, "        self.setDragDropOverwriteMode(False)\n", ""),
     (
         "場所の合っている行が混ざると、残りが動かない",
@@ -521,6 +527,69 @@ MUTS = [
         P,
         "if rows and self.by_keyboard and ",
         "if rows and ",
+    ),
+    (
+        "選ぶのをやめたあとの Space で、色も枠も無い行の印が変わる",
+        P,
+        "            if not self.by_keyboard:\n                return  # 色も枠も",
+        "            if False:\n                return  # 色も枠も",
+    ),
+    # --- し終えた行を、次に選ぶ行に混ぜない ---
+    (
+        "Space で外した印が、次の行を Space で外したときに、また付く",
+        P,
+        "                self.mark_handled([job.id for job in jobs])\n",
+        "",
+    ),
+    (
+        "四角を押した行が、次に選ぶ行に混ざる",
+        P,
+        "                self.mark_handled(self._selected_job_ids())\n                return\n",
+        "                return\n",
+    ),
+    ("右クリックで印を外した行が、次に選ぶ行に混ざる", P, "            self.mark_handled(selected_ids)\n", ""),
+    ("「下へ」で動かした行が、次に選ぶ行に混ざる", P, "        self.mark_handled(ids)\n", ""),
+    (
+        "ドラッグで動かした行が、次の行を動かすときに付いてくる",
+        P,
+        "            if event.isAccepted():  # 元の場所",
+        "            if False:  # 元の場所",
+    ),
+    (
+        "クリックした手が滑っただけで、選んだ行が外れる",
+        P,
+        "            if event.isAccepted():  # 元の場所",
+        "            if True:  # 元の場所",
+    ),
+    (
+        "選びかけの行まで、次のクリックで外れる",
+        P,
+        "                if clicked_new and handled.issuperset(self._selected_job_ids()):\n",
+        "                if clicked_new and handled:\n",
+    ),
+    (
+        "クリックするたびに、選び直しになる",
+        P,
+        "                if clicked_new and handled.issuperset(self._selected_job_ids()):\n",
+        "                if clicked_new:\n",
+    ),
+    (
+        "し終えた行を 1 つ外すと、ほかの行まで外れる",
+        P,
+        "                clicked_new = not self.selectionModel().isRowSelected(index.row())\n",
+        "                clicked_new = True\n",
+    ),
+    (
+        "し終えた行から 1 つ外して別の行を足すと、選び直しになる",
+        P,
+        "                handled, self._handled = self._handled, set()\n",
+        "                handled = self._handled\n",
+    ),
+    (
+        "Ctrl を押しながらクリックしても、足せない",
+        P,
+        "            if index.isValid() and not event.modifiers():",
+        "            if index.isValid():",
     ),
     # --- 並べ替えの矢印 ---
     (
