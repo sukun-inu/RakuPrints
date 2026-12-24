@@ -90,7 +90,7 @@ MUTS = [
     (
         "用紙を読めないシートを、そのまま通す",
         P,
-        '            raise RuntimeError("Excel の用紙サイズを確認できません。") from exc',
+        '            raise RuntimeError(t("error_excel_paper")) from exc',
         "            continue",
     ),
     ("A4 と A5 を取り違える", P, '"A4": 9', '"A4": 11'),

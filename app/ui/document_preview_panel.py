@@ -15,7 +15,13 @@ from app.backend.pdf_draw import draw_for_print, one_at_a_time
 from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
 from app.i18n import t
 from app.model.print_job import FileType, PrintJob
+from app.ui.widgets import ChoiceBox, NameLabel
 
+# カードに出す絵の、長いほうの辺。100% のカードなら、画面の拡大率が 200% でも足りる。
+_CARD_EDGE = 640
+# 100% のカードの幅と、高さの割合。
+_CARD_WIDTH = 220
+_CARD_SHAPE = 1.34
 _IMAGE_CACHE_LIMIT = 120
 # 全画面の絵は、4K の画面だと 1 枚で 35 MB ある。
 _FULLSCREEN_CACHE_LIMIT = 8
@@ -160,13 +166,12 @@ class PreviewRequest:
 
 class PdfPreviewWorker(QtCore.QThread):
     thumbnail_ready = QtCore.Signal(str, object, object, int)
-    batch_finished = QtCore.Signal(int)
 
     def __init__(
         self,
         requests: list[PreviewRequest],
         token: int,
-        target_long_edge: int = 640,
+        target_long_edge: int,
         parent: QtCore.QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -178,7 +183,6 @@ class PdfPreviewWorker(QtCore.QThread):
         try:
             import pymupdf  # type: ignore
         except Exception:
-            self.batch_finished.emit(self._token)
             return
 
         for req in self._requests:
@@ -186,8 +190,6 @@ class PdfPreviewWorker(QtCore.QThread):
                 break
             image = _render_request_preview(req, self._target_long_edge, pymupdf)
             self.thumbnail_ready.emit(req.job_id, req.signature, image, self._token)
-
-        self.batch_finished.emit(self._token)
 
 
 class SinglePdfPreviewWorker(QtCore.QThread):
@@ -495,7 +497,7 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
         layout.setContentsMargins(28, 20, 28, 20)
         layout.setSpacing(8)
 
-        self.title_label = QtWidgets.QLabel("")
+        self.title_label = NameLabel()
         self.title_label.setObjectName("fullscreenTitle")
         title_font = self.title_label.font()
         title_font.setPointSize(max(12, title_font.pointSize() + 2))
@@ -503,10 +505,9 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
         self.title_label.setFont(title_font)
         self.title_label.setAlignment(QtCore.Qt.AlignCenter)
 
-        self.subtitle_label = QtWidgets.QLabel("")
+        self.subtitle_label = NameLabel()
         self.subtitle_label.setObjectName("fullscreenSubtitle")
         self.subtitle_label.setAlignment(QtCore.Qt.AlignCenter)
-        self.subtitle_label.setWordWrap(True)
 
         self.preview_label = QtWidgets.QLabel("")
         self.preview_label.setObjectName("fullscreenPreview")
@@ -627,6 +628,30 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
             """)
 
 
+class _CardDelegate(QtWidgets.QStyledItemDelegate):
+    """カードの文字: 名前（2 行まで）と、その下に種類。長い名前が、種類の行を下へ押し出して消さないように。"""
+
+    def initStyleOption(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> None:
+        super().initStyleOption(option, index)
+        name, kind = index.data().split("\n")
+        # Qt の描く側は、改行をこの文字で受け取る。
+        option.text = "\u2028".join([*self._two_lines(name, option), kind])
+
+    @staticmethod
+    def _two_lines(name: str, option: QtWidgets.QStyleOptionViewItem) -> list[str]:
+        width = option.rect.width() - 28
+        wrap = QtGui.QTextOption()
+        wrap.setWrapMode(QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere)
+        layout = QtGui.QTextLayout(name, option.font)
+        layout.setTextOption(wrap)
+        layout.beginLayout()
+        line = layout.createLine()
+        line.setLineWidth(width)
+        first, rest = name[: line.textLength()], name[line.textLength() :]
+        layout.endLayout()
+        return [first, option.fontMetrics.elidedText(rest, QtCore.Qt.ElideMiddle, width)] if rest else [first]
+
+
 class DocumentPreviewPanel(QtWidgets.QWidget):
     zoom_mode_changed = QtCore.Signal(str)
     zoom_percent_changed = QtCore.Signal(int)
@@ -643,15 +668,19 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._request_token = 0
         self._worker: PdfPreviewWorker | None = None
         self._workers: set[PdfPreviewWorker] = set()
-        self._pending_jobs: list[PrintJob] | None = None
         self._fullscreen_worker: SinglePdfPreviewWorker | None = None
         self._fullscreen_dialog: FullscreenPreviewDialog | None = None
         self._fullscreen_job_id = ""
         self._fullscreen_waiting = False
 
+        # いま並べているもの（ジョブ・下の文・描く中身）。
+        self._cards: list[tuple[str, str, PreviewRequest | None]] = []
         self._jobs_by_id: dict[str, PrintJob] = {}
         self._items_by_job: dict[str, QtWidgets.QListWidgetItem] = {}
         self._images_by_job: dict[str, QtGui.QImage] = {}
+        self._requests: dict[str, PreviewRequest] = {}
+        # どの大きさで描くことを、もう頼んだか。描けなかったファイルを、何度も描こうとしない。
+        self._asked_edges: dict[str, int] = {}
         self._image_cache: dict[tuple[str, int, int], QtGui.QImage] = {}
         self._image_cache_order: list[tuple[str, int, int]] = []
         self._fullscreen_cache: dict[tuple[str, int, int], QtGui.QImage] = {}
@@ -666,17 +695,16 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._layout_timer.timeout.connect(self._update_icon_layout)
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
 
         header_row = QtWidgets.QHBoxLayout()
         self.title_label = QtWidgets.QLabel()
-        title_font = self.title_label.font()
-        title_font.setBold(True)
-        self.title_label.setFont(title_font)
+        self.title_label.setObjectName("heading")
         header_row.addWidget(self.title_label)
         header_row.addStretch(1)
         self.summary_label = QtWidgets.QLabel("")
+        self.summary_label.setObjectName("softText")
         self.summary_label.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         header_row.addWidget(self.summary_label)
         layout.addLayout(header_row)
@@ -684,20 +712,22 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         control_row = QtWidgets.QHBoxLayout()
         self.scale_label = QtWidgets.QLabel()
         control_row.addWidget(self.scale_label)
-        self.mode_combo = QtWidgets.QComboBox()
+        self.mode_combo = ChoiceBox()
+        self.mode_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
         control_row.addWidget(self.mode_combo)
         self.zoom_spin = QtWidgets.QSpinBox()
         self.zoom_spin.setRange(25, 400)
         self.zoom_spin.setSingleStep(5)
         self.zoom_spin.setSuffix("%")
         control_row.addWidget(self.zoom_spin)
+        # 案内は、いつも右端に置く。読み込みの知らせのほうを右に置くと、出たり消えたりするたびに、案内が動く。
+        self.loading_label = QtWidgets.QLabel("")
+        self.loading_label.setObjectName("softText")
+        control_row.addWidget(self.loading_label)
         control_row.addStretch(1)
         self.interaction_hint_label = QtWidgets.QLabel("")
-        self.interaction_hint_label.setStyleSheet("color: palette(windowText);")
+        self.interaction_hint_label.setObjectName("softText")
         control_row.addWidget(self.interaction_hint_label)
-        self.loading_label = QtWidgets.QLabel("")
-        self.loading_label.setStyleSheet("color: palette(highlight);")
-        control_row.addWidget(self.loading_label)
         layout.addLayout(control_row)
 
         self.stack = QtWidgets.QStackedLayout()
@@ -711,12 +741,11 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self.preview_list.setResizeMode(QtWidgets.QListView.Adjust)
         self.preview_list.setMovement(QtWidgets.QListView.Static)
         self.preview_list.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
-        self.preview_list.setWordWrap(True)
+        self.preview_list.setItemDelegate(_CardDelegate(self.preview_list))
         self.preview_list.setSpacing(12)
         self.preview_list.setUniformItemSizes(True)
         self.preview_list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.preview_list.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.preview_list.setTextElideMode(QtCore.Qt.ElideMiddle)
         self.stack.addWidget(self.preview_list)
         layout.addLayout(self.stack, 1)
 
@@ -742,6 +771,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             index = self.mode_combo.findData(current_mode)
             self.mode_combo.setCurrentIndex(index if index >= 0 else 0)
         self.empty_label.setText(t("preview_empty"))
+        self._cards = []  # 次に渡されたときに、カードの下の文も、新しい言葉で作り直す。
         self._update_summary()
 
     @staticmethod
@@ -772,7 +802,6 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
 
     def release_cached_previews(self, clear_shared_blob_cache: bool = False) -> None:
         self._request_token += 1
-        self._pending_jobs = None
         self.loading_label.setText("")
         self._cancel_list_worker()
 
@@ -795,9 +824,12 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             self._fullscreen_dialog = None
         self._fullscreen_job_id = ""
 
+        self._cards.clear()
         self._jobs_by_id.clear()
         self._items_by_job.clear()
         self._images_by_job.clear()
+        self._requests.clear()
+        self._asked_edges.clear()
         self._image_cache.clear()
         self._image_cache_order.clear()
         self._fullscreen_cache.clear()
@@ -809,74 +841,88 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             clear_preview_blob_cache()
 
     def set_jobs(self, jobs: list[PrintJob]) -> None:
-        requested_jobs = list(jobs)
-        worker_running = self._cancel_list_worker()
+        shown = jobs[: self._max_items]
+        cards = [(job.id, self._item_text(job), self._request(job)) for job in shown]
         self._selected_total = len(jobs)
+        if cards and cards == self._cards:
+            # 倍率・部数・印を変えただけでも、本体はここを呼ぶ。並べ直すと、そのたびに、大きく見ている絵がぼやけ、
+            # 開けなかった Word のファイルを、また開こうとする。
+            self._update_summary()
+            return
+
+        self._cards = cards
+        self._cancel_list_worker()
         self._request_token += 1
-        current_token = self._request_token
 
         self.preview_list.clear()
         self._jobs_by_id.clear()
         self._items_by_job.clear()
         self._images_by_job.clear()
+        self._requests.clear()
+        self._asked_edges.clear()
         self.loading_label.setText("")
         self._update_summary()
 
-        if not requested_jobs:
-            self._pending_jobs = None
+        if not jobs:
             self._show_empty()
             return
 
         self.stack.setCurrentWidget(self.preview_list)
-        render_requests: list[PreviewRequest] = []
-        shown_jobs = requested_jobs[: self._max_items]
-
-        for job in shown_jobs:
+        for job, (_id, text, request) in zip(shown, cards):
             self._jobs_by_id[job.id] = job
-            item = QtWidgets.QListWidgetItem(self._item_text(job))
+            item = QtWidgets.QListWidgetItem(text)
             item.setData(QtCore.Qt.UserRole, job.id)
             item.setTextAlignment(QtCore.Qt.AlignHCenter)
             item.setToolTip(job.file_path)
             self.preview_list.addItem(item)
             self._items_by_job[job.id] = item
 
-            if not self._can_render_preview(job.file_type):
+            if request is None:
                 continue
 
-            signature = self._file_signature(job)
-            cached_image = self._image_cache.get(signature) if signature else None
-            if cached_image is not None and not cached_image.isNull():
+            self._requests[job.id] = request
+            cached_image = self._image_cache.get(request.signature) if request.signature else None
+            if cached_image is not None:
                 self._images_by_job[job.id] = cached_image
-                continue
-
-            render_requests.append(
-                PreviewRequest(
-                    job_id=job.id,
-                    file_path=job.file_path,
-                    file_type=job.file_type,
-                    signature=signature,
-                    sheet=next(iter(job.excel_sheets), ""),
-                )
-            )
+                self._asked_edges[job.id] = _CARD_EDGE
 
         self._update_summary()
         self._schedule_layout_refresh(immediate=True)
 
-        if not render_requests:
-            self._pending_jobs = None
-            return
+    def _request(self, job: PrintJob) -> PreviewRequest | None:
+        if not self._can_render_preview(job.file_type):
+            return None
+        return PreviewRequest(
+            job_id=job.id,
+            file_path=job.file_path,
+            file_type=job.file_type,
+            signature=self._file_signature(job),
+            sheet=next(iter(job.excel_sheets), ""),
+        )
 
-        if worker_running:
-            self._pending_jobs = requested_jobs
-            self.loading_label.setText(t("preview_loading"))
-            return
+    def _card_edge(self) -> int:
+        """カードの絵を、どの大きさで描くか。小さい絵を引き伸ばすと、拡大しても字が読めない。
 
-        self._pending_jobs = None
+        大きく見せるときは、いちばん大きい倍率の分で描く。倍率を変えるたびに、Office を起こして描き直さないように。
+        """
+        ratio = self.devicePixelRatioF()
+        if self.zoom_mode() == "fit" or self._resolve_icon_size().height() * ratio <= _CARD_EDGE:
+            return _CARD_EDGE
+        return int(_CARD_WIDTH * _CARD_SHAPE * self.zoom_spin.maximum() / 100 * ratio)
+
+    def _draw_cards(self) -> None:
+        """並んでいるもののうち、まだ描いていないものと、今の大きさには粗いものを描く。"""
+        edge = self._card_edge()
+        requests = [request for job_id, request in self._requests.items() if self._asked_edges.get(job_id, 0) < edge]
+        if not requests:
+            return
         self.loading_label.setText(t("preview_loading"))
-        worker = PdfPreviewWorker(render_requests, current_token)
+        if self._worker is not None:
+            return  # 終わったときに、_on_list_worker_finished が、もう一度ここを呼ぶ。
+        self._asked_edges.update({request.job_id: edge for request in requests})
+        worker = PdfPreviewWorker(requests, self._request_token, edge)
         self._workers.add(worker)
         worker.thumbnail_ready.connect(self._on_thumbnail_ready)
-        worker.batch_finished.connect(self._on_batch_finished)
         worker.finished.connect(lambda w=worker: self._on_list_worker_finished(w))
         self._worker = worker
         worker.start()
@@ -884,6 +930,11 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         self._schedule_layout_refresh(immediate=False)
+
+    def changeEvent(self, event: QtCore.QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.PaletteChange:
+            self._schedule_layout_refresh(immediate=False)
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self.release_cached_previews(clear_shared_blob_cache=False)
@@ -926,7 +977,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
 
         icon_size = self._resolve_icon_size()
         self.preview_list.setIconSize(icon_size)
-        item_size = QtCore.QSize(icon_size.width() + 24, icon_size.height() + 66)
+        # 名前が 2 行と、種類が 1 行。
+        text_height = 3 * self.preview_list.fontMetrics().lineSpacing()
+        item_size = QtCore.QSize(icon_size.width() + 24, icon_size.height() + text_height + 32)
 
         for idx in range(count):
             item = self.preview_list.item(idx)
@@ -934,6 +987,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
 
         for job_id in list(self._items_by_job):
             self._apply_job_icon(job_id)
+        self._draw_cards()
 
     def _resolve_icon_size(self) -> QtCore.QSize:
         view = self.preview_list
@@ -944,9 +998,8 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             # 1 枚ごとに、間隔と、絵の外側の余白（24）が要る。1 px でも足りないと、Qt は次の段に送る。
             icon_width = max(150, min(360, (width - view.spacing() - 1) // columns - view.spacing() - 24))
         else:
-            icon_width = int(220 * self.zoom_percent() / 100)
-        icon_height = int(icon_width * 1.34)
-        return QtCore.QSize(icon_width, icon_height)
+            icon_width = int(_CARD_WIDTH * self.zoom_percent() / 100)
+        return QtCore.QSize(icon_width, int(icon_width * _CARD_SHAPE))
 
     def _apply_job_icon(self, job_id: str) -> None:
         item = self._items_by_job.get(job_id)
@@ -960,7 +1013,8 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             source_key = int(image.cacheKey())
         else:
             source_key = hash((job.file_type.value, job.extension))
-        source_key = hash((source_key, self.devicePixelRatioF()))  # 拡大率の違う画面へ動かしたら作り直す
+        # 拡大率の違う画面へ動かしたとき、明るい・暗いを変えたときは、作り直す。
+        source_key = hash((source_key, self.devicePixelRatioF(), self.palette().cacheKey()))
         cache_key = (job_id, size.width(), size.height(), source_key)
 
         icon = self._scaled_icon_cache.get(cache_key)
@@ -984,21 +1038,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
 
-        palette = self.palette()
-        card_rect = QtCore.QRectF(2, 2, max(1, size.width() - 4), max(1, size.height() - 4))
-        card_color = palette.color(QtGui.QPalette.Base)
-        card_border = palette.color(QtGui.QPalette.Mid)
-        view_bg = palette.color(QtGui.QPalette.AlternateBase)
-
-        painter.setPen(QtGui.QPen(card_border, 1))
-        painter.setBrush(card_color)
-        painter.drawRoundedRect(card_rect, 12, 12)
-
-        viewport_rect = card_rect.adjusted(10, 10, -10, -10).toRect()
-        painter.setPen(QtGui.QPen(card_border, 1))
-        painter.setBrush(view_bg)
-        painter.drawRoundedRect(QtCore.QRectF(viewport_rect), 8, 8)
-
+        viewport_rect = QtCore.QRect(QtCore.QPoint(0, 0), size).adjusted(4, 4, -4, -4)
         if image is not None and not image.isNull():
             source = QtGui.QPixmap.fromImage(image)
             scaled = source.scaled(
@@ -1014,10 +1054,11 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
                 shown.width(),
                 shown.height(),
             )
-            painter.setPen(QtGui.QPen(card_border, 1))
-            painter.setBrush(QtCore.Qt.NoBrush)
-            painter.drawRoundedRect(QtCore.QRectF(target.adjusted(-1, -1, 1, 1)), 6, 6)
             painter.drawPixmap(target, scaled)
+            # 白い紙は、線が無いと、どこまでが紙か分からない。
+            painter.setPen(QtGui.QPen(self.palette().color(QtGui.QPalette.Dark), 1))
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawRect(QtCore.QRectF(target).adjusted(-0.5, -0.5, 0.5, 0.5))
         else:
             icon = self._fallback_icon(job.file_path)
             side = max(64, min(120, int(min(viewport_rect.width(), viewport_rect.height()) * 0.48)))
@@ -1050,11 +1091,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         return self.style().standardIcon(QtWidgets.QStyle.SP_FileIcon)
 
     def _item_text(self, job: PrintJob) -> str:
-        type_label = self._type_label(job.file_type)
+        detail = self._type_label(job.file_type)
         if job.page_count is not None:
-            detail = f"{type_label} / {job.page_count}"
-        else:
-            detail = type_label
+            detail = t("preview_pages_fmt", kind=detail, count=job.page_count)
         return f"{job.file_name}\n{detail}"
 
     @staticmethod
@@ -1082,6 +1121,10 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
     def _remember_image_cache(self, signature: tuple[str, int, int], image: QtGui.QImage) -> None:
         if signature in self._image_cache:
             return
+        if max(image.width(), image.height()) > _CARD_EDGE:
+            # 大きい絵は、今並んでいる分だけを持つ。120 枚もためると、1 GB を超える。
+            size = QtCore.QSize(_CARD_EDGE, _CARD_EDGE)
+            image = image.scaled(size, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
         self._image_cache[signature] = image
         self._image_cache_order.append(signature)
         if len(self._image_cache_order) <= _IMAGE_CACHE_LIMIT:
@@ -1104,7 +1147,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             return
         if not isinstance(image, QtGui.QImage) or image.isNull():
             item, job = self._items_by_job.get(job_id), self._jobs_by_id.get(job_id)
-            if item is not None and job is not None:
+            if item is not None and job is not None and job_id not in self._images_by_job:
                 item.setText(f"{job.file_name}\n{t('preview_failed')}")
             return
         self._images_by_job[job_id] = image
@@ -1112,34 +1155,22 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             self._remember_image_cache(signature, image)
         self._apply_job_icon(job_id)
 
-    def _on_batch_finished(self, token: int) -> None:
-        if token != self._request_token:
-            return
-        self.loading_label.setText("")
-        if self._worker and not self._worker.isRunning():
-            self._worker = None
-
-    def _cancel_list_worker(self) -> bool:
+    def _cancel_list_worker(self) -> None:
         if self._worker is None:
-            return False
+            return
         if self._worker.isRunning():
             self._worker.requestInterruption()
-            return True
-        self._worker = None
-        return False
+        else:
+            self._worker = None
 
     def _on_list_worker_finished(self, worker: PdfPreviewWorker) -> None:
         self._workers.discard(worker)
-        if self._worker is worker:
-            self._worker = None
         worker.deleteLater()
-        if self._worker is not None:
+        if self._worker is not worker:
             return
-        pending_jobs = self._pending_jobs
-        if pending_jobs is None:
-            return
-        self._pending_jobs = None
-        self.set_jobs(list(pending_jobs))
+        self._worker = None
+        self.loading_label.setText("")
+        self._draw_cards()
 
     def _on_item_double_clicked(self, item: QtWidgets.QListWidgetItem) -> None:
         data = item.data(QtCore.Qt.UserRole)
@@ -1266,26 +1297,19 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._cancel_fullscreen_worker()
 
     def _apply_styles(self) -> None:
-        self.setObjectName("previewPanel")
         self.empty_label.setObjectName("previewEmpty")
         self.preview_list.setObjectName("previewList")
         self.setStyleSheet("""
-            QWidget#previewPanel {
-                border: 1px solid palette(mid);
-                border-radius: 10px;
-                background: palette(base);
-            }
             QLabel#previewEmpty {
                 padding: 20px;
             }
             QListWidget#previewList {
                 border: none;
                 background: transparent;
-                padding: 4px;
             }
             QListWidget#previewList::item {
                 border: 1px solid palette(mid);
-                border-radius: 10px;
+                border-radius: 8px;
                 padding: 8px;
                 margin: 2px;
                 background: palette(base);

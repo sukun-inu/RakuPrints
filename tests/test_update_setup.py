@@ -22,6 +22,7 @@ import pywintypes
 import win32event
 
 from app import update_setup
+from app.i18n import TRANSLATIONS
 from app.net.client import Cancelled
 from app.ui import document_preview_panel
 from app.update_problem import UpdateProblem
@@ -405,6 +406,17 @@ class AgreementTest(unittest.TestCase):
         self.assertEqual(self.define("SetupMutexName"), update_setup.SETUP_MUTEX)
         # 新しい版を開くときと、うまくいかずに前の版を開くとき。
         self.assertEqual(self.script.count(f"--{AFTER_UPDATE.lstrip('-')}"), 2)
+
+    def test_the_installer_speaks_every_language_of_the_app(self):
+        """アプリより先に目に入る画面。抜けている言葉の人には英語で出て、「前へ」も「次へ」も読めない。"""
+        files = {"ja": "Japanese", "en": "Default", "ko": "Korean", "zh": "ChineseSimplified"}
+        self.assertEqual(set(files), set(TRANSLATIONS))
+        chosen = dict(
+            re.findall(r'^Name: "(\w+)"; MessagesFile: "compiler:(?:Languages\\)?(\w+)\.isl"', self.script, re.M)
+        )
+        self.assertCountEqual(chosen.values(), files.values())
+        own = re.findall(r"^(\w+)\.NewerInstalled=(?=.*%1)(?=.*%2)", self.script, re.M)
+        self.assertCountEqual(own, chosen)
 
     def test_the_installer_waits_longer_than_the_app_needs_to_close(self):
         """プレビューを書き出している途中で閉じると、アプリはしばらく残る。待ち切れないと、更新をやめることになる。"""

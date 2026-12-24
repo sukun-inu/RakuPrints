@@ -70,12 +70,17 @@ VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 
 [Languages]
+; アプリと同じ 4 つ。使っている Windows の言葉のものが、聞かずに選ばれる。
 Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
+Name: "chinese"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [CustomMessages]
 japanese.NewerInstalled=もっと新しい版（%1）が、もう入っています。古い版（%2）に戻しますか？
 english.NewerInstalled=A newer version (%1) is already installed. Do you want to go back to the older version %2?
+korean.NewerInstalled=더 새로운 버전(%1)이 이미 설치되어 있습니다. 이전 버전(%2)으로 되돌리시겠습니까?
+chinese.NewerInstalled=已经安装了较新的版本（%1）。要换回较旧的版本（%2）吗？
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

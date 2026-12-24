@@ -49,7 +49,7 @@ class SurvivingARestartTest(SettingsTestCase):
 
         self.reopen()
         self.assertTrue(self.panel.select_printer_radio.isChecked())
-        self.assertIn(COLOR, self.panel.select_printer_button.text())
+        self.assertIn(COLOR, self.panel.printer_label.text())
         self.assertEqual(self.panel.copies_spin.value(), 4)
         self.assertEqual(self.panel.duplex_combo.currentData(), "短辺とじ")
         self.assertEqual(self.panel.paper_combo.currentData(), "A3")
@@ -343,6 +343,16 @@ class ThemeTest(SettingsTestCase):
         self.assertEqual(self.saved()["theme_mode"], "dark")
         self.reopen()
         self.assertEqual(self.panel.theme_combo.currentData(), "dark")
+
+    def test_the_letters_change_together_with_the_language(self):
+        """字の形は、見た目（apply_theme）が言語に合わせて決める。言語だけ替えると、次の起動まで、前の言語の字で出る。"""
+        applied = self.patch(main_window, "apply_theme", side_effect=lambda *_args: seen.append(current_language()))
+        seen: list[str] = []
+        self.open_window()
+        self.pick(self.panel.theme_combo, "dark")
+        self.pick(self.panel.language_combo, "zh")
+        applied.assert_called_with(self.app, "dark")
+        self.assertEqual(seen, ["ja", "zh"])
 
 
 if __name__ == "__main__":

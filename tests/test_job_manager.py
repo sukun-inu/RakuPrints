@@ -133,41 +133,53 @@ class AddFilesTest(JobManagerTestCase):
         (job,) = self.add("a.pdf")
         self.assertEqual(job.printer_name, "")
 
-    def test_a_folder_is_added_with_or_without_its_subfolders(self):
-        """月ごとのフォルダーをまとめて落とす使い方。サブフォルダーを見落とすと、足りないことに気づけない。"""
-        month = self.folder / "請求書" / "4月"
-        month.mkdir(parents=True)
-        for path in (month.parent / "表紙.pdf", month / "A社.xlsx", month / "メモ.txt"):
-            path.write_bytes(b"x")
-        # 名前が .pdf で終わる「フォルダー」は、印刷できない。
-        (month.parent / "古い.pdf").mkdir()
-        self.manager.add_folder(str(month.parent), recursive=False)
-        self.assertEqual(self.names(), ["表紙.pdf"])
-        self.manager.add_folder(str(month.parent))
-        self.assertCountEqual(self.names(), ["表紙.pdf", "A社.xlsx"])
-
-    def test_a_folder_that_is_gone_or_is_a_file_adds_nothing(self):
-        """外したネットワークドライブを指しても、落ちずに何もしない。"""
-        file = self.folder / "a.pdf"
-        file.write_bytes(b"x")
-        self.manager.add_folder(str(self.folder / "無い"))
-        self.manager.add_folder(str(file))
-        self.assertEqual(self.names(), [])
-
-    def test_a_dropped_folder_is_added_with_everything_below_it(self):
-        """使い方の画面は「フォルダーはドラッグでも可」と言う。落としても増えないと、足したつもりの書類が出てこない。"""
-        for name in ("書類/a.pdf", "書類/4月/b.xlsx", "2024.pdf/c.docx", "2024.pdf/下書き.pdf/メモ.txt"):
+    def put(self, *names: str) -> None:
+        for name in names:
             path = self.folder / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
-        self.manager.add_dropped([str(self.folder / "書類"), str(self.folder / "2024.pdf"), "C:/d.pdf"])
-        self.assertCountEqual(self.names(), ["a.pdf", "b.xlsx", "c.docx", "d.pdf"])
+
+    def test_a_folder_is_added_with_everything_below_it(self):
+        """月ごとのフォルダーをまとめて落とす使い方。下の階層を見落とすと、足りないことに気づけない。"""
+        self.put("書類/a.pdf", "書類/4月/b.xlsx", "2024.pdf/c.docx", "2024.pdf/下書き.pdf/メモ.txt")
+        refused = self.manager.add_paths([str(self.folder / "書類"), str(self.folder / "2024.pdf"), "C:/d.pdf"])
+        self.assertCountEqual(self.names(), ["a.pdf", "b.xlsx", "c.docx", "d.pdf"])  # 「下書き.pdf」はフォルダー
+        self.assertEqual((refused, self.changes), ([], 1))
+
+    def test_a_folder_is_added_in_the_order_the_explorer_shows(self):
+        """紙は、一覧の上から順に出る。「請求書10」が「請求書2」より先に出ると、フォルダーと見比べられない。"""
+        self.put("書類/10月/い.pdf", "書類/9月/う.pdf", "書類/9月/控え/え.pdf")
+        self.put("書類/請求書10.pdf", "書類/請求書2.pdf", "書類/請求書1.pdf")
+        self.manager.add_paths([str(self.folder / "書類")])
+        self.assertEqual(self.names(), ["請求書1.pdf", "請求書2.pdf", "請求書10.pdf", "う.pdf", "え.pdf", "い.pdf"])
+
+    def test_what_cannot_be_printed_is_named(self):
+        """黙って捨てると、落とし方が悪いのかと、何度もやり直す。
+
+        フォルダーは、中に 1 つでも印刷できるものがあれば、混ざっていたものまでは言わない（隠しファイルなどもある）。
+        """
+        self.put("書類/a.pdf", "書類/メモ.txt", "写真/旅行.jpg")
+        (self.folder / "空").mkdir()
+        given = [str(self.folder / name) for name in ("書類", "写真", "空", "外したドライブ")]
+        refused = self.manager.add_paths([*given, "C:/書類/メモ.txt", "C:/書類/b.pdf"])
+        self.assertEqual(refused, ["写真", "空", "外したドライブ", "メモ.txt"])
+        self.assertEqual(self.names(), ["a.pdf", "b.pdf"])
+
+    def test_a_drive_without_anything_to_print_is_named(self):
+        """ドライブには「名前」が無い。空の行で「足しませんでした」と出ても、何のことか分からない。"""
+        self.patch(JobManager, "_files_below", staticmethod(lambda _folder: []))
+        self.patch(Path, "is_dir", lambda _path: True)
+        self.assertEqual(self.manager.add_paths(["Q:/"]), ["Q:\\"])
+
+    def test_a_lock_file_of_office_is_not_worth_a_word(self):
+        """だれかが開いているブックと並んで見えていることがある。「印刷できません」と出ると、ブックのほうだと思う。"""
+        self.assertEqual(self.manager.add_paths(["C:/見積.xlsx", "C:/~$見積.xlsx"]), [])
+        self.assertEqual(self.names(), ["見積.xlsx"])
 
     def test_the_lock_files_of_office_are_not_documents(self):
         """だれかが開いているブックの隣には、隠しファイル「~$見積.xlsx」がある。足すと、必ず失敗する行になる。"""
-        for name in ("見積.xlsx", "~$見積.xlsx", "~$案内.docx"):
-            (self.folder / name).write_bytes(b"x")
-        self.manager.add_folder(str(self.folder), recursive=False)
+        self.put("見積.xlsx", "~$見積.xlsx", "~$案内.docx")
+        self.manager.add_paths([str(self.folder)])
         self.assertEqual(self.names(), ["見積.xlsx"])
 
     def test_adding_many_files_redraws_the_list_only_once(self):
@@ -261,6 +273,20 @@ class QueueOrderTest(JobManagerTestCase):
         self.assertEqual(self.changes, 9)
         self.manager.sort_jobs(6, descending=True)
         self.assertEqual(self.names(), ["B.pdf", "a.xlsx", "c.docx"])
+
+    def test_numbers_in_names_are_sorted_by_their_size(self):
+        """エクスプローラーと同じ順。1, 10, 2 と並ぶと、紙も、その順に出る。"""
+        self.manager.add_files(["C:/10月/a2.pdf", "C:/9月/a10.pdf", "C:/9月/A9.pdf"])
+        self.manager.sort_jobs(1)
+        self.assertEqual(self.names(), ["a2.pdf", "A9.pdf", "a10.pdf"])
+        self.manager.sort_jobs(2)
+        self.assertEqual(self.names(), ["A9.pdf", "a10.pdf", "a2.pdf"])
+
+    def test_sorting_by_the_place_keeps_the_files_of_a_folder_together(self):
+        """見えているのはフォルダーの名前。下のフォルダーのファイルが途中に割り込むと、紙も 2 つに分かれて出る。"""
+        self.manager.add_files(["C:/仕事/b.pdf", "C:/仕事/a/x.pdf", "C:/仕事/A.pdf", "C:/あ/z.pdf"])
+        self.manager.sort_jobs(2)
+        self.assertEqual(self.names(), ["z.pdf", "A.pdf", "b.pdf", "x.pdf"])
 
     def test_sorting_by_the_kind_keeps_old_and_new_formats_together(self):
         """同じ「Word文書」のうち .doc だけ離れて並ぶと、まとめて選んで印刷したつもりで、そこだけ漏れる。"""
@@ -445,8 +471,9 @@ class StatusTest(JobManagerTestCase):
             ("paper size is not supported", "プリンターが用紙サイズに対応していません。"),
             ("Excel の用紙サイズを確認できません。", "用紙サイズに問題があります。"),
             ("File not found", "ファイルが見つかりません。"),
-            ("Failed to initialize printer", "プリンターに接続できません。"),
-            ("プリンターが見つかりません。", "プリンターに接続できません。"),
+            ("ファイルが見つかりません。\nC:/用紙サイズの見本/プリンター.pdf", "ファイルが見つかりません。"),
+            ("Failed to initialize printer", "プリンターに問題があります。"),
+            ("プリンターが見つかりません。", "プリンターに問題があります。"),
             ("Access is denied.", "権限が足りません。"),
             ("このファイルを開く権限がありません", "権限が足りません。"),
             ("PDF の読み込みに失敗しました。", "印刷に失敗しました。"),
@@ -521,6 +548,31 @@ class StatusTest(JobManagerTestCase):
                     message = t(reason, printer="複合機", paper="B5", page=3)
                     self.manager.set_job_status(job.id, JobStatus.FAILED, message)
                     self.assertEqual(job.summary, t(summary))
+
+    def test_every_reason_has_the_right_headline_in_every_language(self):
+        """理由の文も、画面の言語で出る。言葉を見て見出しを決めているので、どの言語でも同じ見出しになること。"""
+        (job,) = self.add("a.pdf")
+        for reason, headline, values in (
+            ("error_needs_part", "fail_pdf_part", {"app": "PDF", "part": "PyMuPDF"}),
+            ("error_needs_part", "fail_office_part", {"app": "Excel", "part": "pywin32"}),
+            ("error_paper_unsupported", "fail_paper_unsupported", {}),
+            ("error_paper_mismatch", "fail_paper_mismatch", {"app": "Word"}),
+            ("error_excel_paper", "fail_paper", {}),
+            ("fail_file_missing", "fail_file_missing", {}),
+            ("error_printer_missing", "fail_printer", {}),
+            ("error_office_missing", "msg_print_failed", {}),
+            ("error_sheet_missing", "msg_print_failed", {"sheet": "売上"}),
+            ("error_pdf_unreadable", "msg_print_failed", {}),
+            ("error_pdf_empty", "msg_print_failed", {}),
+            ("error_pdf_timeout", "msg_print_failed", {}),
+            ("error_pdf_silent", "msg_print_failed", {"code": "C0000005"}),
+            ("error_unexpected", "msg_print_failed", {}),
+        ):
+            for language in TRANSLATIONS:
+                with self.subTest(reason=reason, language=language, **values):
+                    set_language(language)
+                    self.manager.set_job_status(job.id, JobStatus.FAILED, t(reason, **values))
+                    self.assertEqual(job.summary, t(headline))
 
     def test_the_summary_is_in_the_language_of_the_screen(self):
         """英語の画面で「Failed: 用紙サイズが一致しません。」と出ても、何を直せばいいのか読めない。"""

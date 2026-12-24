@@ -6,6 +6,7 @@ from PySide6 import QtCore
 
 from app.app_context import AppContext
 from app.controller.job_manager import JobManager
+from app.error_text import error_text
 from app.i18n import t
 from app.model.print_job import DuplexMode, PrintJob, FileType, JobStatus
 from app.backend.pdf_backend import PdfBackend, PrintCancelled
@@ -23,16 +24,6 @@ def _unused_setting(job: PrintJob) -> str:
     if job.paper_size and job.file_type == FileType.PPT:
         notes.append(t("note_paper_powerpoint", paper=job.paper_size))
     return "\n".join(notes)
-
-
-def _error_text(exc: Exception) -> str:
-    """利用者に見せる理由。COM のエラーは、そのままだと番号とかっこの列になるので、中にある文を取り出す。"""
-    if not hasattr(exc, "hresult"):
-        return str(exc) or "予期しないエラーが発生しました。"
-    if exc.hresult in (-2147221005, -2147221164):  # CO_E_CLASSSTRING, REGDB_E_CLASSNOTREG
-        return "このファイルを印刷する Office のアプリが、この PC に入っていません。"
-    details = exc.excepinfo
-    return ((details and details[2]) or exc.strerror or str(exc)).strip()
 
 
 class JobExecutor(QtCore.QThread):
@@ -93,7 +84,7 @@ class JobExecutor(QtCore.QThread):
                 self.job_status.emit(job.id, JobStatus.CANCELLED, str(exc))
             except Exception as exc:
                 self._logger.exception("Print failed for %s", job.file_path)
-                message = _error_text(exc)
+                message = error_text(exc)
                 self.job_status.emit(job.id, JobStatus.FAILED, message)
                 self.job_failed.emit(job.id)
             finally:
@@ -121,4 +112,4 @@ class JobExecutor(QtCore.QThread):
             if job.id == current_job.id:
                 mark = True
             if mark:
-                self.job_status.emit(job.id, JobStatus.CANCELLED, "キャンセルしました")
+                self.job_status.emit(job.id, JobStatus.CANCELLED, t("progress_cancelled"))

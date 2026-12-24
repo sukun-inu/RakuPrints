@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ctypes
+import functools
 import os
 from pathlib import Path
 from typing import List
@@ -13,6 +15,11 @@ from app.model.print_job import PrintJob, FileType, JobStatus
 from app.backend.printer_utils import get_default_printer_name
 from app.backend.excel_backend import ExcelBackend
 from app.i18n import t
+
+# 名前の順は、エクスプローラーと同じ（請求書2 → 請求書10）。違うと、出てくる紙の順が、フォルダーで見た順と合わない。
+_name_order = functools.cmp_to_key(ctypes.windll.shlwapi.StrCmpLogicalW)
+
+_OFFICE_LOCK = "~$"  # 開いている Office のファイルの隣にできる、目印のファイル。書類ではない。
 
 
 class JobManager(QtCore.QObject):
@@ -75,23 +82,28 @@ class JobManager(QtCore.QObject):
             self.jobs_changed.emit()
             self._queue_page_counts(added_jobs)
 
-    def add_dropped(self, paths: List[str]) -> None:
-        """一覧に落とされたものを足す。フォルダーは、中のファイルにして足す。"""
+    def add_paths(self, paths: List[str]) -> List[str]:
+        """ファイルやフォルダー（中のもの全部）を足す。印刷できるものが 1 つも無かったものの、名前を返す。"""
         files: List[str] = []
-        for path in paths:
-            if Path(path).is_dir():
-                files += [str(item) for item in Path(path).glob("**/*") if item.is_file()]
-            else:
-                files.append(path)
+        refused: List[str] = []
+        for path in map(Path, paths):
+            inside = self._files_below(path) if path.is_dir() else [str(path)]
+            printable = [item for item in inside if self._detect_file_type(item) != FileType.UNKNOWN]
+            files += printable
+            # 目印のことは言わない。「~$見積.xlsx」と出ると、見積.xlsx のほうが印刷できないと思う。
+            if not printable and not path.name.startswith(_OFFICE_LOCK):
+                refused.append(path.name or str(path))
         self.add_files(files)
+        return refused
 
-    def add_folder(self, folder_path: str, recursive: bool = True) -> None:
-        folder = Path(folder_path)
-        if not folder.exists() or not folder.is_dir():
-            return
-        pattern = "**/*" if recursive else "*"
-        files = [str(path) for path in folder.glob(pattern) if path.is_file()]
-        self.add_files(files)
+    @staticmethod
+    def _files_below(folder: Path) -> List[str]:
+        """フォルダーの中のファイル。名前の順で、下のフォルダーのものは後ろ。Windows が返す順は、置き場によって違う。"""
+        found: List[str] = []
+        for place, folders, names in os.walk(folder):
+            folders.sort(key=_name_order)
+            found += [os.path.join(place, name) for name in sorted(names, key=_name_order)]
+        return found
 
     def move_job(self, from_index: int, to_index: int) -> None:
         if from_index < 0 or from_index >= len(self._jobs):
@@ -215,18 +227,20 @@ class JobManager(QtCore.QObject):
     @staticmethod
     def _summarize_message(message: str) -> str:
         text = message.lower()
-        if "pymupdf" in text and ("必要" in message or "required" in text):
+        missing = ("ファイルが見つかりません", "file not found", t("fail_file_missing").lower())
+        if any(word in text for word in missing):  # ファイルの場所も書いてある。その名前に、下の言葉があってもよい。
+            return t("fail_file_missing")
+        needed = any(word in text for word in ("必要", "required", "필요", "需要"))
+        if "pymupdf" in text and needed:
             return t("fail_pdf_part")
         if "pywin32" in text or "win32com" in text:
             return t("fail_office_part")
         if any(word in text for word in ("用紙サイズ", "paper size", "용지 크기", "纸张尺寸")):
-            if "一致" in message or "match" in text:
+            if any(word in text for word in ("一致", "match", "일치")):
                 return t("fail_paper_mismatch")
             if any(word in text for word in ("対応", "support", "지원", "支持")):
                 return t("fail_paper_unsupported")
             return t("fail_paper")
-        if "ファイルが見つかりません" in message or "file not found" in text:
-            return t("fail_file_missing")
         if "denied" in text or "アクセスが拒否" in message or "権限" in message:
             return t("fail_permission")
         if any(word in text for word in ("プリンター", "printer", "프린터", "打印机")):
@@ -272,9 +286,10 @@ class JobManager(QtCore.QObject):
             if column == 0:
                 return 1 if job.enabled else 0
             if column == 1:
-                return job.file_name.lower()
+                return _name_order(job.file_name)
             if column == 2:
-                return job.file_path.lower()
+                # 名前まで続けて比べると、同じフォルダーのファイルの間に、下のフォルダーのものが割り込む。
+                return _name_order(os.path.dirname(job.file_path)), _name_order(job.file_name)
             if column == 3:
                 return job.file_type.value.lower()
             if column == 4:
@@ -392,7 +407,7 @@ class JobManager(QtCore.QObject):
 
     @staticmethod
     def _detect_file_type(file_path: str) -> FileType:
-        if Path(file_path).name.startswith("~$"):  # 開いている Office のファイルの隣にできる目印。書類ではない
+        if Path(file_path).name.startswith(_OFFICE_LOCK):
             return FileType.UNKNOWN
         ext = Path(file_path).suffix.lower()
         if ext == ".pdf":

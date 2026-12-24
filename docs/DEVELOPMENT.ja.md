@@ -27,6 +27,9 @@ pip install -r requirements.txt
 python -m app.main
 ```
 
+main を取り込んで `requirements.txt` の版が上がっていたら、`.venv` を消して、はじめの 1 回からやり直す。上書きで入れると、PySide6 の
+共通のファイルが消えて、「DLL load failed while importing QtCore」と出て動かなくなることがある（6.11 から 6.12 で実際に起きた）。
+
 ## テスト
 
 ```powershell

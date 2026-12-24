@@ -21,7 +21,6 @@ from app.i18n import (
     broadcast_language_change,
     current_language,
     detect_system_language,
-    language_label,
     resolve_language,
     set_language,
     t,
@@ -73,6 +72,25 @@ class TranslationTableTest(unittest.TestCase):
             with self.subTest(lang=lang):
                 self.assertEqual([key for key, text in TRANSLATIONS[lang].items() if pattern.search(text)], [])
 
+    def test_the_usage_calls_everything_by_the_name_on_the_screen(self):
+        """「印刷設定を開いて」と書いてあるのに、画面には「プリンター設定」しか無い、では、探しても見つからない。"""
+        for lang, table in TRANSLATIONS.items():
+            names = {text.rstrip(":：") for key, text in table.items() if key != "usage_body"}
+            headings = "\n".join(line for line in table["usage_body"].splitlines() if line.startswith("#"))
+            used = re.findall(r"\*\*(.+?)\*\*", table["usage_body"])
+            with self.subTest(lang=lang):
+                self.assertGreater(len(used), 50)
+                self.assertEqual([name for name in used if name not in names], [])
+                for key in ("settings_printer_group", "settings_pdf_group", "settings_rules_group"):
+                    self.assertIn(table[key], headings)
+                self.assertNotIn("**", headings, "見出しの中を太字にすると、そこだけ字が小さくなる")
+
+    def test_two_settings_that_differ_are_not_called_the_same(self):
+        """上のボタンは選んだ行だけ、右の切り替えは全部に効く。同じ名前だと、使い方を読んだ人が、違うほうを押す。"""
+        for lang, table in TRANSLATIONS.items():
+            with self.subTest(lang=lang):
+                self.assertNotEqual(table["action_set_printer"], table["settings_select_printer"])
+
     def test_an_item_is_never_defined_twice(self):
         """Python は後に書いたほうを黙って使う。直したはずの文が、画面で変わらない。"""
         for node in ast.walk(ast.parse(Path(i18n.__file__).read_text(encoding="utf-8"))):
@@ -96,13 +114,9 @@ class TranslationTableTest(unittest.TestCase):
         ]
         self.assertEqual(wrong, [])
 
-    def test_every_language_can_be_chosen_by_its_name_in_every_language(self):
-        """言語を間違えて選んだ人が、読めない画面から元に戻れるように、一覧の名前は全部そろえる。"""
-        self.assertEqual(set(LANGUAGES), {"system", *TRANSLATIONS})
-        for code, labels in LANGUAGES.items():
-            with self.subTest(code=code):
-                self.assertEqual(set(labels), set(TRANSLATIONS))
-                self.assertTrue(all(label.strip() for label in labels.values()))
+    def test_every_language_can_be_chosen(self):
+        """訳をそろえても、一覧に無ければ選べない。"""
+        self.assertEqual(set(LANGUAGES), set(TRANSLATIONS))
 
     def test_the_duplex_setting_says_that_it_is_for_pdf_files_only(self):
         """Word・Excel・PowerPoint には両面の指示が届かない。書いていないと、100 枚が片面で出てから気づく。"""
@@ -190,14 +204,6 @@ class CurrentLanguageTest(LanguageTestCase):
     def test_a_text_that_cannot_be_filled_in_is_shown_as_it_is(self):
         """失敗を知らせる文を作るところで落ちて、失敗したこと自体が伝わらない、とならないように。"""
         self.assertEqual(t("status_jobs_fmt", total=5), TRANSLATIONS["ja"]["status_jobs_fmt"])
-
-    def test_the_names_of_the_languages_follow_the_language_on_the_screen(self):
-        """知らない言語の番号でも、一覧が空欄にならない。"""
-        set_language("en")
-        self.assertEqual(language_label("ja"), "Japanese")
-        set_language("ja")
-        self.assertEqual(language_label("en"), "英語")
-        self.assertEqual(language_label("fr"), "fr")
 
 
 class BroadcastTest(AppTestCase):

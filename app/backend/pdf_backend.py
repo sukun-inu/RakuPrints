@@ -36,7 +36,7 @@ def _assert_printer_paper_supported(printer_name: str, paper_size: str) -> None:
     except Exception:
         return
     if sizes and not is_supported_name(paper_size, sizes):
-        raise RuntimeError("プリンターが選択した用紙サイズに対応していません。")
+        raise RuntimeError(t("error_paper_unsupported"))
 
 
 def _assert_pdf_paper_matches(doc, paper_size: str) -> None:
@@ -50,10 +50,8 @@ def _assert_pdf_paper_matches(doc, paper_size: str) -> None:
         rect = page.rect
         page_key = size_key_from_points(rect.width, rect.height)
         if page_key and page_key != target_key:
-            raise RuntimeError(
-                f"PDF の用紙サイズが選択したサイズと一致しません。"
-                f" (ページ {page_index + 1}: {page_key}, 選択: {target_key})"
-            )
+            place = t("error_at_page", page=page_index + 1, found=page_key, chosen=target_key)
+            raise RuntimeError(f"{t('error_paper_mismatch', app='PDF')} {place}")
 
 
 def _is_pdf_printer_name(printer_name: str) -> bool:
@@ -75,23 +73,23 @@ class PdfBackend:
     def _check(self, job: PrintJob) -> tuple[str, int]:
         """出してよい PDF かを確かめて、出す先のプリンターとページ数を返す。"""
         if not Path(job.file_path).exists():
-            raise RuntimeError("ファイルが見つかりません。")
+            raise RuntimeError(f"{t('fail_file_missing')}\n{job.file_path}")
 
         try:
             import pymupdf  # type: ignore
         except Exception as exc:
-            raise RuntimeError("PDF 印刷には PyMuPDF が必要です。") from exc
+            raise RuntimeError(t("error_needs_part", app="PDF", part="PyMuPDF")) from exc
 
         try:
             doc = pymupdf.open(job.file_path)
             page_count = int(getattr(doc, "page_count", 0) or 0)
         except Exception as exc:
-            raise RuntimeError("PDF の読み込みに失敗しました。") from exc
+            raise RuntimeError(t("error_pdf_unreadable")) from exc
         try:
             if doc.needs_pass:
                 raise RuntimeError(t("pdf_refused_password"))
             if page_count <= 0:
-                raise RuntimeError("PDF のページが見つかりません。")
+                raise RuntimeError(t("error_pdf_empty"))
             lost = first_lost_page(doc)
             if lost:
                 raise RuntimeError(t("pdf_refused_damaged", page=lost))
@@ -134,7 +132,7 @@ class PdfBackend:
         for _ in range(job.copies):
             for start in range(0, page_count, max_pages):
                 if self.should_stop():
-                    raise PrintCancelled("キャンセルしました。途中のページまで印刷されていることがあります。")
+                    raise PrintCancelled(t("error_cancelled_midway"))
                 end = min(page_count - 1, start + max_pages - 1)
                 chunk_payload = dict(payload, copies=1, page_start=start, page_end=end)
                 self._run_worker(chunk_payload)
@@ -154,11 +152,11 @@ class PdfBackend:
                 timeout=300,
             )
         except subprocess.TimeoutExpired as exc:
-            raise RuntimeError("PDF 印刷がタイムアウトしました。") from exc
+            raise RuntimeError(t("error_pdf_timeout")) from exc
 
         if result.returncode != 0:
             # プリンターのドライバーごと落ちると、何も言えずに消える。原因を追えるように、番号だけは残す。
-            silent = f"PDF の印刷に失敗しました。（終了コード 0x{result.returncode & 0xFFFFFFFF:08X}）"
+            silent = t("error_pdf_silent", code=f"{result.returncode & 0xFFFFFFFF:08X}")
             error = RuntimeError(result.stderr.strip() or result.stdout.strip() or silent)
             refusal = _REFUSAL.search(result.stderr)
             if not refusal:

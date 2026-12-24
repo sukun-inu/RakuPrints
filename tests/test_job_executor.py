@@ -232,22 +232,23 @@ class FailureTest(JobExecutorTest):
         self.assertIn("用紙がありません", log)
         self.assertRegex(log, "b.pdf .*printer=default copies=1")
 
-    def test_an_error_from_office_is_told_in_words(self):
+    def test_an_error_is_told_in_words(self):
         """そのままだと「(-2147352567, '例外が発生しました。', (0, …」と出て、何をすればよいか分からない。"""
-        reason = "申し訳ございません。C:/a.xlsx が見つかりません。"
+        office, reason = pywintypes.com_error, "申し訳ございません。C:/a.xlsx が見つかりません。"
+        busy = "RPC サーバーを利用できません。"
+        missing = "このファイルを印刷する Office のアプリが、この PC に入っていません。"
         cases = {
-            reason: (-2147352567, "例外が発生しました。", (0, "Microsoft Excel", reason, None, 0, -2146827284), None),
-            "RPC サーバーを利用できません。": (-2147023174, "RPC サーバーを利用できません。", None, None),
-            "このファイルを印刷する Office のアプリが、この PC に入っていません。": (
-                -2147221005,
-                "クラス文字列が無効です",
-                None,
-                None,
-            ),
+            office(
+                -2147352567, "例外が発生しました。", (0, "Microsoft Excel", reason, None, 0, -2146827284), None
+            ): reason,
+            office(-2147023174, busy, None, None): busy,
+            office(-2147221005, "クラス文字列が無効です", None, None): missing,
+            pywintypes.error(1722, "OpenPrinter", busy): busy,
+            PermissionError(13, "アクセスできません", "a.xlsx"): "[Errno 13] アクセスできません: 'a.xlsx'",
         }
-        for message, details in cases.items():
+        for error, message in cases.items():
             with self.subTest(message=message):
-                self.fail_on("a.xlsx", error=pywintypes.com_error(*details))
+                self.fail_on("a.xlsx", error=error)
                 executor, listener = self.executor([make_job("a.xlsx")])
                 self.run_logged(executor)
                 self.assertEqual(listener.of("status")[-1], ("a.xlsx", FAILED, message))

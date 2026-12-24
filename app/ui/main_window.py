@@ -2,17 +2,12 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtGui, QtWidgets, QtPrintSupport
 
-try:
-    from PySide6.QtWinExtras import QWinTaskbarButton  # type: ignore
-except Exception:  # pragma: no cover - optional on non-Windows
-    QWinTaskbarButton = None
-
 from app import updates
 from app.app_context import AppContext
 from app.controller.job_manager import JobManager
 from app.controller.job_executor import JobExecutor
 from app.controller.update_manager import UpdateManager
-from app.model.print_job import DuplexMode, JobStatus, FileType
+from app.model.print_job import DuplexMode, JobStatus, FileType, PrintJob
 from app.backend.printer_utils import (
     list_printers,
     get_default_printer_name,
@@ -37,7 +32,10 @@ from app.ui.usage_dialog import UsageDialog
 from app.ui.document_preview_panel import DocumentPreviewPanel
 from app.ui.preview_window import PreviewWindow
 from app.controller.excel_orientation_analyzer import ExcelOrientationAnalyzer
+from app.error_text import error_text
 from app.i18n import t, set_language, resolve_language
+
+_PRINTABLE = "*.pdf *.doc *.docx *.xls *.xlsx *.xlsm *.ppt *.pptx"
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -53,8 +51,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._orientation_analyzer: ExcelOrientationAnalyzer | None = None
         self._orientation_progress: QtWidgets.QProgressDialog | None = None
         self._pending_jobs: list = []
-        self._taskbar_button = None
-        self._taskbar_progress = None
         self._update_manager = UpdateManager(context, self, self._is_printing)
         self._preview_window: PreviewWindow | None = None
         self._ignore_preview_window_close = False
@@ -116,7 +112,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.add_files_action.setShortcut(QtGui.QKeySequence.Open)
         self.add_folder_action.setShortcut(QtGui.QKeySequence("Ctrl+Shift+O"))
-        self.start_print_action.setShortcut(QtGui.QKeySequence("Ctrl+Return"))
+        # 数字の並びの Enter は、Qt では別のキー。
+        self.start_print_action.setShortcuts([QtGui.QKeySequence("Ctrl+Enter"), QtGui.QKeySequence("Ctrl+Return")])
         self.retry_failed_action.setShortcut(QtGui.QKeySequence("Ctrl+R"))
         self.print_selected_action.setShortcut(QtGui.QKeySequence.Print)
         self.printer_selected_action.setShortcut(QtGui.QKeySequence("Ctrl+Shift+P"))
@@ -174,10 +171,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.main_splitter.addWidget(self.file_list)
         self.main_splitter.addWidget(self.settings_panel)
-        self.main_splitter.setStretchFactor(0, 7)
-        self.main_splitter.setStretchFactor(1, 3)
+        # 窓を広げたぶんは、一覧がもらう。
+        self.main_splitter.setStretchFactor(0, 1)
+        self.main_splitter.setStretchFactor(1, 0)
         self.main_splitter.setSizes(list(self._SPLITTER_SIZES_DEFAULT))
-        self.main_splitter.setHandleWidth(1)
+        self.main_splitter.setHandleWidth(8)
+        self.main_splitter.setChildrenCollapsible(False)
 
         central = QtWidgets.QWidget()
         central_layout = QtWidgets.QVBoxLayout(central)
@@ -200,8 +199,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.command_bar.addAction(self.printer_selected_action)
         self.command_bar.addAction(self.pdf_options_action)
         self.command_bar.addAction(self.excel_sheets_action)
+        # いちばん使うボタンだけ、色を付ける。
+        self.command_bar.widgetForAction(self.start_print_action).setObjectName("mainButton")
         central_layout.addWidget(self.command_bar)
-        central_layout.addWidget(self.main_splitter)
+        central_layout.addWidget(self.main_splitter, 1)
 
         self.setCentralWidget(central)
 
@@ -216,7 +217,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _bind_signals(self) -> None:
-        self.file_list.files_dropped.connect(self._job_manager.add_dropped)
+        self.file_list.files_dropped.connect(self._add)
         self.file_list.printer_requested.connect(self._on_job_printer_select)
         self.file_list.excel_sheets_requested.connect(self._on_excel_sheets_select)
         self.file_list.print_selected_requested.connect(self._on_print_selected)
@@ -286,6 +287,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.move_down_action.setText(t("action_move_down"))
         self.delete_action.setText(t("action_delete_selected"))
         self.preview_toggle_action.setText(t("action_toggle_preview"))
+        self.preview_toggle_action.setIconText(t("preview_title"))  # 上の並びには、短いほうを出す。
 
         self.usage_action.setText(t("action_usage"))
         self.about_action.setText(t("action_about"))
@@ -336,7 +338,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _refresh_printer_button(self) -> None:
         # Windows の既定は、ほかのアプリで印刷しただけで変わることがある。足した行の行き先と、名前をそろえる。
         settings = self._context.settings
-        self.settings_panel.update_printer_button(
+        self.settings_panel.show_printer(
             settings.use_default_printer, settings.selected_printer, self._get_default_printer_name()
         )
 
@@ -385,15 +387,28 @@ class MainWindow(QtWidgets.QMainWindow):
         self.move_down_action.setEnabled(can_move_down)
 
     def _on_add_files(self) -> None:
-        filter_text = t("filter_printable_files") + " (*.pdf *.doc *.docx *.xls *.xlsx *.xlsm *.ppt *.pptx)"
+        filter_text = f"{t('filter_printable_files')} ({_PRINTABLE})"
         files, _ = QtWidgets.QFileDialog.getOpenFileNames(self, t("action_add_files"), "", filter_text)
-        if files:
-            self._job_manager.add_files(files)
+        self._add(files)
 
     def _on_add_folder(self) -> None:
         folder = QtWidgets.QFileDialog.getExistingDirectory(self, t("action_add_folder"))
         if folder:
-            self._job_manager.add_folder(folder, recursive=True)
+            self._add([folder])
+
+    def _add(self, paths: list[str]) -> None:
+        refused = self._job_manager.add_paths(paths)
+        if refused:
+            # 落とした側（エクスプローラー）は、こちらが返事をするまで固まる。窓を開くのは、返事をしてから。
+            QtCore.QTimer.singleShot(0, lambda: self._tell_refused(refused))
+
+    def _tell_refused(self, names: list[str]) -> None:
+        """印刷できないものを足そうとしたとき。黙っていると、落とし方が悪いのかと、何度もやり直す。"""
+        shown = names[:10]
+        if len(names) > len(shown):
+            shown.append(t("msg_and_more_fmt", count=len(names) - len(shown)))
+        text = t("msg_not_printable_fmt", names="\n".join(shown), kinds=_PRINTABLE.replace("*", ""))
+        QtWidgets.QMessageBox.information(self, t("action_add_files"), text)
 
     def _on_about(self) -> None:
         dialog = AboutDialog(self)
@@ -418,7 +433,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not job:
             return
         selected, ok = PrinterSelectorDialog.get_printer(self, job.printer_name)
-        if ok and selected:
+        if ok:
             self._job_manager.set_job_printer(job_id, selected)
 
     def _on_excel_sheets_select(self, job_id: str) -> None:
@@ -428,7 +443,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             sheet_names = self._job_manager.list_excel_sheets(job.file_path)
         except Exception as exc:
-            QtWidgets.QMessageBox.warning(self, t("title_excel"), str(exc))
+            QtWidgets.QMessageBox.warning(self, t("title_excel"), error_text(exc))
             return
         selected, ok = ExcelSheetSelectorDialog.get_sheets(
             job.file_name,
@@ -445,7 +460,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_global_printer_select(self) -> None:
         current = self._context.settings.selected_printer
         selected, ok = PrinterSelectorDialog.get_printer(self, current)
-        if ok and selected:
+        if ok:
             self._context.update_setting(selected_printer=selected)
             if not self._context.settings.use_default_printer:
                 self._job_manager.apply_rules()
@@ -615,6 +630,7 @@ class MainWindow(QtWidgets.QMainWindow):
         with QtCore.QSignalBlocker(self._context):
             self._context.update_setting(language_mode=mode)
         set_language(resolve_language(mode))
+        apply_theme(QtWidgets.QApplication.instance(), self._context.settings.theme_mode)  # 字も、言語で変わる。
         self._apply_language()
         self._refresh_settings()
 
@@ -712,7 +728,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             open_printer_properties(printer_name)
         except Exception as exc:
-            QtWidgets.QMessageBox.warning(self, t("title_printer"), str(exc))
+            QtWidgets.QMessageBox.warning(self, t("title_printer"), error_text(exc))
 
     def _on_column_widths_changed(self, widths: list[int]) -> None:
         if widths == self._context.settings.file_list_column_widths:
@@ -786,7 +802,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not job_ids:
             return
         selected, ok = PrinterSelectorDialog.get_printer(self, "")
-        if ok and selected:
+        if ok:
             self._job_manager.set_jobs_printer(job_ids, selected)
 
     def _on_print_selected_action(self) -> None:
@@ -834,7 +850,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._progress_dialog.cancel_requested.connect(self._executor.request_cancel)
         self._progress_dialog.set_total(len(jobs))
         self._progress_dialog.show()
-        self._set_taskbar_total(len(jobs))
 
         self._executor.start()
 
@@ -886,7 +901,6 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_progress(self, completed: int, total: int, current: str) -> None:
         if self._progress_dialog:
             self._progress_dialog.update_progress(completed, total, current)
-        self._update_taskbar_progress(completed, total)
 
     def _on_job_failed(self, job_id: str) -> None:
         if self._telling_failure:
@@ -905,8 +919,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _tell_failure(self, job_id: str) -> None:
         job = self._job_manager.find_job_by_id(job_id)
         file_name = job.file_name if job else "-"
-        summary = job.summary if job and job.summary else t("msg_print_failed")
-        message = job.message if job and job.message else ""
+        summary, message = self._reason(job)
         dialog = QtWidgets.QMessageBox(self)
         dialog.setIcon(QtWidgets.QMessageBox.Warning)
         dialog.setWindowTitle(t("title_print_failed"))
@@ -915,7 +928,8 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             dialog.setText(f"{file_name}\n{summary}")
         log_button = dialog.addButton(t("btn_open_log"), QtWidgets.QMessageBox.ActionRole)
-        dialog.addButton(QtWidgets.QMessageBox.Ok)
+        # 閉じるボタンがあると分かる形（RejectRole）にしないと、Esc と × が効かない。
+        dialog.setDefaultButton(dialog.addButton(t("btn_close"), QtWidgets.QMessageBox.RejectRole))
         dialog.exec()
         if dialog.clickedButton() == log_button:
             QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self._context.log_path)))
@@ -928,7 +942,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._progress_dialog.set_finished(cancelled)
             QtCore.QTimer.singleShot(800, self._progress_dialog.accept)
             self._progress_dialog = None
-        self._clear_taskbar_progress()
         self._lock_ui(False)
         self._executor = None
         self._update_status()
@@ -1001,14 +1014,18 @@ class MainWindow(QtWidgets.QMainWindow):
             enabled = False
         self.settings_panel.set_pdf_scale(percent, enabled, has_override, tooltip)
 
+    @staticmethod
+    def _reason(job: PrintJob | None) -> tuple[str, str]:
+        """失敗の見出しと、くわしい理由。見出しと同じ文は、2 度は言わない。"""
+        summary = (job and job.summary) or t("msg_print_failed")
+        return summary, job.message.removeprefix(summary).strip() if job else ""
+
     def _on_log_summary(self) -> None:
         items = []
         for job in self._job_manager.jobs():
             if job.status != JobStatus.FAILED:
                 continue
-            summary = job.summary or t("msg_print_failed")
-            detail = job.message or ""
-            items.append((job.file_name, summary, detail))
+            items.append((job.file_name, *self._reason(job)))
         dialog = LogSummaryDialog(str(self._context.log_path), items, self)
         dialog.exec()
 
@@ -1047,9 +1064,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self._start_excel_orientation_analysis(excel_jobs)
             return
         items = [
-            (result.job_id, result.file_name, result.recommendation, result.reason)
+            (
+                result.job_id,
+                result.file_name,
+                t(f"excel_orientation_{result.recommendation}"),
+                t(f"excel_orientation_why_{result.recommendation}"),
+            )
             for result in results
-            if result.recommendation in ("横向き", "縦向き")
+            if result.recommendation
         ]
         if items:
             selected_ids, ok = ExcelOrientationDialog.get_selection(items, self)
@@ -1099,44 +1121,3 @@ class MainWindow(QtWidgets.QMainWindow):
             self._ignore_preview_window_close = False
         self.preview_panel.release_cached_previews(clear_shared_blob_cache=True)
         super().closeEvent(event)
-
-    def _set_taskbar_total(self, total: int) -> None:
-        if not QWinTaskbarButton:
-            return
-        if total <= 0:
-            self._clear_taskbar_progress()
-            return
-        self._ensure_taskbar_progress()
-        if self._taskbar_progress:
-            self._taskbar_progress.setMaximum(total)
-            self._taskbar_progress.setValue(0)
-            self._taskbar_progress.setVisible(True)
-
-    def _update_taskbar_progress(self, value: int, total: int) -> None:
-        if not QWinTaskbarButton:
-            return
-        if not self._taskbar_progress:
-            self._set_taskbar_total(total)
-        if self._taskbar_progress:
-            if total > 0:
-                self._taskbar_progress.setMaximum(total)
-            self._taskbar_progress.setValue(value)
-
-    def _clear_taskbar_progress(self) -> None:
-        if not QWinTaskbarButton:
-            return
-        if self._taskbar_progress:
-            self._taskbar_progress.setVisible(False)
-            self._taskbar_progress.setValue(0)
-
-    def _ensure_taskbar_progress(self) -> None:
-        if self._taskbar_button or not QWinTaskbarButton:
-            return
-        self._taskbar_button = QWinTaskbarButton(self)
-        if self.windowHandle() is None:
-            self.createWinId()
-        window = self.windowHandle()
-        if window is not None:
-            self._taskbar_button.setWindow(window)
-            self._taskbar_progress = self._taskbar_button.progress()
-            self._taskbar_progress.setMinimum(0)

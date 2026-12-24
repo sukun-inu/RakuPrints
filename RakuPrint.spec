@@ -54,6 +54,8 @@ a = Analysis(
         ('icon.png', '.'),
         # アプリの「リリースノート」の画面が読む（通信しないで見せるため）。
         ('RELEASE_NOTES', 'RELEASE_NOTES'),
+        # 矢印とチェックの印の絵（app/ui/theme.py）。無くてもエラーにはならず、印の見えない画面になる。
+        ('app/ui/icons', 'app/ui/icons'),
     ],
     hiddenimports=[
         'win32print',

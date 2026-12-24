@@ -5,6 +5,7 @@
 """
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -299,8 +300,9 @@ class BrokenFileTest(PdfBackendTest):
         self.assertEqual(self.runs, [])
 
     def test_a_file_that_was_moved_after_it_was_added_is_reported(self):
-        """一覧に足したあとで、だれかが共有フォルダーから動かした場合。"""
-        self.assert_refused("ファイルが見つかりません", self.folder / "移動した.pdf")
+        """一覧に足したあとで、だれかが共有フォルダーから動かした場合。どこを見たのかが分からないと、探せない。"""
+        path = self.folder / "移動した.pdf"
+        self.assert_refused("^" + re.escape(f"ファイルが見つかりません。\n{path}"), path)
 
     def test_a_broken_or_empty_file_is_reported(self):
         """ダウンロードの途中で切れたものや、拡張子だけ .pdf のもの。"""

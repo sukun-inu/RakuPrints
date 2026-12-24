@@ -42,6 +42,12 @@ MUTS = [
     ("この版のリリースノートが無くても気づかない", FILE, "    if __version__ not in versions:", "    if False:"),
     ("アイコンが無いことを見逃す", FILE, "    if application.windowIcon().isNull():", "    if False:"),
     ("更新の確認を始めてしまう", FILE, "    context.settings.update_check_enabled = False\n", ""),
+    (
+        "矢印やチェックの絵が無いことを見逃す",
+        FILE,
+        "                if not _picture_is_drawn(name):",
+        "                if False:",
+    ),
     ("暗いテーマを見ない", FILE, 'for theme in ("light", "dark"):', 'for theme in ("light",):'),
     ("いまの言語でしか窓を作らない", FILE, "            set_language(language)\n", ""),
     ("描けなかった窓を見逃す", FILE, "            if window.grab().isNull():", "            if False:"),

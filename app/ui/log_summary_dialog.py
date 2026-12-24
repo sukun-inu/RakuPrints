@@ -5,6 +5,7 @@ from typing import Iterable, Tuple
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from app.i18n import t
+from app.ui.widgets import TextTable, button_row, dialog_layout, main_button
 
 
 class LogSummaryDialog(QtWidgets.QDialog):
@@ -16,31 +17,23 @@ class LogSummaryDialog(QtWidgets.QDialog):
     ) -> None:
         super().__init__(parent)
         self._log_path = log_path
-        self.resize(720, 420)
+        self.resize(820, 440)
 
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = dialog_layout(self)
         self.title_label = QtWidgets.QLabel()
-        self.title_label.setStyleSheet("font-weight: bold;")
+        self.title_label.setObjectName("heading")
         layout.addWidget(self.title_label)
 
-        self.table = QtWidgets.QTableWidget(0, 3)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(28)
-        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
-        self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.table = TextTable(200, 200, QtWidgets.QHeaderView.Stretch)
         self.table.setAlternatingRowColors(True)
         layout.addWidget(self.table)
 
         self._set_items(items)
 
-        button_layout = QtWidgets.QHBoxLayout()
-        button_layout.addStretch(1)
         self.open_log_button = QtWidgets.QPushButton()
         self.close_button = QtWidgets.QPushButton()
-        button_layout.addWidget(self.open_log_button)
-        button_layout.addWidget(self.close_button)
-        layout.addLayout(button_layout)
+        main_button(self.close_button)
+        layout.addLayout(button_row(None, self.open_log_button, self.close_button))
 
         self.open_log_button.clicked.connect(self._open_log)
         self.close_button.clicked.connect(self.accept)
