@@ -4,6 +4,7 @@ import gc
 import time
 
 from app.app_context import AppContext
+from app.backend.office_utils import quit_office
 from app.backend.paper_utils import is_supported_name, normalize_name
 from app.backend.printer_utils import (
     resolve_excel_printer_name,
@@ -65,10 +66,7 @@ class ExcelBackend:
                 except Exception:
                     pass
             if app is not None:
-                try:
-                    app.Quit()
-                except Exception:
-                    pass
+                quit_office(app)
             if workbook is not None:
                 del workbook
             if app is not None:
@@ -151,10 +149,7 @@ class ExcelBackend:
                 except Exception:
                     pass
             if app is not None:
-                try:
-                    app.Quit()
-                except Exception:
-                    pass
+                quit_office(app)
             if workbook is not None:
                 del workbook
             if app is not None:

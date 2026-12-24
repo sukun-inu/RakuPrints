@@ -395,6 +395,13 @@ class CleanUpTest(ExcelBackendTest):
             with self.assertRaisesRegex(RuntimeError, "Excel 印刷には pywin32 が必要です"):
                 action()
 
+    def test_a_workbook_the_user_opens_meanwhile_stays_open(self):
+        """エクスプローラーから開いたブックは、印刷に使う見えない Excel に入る。終わらせると、打ちかけで消える。"""
+        self.office.opened_by_the_user[BOOK] = "書類"
+        self.print()
+        self.backend.list_sheets(BOOK)
+        self.assertEqual([app.running for app in self.office.apps], [True, True])
+
     def test_trouble_while_closing_neither_fails_a_printed_job_nor_leaves_excel_behind(self):
         """共有フォルダーが切れると、閉じるところでエラーになる。紙は出ているのに「失敗」と言うと、もう一度印刷される。"""
         self.office.files[BOOK].close_error = ComError("サーバーに接続できません")

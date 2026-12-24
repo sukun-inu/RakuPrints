@@ -221,7 +221,7 @@ MUTS = [
         "if exported and Path(pdf_path).exists() and Path(pdf_path).stat().st_size > 0:",
         "if True:",
     ),
-    ("Office を終わらせない", P, "                app.Quit()\n", "                pass\n"),
+    ("Office を終わらせない", P, "FileType.PPT else quit_office(app)", "FileType.PPT else True"),
     ("COM を片付けない", P, "            pythoncom.CoUninitialize()\n", "            pass\n"),
     ("文書を閉じずに Word を終わらせる", P, "                doc.Close(False)\n", "                pass\n"),
     ("Excel に保存するか聞かせる", P, "                workbook.Close(False)\n", "                workbook.Close()\n"),
@@ -478,12 +478,12 @@ MUTS = [
     # --- PowerPoint は 1 つしか起動しない ---
     ("PowerPoint が元のファイルを占有する", P, "ReadOnly=True, WithWindow=False", "WithWindow=False"),
     (
-        "利用者が使っている PowerPoint を、強制的に止める",
+        "利用者が使っている Office を、強制的に止める",
         P,
         "                    app_pid = None  # 利用者が",
         "                    pass  # 利用者が",
     ),
-    ("PowerPoint を終わらせない", P, "if not quit_powerpoint(app, alerts):", "if True:"),
+    ("PowerPoint を終わらせない", P, "ours = quit_powerpoint(app, alerts) if", "ours = True if"),
     # --- 待つ・手放す ---
     (
         "動いている Office の生死を取り違える",

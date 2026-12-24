@@ -764,8 +764,10 @@ class OfficeProcessTest(PreviewTestCase):
     def advance(self, seconds: float) -> None:
         self.now += seconds
 
-    def preview_excel(self) -> None:
+    def preview_excel(self, opened_by_the_user: str = "") -> None:
         job = self.office_file("a.xlsx", ExcelFile())
+        if opened_by_the_user:
+            self.office.opened_by_the_user[job.file_path] = opened_by_the_user
         self.show_jobs(job)
         self.assertEqual(self.colour(job), "magenta")
 
@@ -775,6 +777,13 @@ class OfficeProcessTest(PreviewTestCase):
         self.preview_excel()
         self.assertEqual(self.killed, [(EXCEL_PID, signal.SIGTERM)])
         self.assertGreaterEqual(self.now, 1.4)
+
+    def test_a_workbook_the_user_opens_meanwhile_is_neither_closed_nor_terminated(self):
+        """エクスプローラーから開いたブックは、プレビューの見えない Excel に入ってくる。止めると、打ちかけで消える。"""
+        self.exits_at = 999.0
+        self.preview_excel(opened_by_the_user="書類")
+        self.assertTrue(self.office.apps[0].running)
+        self.assertEqual(self.killed, [])
 
     def test_an_excel_that_exits_a_little_later_is_left_alone(self):
         """片付けの途中の Excel を止めると、次の起動で「前回は正しく終了しませんでした」と出る。"""

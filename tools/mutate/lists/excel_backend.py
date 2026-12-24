@@ -197,6 +197,22 @@ MUTS = [
         "            workbook = app.Workbooks.Open(job.file_path, ReadOnly=True)",
         "            workbook = app.Workbooks.Open(job.file_path, ReadOnly=True)\n            app.Quit = lambda: None",
     ),
+    (
+        "シートの一覧を読んだあと、利用者が開いたブックごと、Excel を終わらせる",
+        P,
+        "quit_office(app)\n            if workbook is not None:\n                del workbook\n            if app is not None:\n"
+        "                del app\n            gc.collect()\n            pythoncom.CoUninitialize()\n\n    def print(",
+        "app.Quit()\n            if workbook is not None:\n                del workbook\n            if app is not None:\n"
+        "                del app\n            gc.collect()\n            pythoncom.CoUninitialize()\n\n    def print(",
+    ),
+    (
+        "印刷のあと、利用者が開いたブックごと、Excel を終わらせる",
+        P,
+        "quit_office(app)\n            if workbook is not None:\n                del workbook\n            if app is not None:\n"
+        "                del app\n            gc.collect()\n            pythoncom.CoUninitialize()\n\n\ndef ",
+        "app.Quit()\n            if workbook is not None:\n                del workbook\n            if app is not None:\n"
+        "                del app\n            gc.collect()\n            pythoncom.CoUninitialize()\n\n\ndef ",
+    ),
     ("印刷範囲を見ずに、向きを決める", P, "        if area:\n", "        if False:\n"),
     (
         "閉じるときのエラーで、出た印刷を失敗にする",

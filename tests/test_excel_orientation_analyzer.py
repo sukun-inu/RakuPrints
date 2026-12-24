@@ -122,6 +122,13 @@ class ExcelOrientationAnalyzerTest(OfficeTestCase):
         self.assertEqual(list(found.values()), ["landscape", "portrait"])
         self.assertEqual(self.failures, [])
 
+    def test_a_workbook_the_user_opens_meanwhile_stays_open(self):
+        """「確認中」の窓を待つ間に、エクスプローラーで開いたブックが、調べ終わると、打ちかけのまま消える。"""
+        book = self.book("a.xlsx", WIDE)
+        self.office.opened_by_the_user[book.file_path] = "書類"
+        self.assertEqual(self.analyze(book), {"a.xlsx": "landscape"})
+        self.assertTrue(self.office.apps[0].running)
+
     def test_closing_the_app_stops_the_check_and_closes_excel(self):
         """待ち窓もアプリも、調べている途中で閉じられる。残りを調べ続けると、見えない Excel を置いたまま消える。"""
         first, second = self.book("a.xlsx", WIDE), self.book("b.xlsx", WIDE)

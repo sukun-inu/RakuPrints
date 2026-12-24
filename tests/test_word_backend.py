@@ -42,6 +42,34 @@ class PrintingTest(WordBackendTest):
         self.print(copies=2)
         self.assertEqual(self.printed(), [("案内状.docx", 2, USUAL)])
 
+    def test_the_usual_printer_of_windows_is_the_same_as_before(self):
+        """Word でプリンターを選ぶと、Windows の既定も変わる。次に足すファイルも、ほかのアプリも、そちらへ出る。"""
+        self.print(printer_name=SLIPS)
+        self.assertEqual(self.office.win32print.default, USUAL)
+        self.put(Document(print_error=ComError("プリンターがオフラインです")))
+        with self.assertRaisesRegex(ComError, "オフライン"):
+            self.print(printer_name=SLIPS)
+        self.assertEqual(self.office.win32print.default, USUAL)
+
+    def test_the_usual_printer_is_not_set_again_when_it_has_not_changed(self):
+        """決め直すと、Windows が開いている窓の全部に知らせるので、件数の分だけ、ほかのアプリがちらつく。"""
+        self.print(printer_name=USUAL)
+        self.assertNotIn(f"SetDefaultPrinter {USUAL}", self.office.log)
+
+    def test_a_usual_printer_that_somebody_chose_meanwhile_is_left_alone(self):
+        """印刷している間に、利用者が Windows で選び直した。前のものに戻すと、選んだことが、何も言わずに消える。"""
+        windows = self.office.win32print
+        windows.ports["カラー機"] = "USB002"
+
+        class ChosenMeanwhile(Document):
+            def PrintOut(self, **options) -> None:
+                super().PrintOut(**options)
+                windows.default = "カラー機"
+
+        self.put(ChosenMeanwhile())
+        self.print(printer_name=SLIPS)
+        self.assertEqual(windows.default, "カラー機")
+
     def test_a_printer_that_word_refuses_stops_the_job(self):
         """選べなかったまま続けると、いつものプリンターに出てしまう。"""
         self.office.refused_printers = {SLIPS}
@@ -242,6 +270,12 @@ class CleanUpTest(WordBackendTest):
         self.replace_module("pythoncom", None)
         with self.assertRaisesRegex(RuntimeError, "Word 印刷には pywin32 が必要です"):
             self.print()
+
+    def test_a_document_the_user_opens_meanwhile_stays_open(self):
+        """エクスプローラーから開いた文書は、印刷に使う見えない Word に入る。終わらせると、打ちかけで消える。"""
+        self.office.opened_by_the_user[LETTER] = "書類"
+        self.print()
+        self.assertTrue(self.office.apps[0].running)
 
     def test_trouble_while_closing_neither_fails_a_printed_job_nor_leaves_word_behind(self):
         """共有フォルダーが切れると、閉じるところでエラーになる。紙は出ているのに「失敗」と言うと、もう一度印刷される。"""

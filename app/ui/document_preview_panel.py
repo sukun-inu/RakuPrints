@@ -11,6 +11,7 @@ import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from app.backend.office_utils import quit_office
 from app.backend.pdf_draw import draw_for_print, one_at_a_time
 from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
 from app.i18n import t
@@ -439,11 +440,10 @@ def _export_office_to_pdf(file_path: str, file_type: FileType, sheet: str = "") 
         except Exception:
             pass
         try:
-            if app is not None and file_type == FileType.PPT:
-                if not quit_powerpoint(app, alerts):
-                    app_pid = None  # 利用者が使っている PowerPoint は、下で止めてもいけない
-            elif app is not None:
-                app.Quit()
+            if app is not None:
+                ours = quit_powerpoint(app, alerts) if file_type == FileType.PPT else quit_office(app)
+                if not ours:
+                    app_pid = None  # 利用者が使っている Office は、下で止めてもいけない
         except Exception:
             pass
         try:

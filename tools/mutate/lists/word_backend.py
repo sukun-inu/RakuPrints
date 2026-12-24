@@ -6,7 +6,7 @@ MUTS = [
     (
         "選んだプリンターを Word に伝えない",
         P,
-        "            if job.printer_name:\n                app.ActivePrinter = job.printer_name\n",
+        "                app.ActivePrinter = job.printer_name\n",
         "",
     ),
     (
@@ -62,7 +62,26 @@ MUTS = [
     ),
     ("変えた余白を、利用者の文書に保存する", P, "doc.Close(False)", "doc.Close(True)"),
     ("保存するかを聞く窓が出る", P, "doc.Close(False)", "doc.Close()"),
-    ("Word を終わらせない", P, "                app.Quit()", "                pass"),
+    ("Word を終わらせない", P, "                quit_office(app)", "                pass"),
+    ("利用者が開いた文書ごと、Word を終わらせる", P, "                quit_office(app)", "                app.Quit()"),
+    (
+        "Word で印刷すると、Windows の既定のプリンターが変わったままになる",
+        P,
+        "                set_default_printer(default_before)\n",
+        "                pass\n",
+    ),
+    (
+        "変わっていない既定のプリンターを、1 件ごとに決め直す",
+        P,
+        'if default_before not in ("", job.printer_name) and',
+        "if default_before and",
+    ),
+    (
+        "利用者が選び直した既定のプリンターを、前のものに戻す",
+        P,
+        ' not in ("", job.printer_name) and get_default_printer_name() == job.printer_name:',
+        ' not in ("", job.printer_name):',
+    ),
     ("COM を片付けない", P, "            pythoncom.CoUninitialize()", "            pass"),
     ("Word の窓が見える", P, "            app.Visible = False\n", ""),
     ("確認の窓を止めない", P, "                app.DisplayAlerts = False\n", "                pass\n"),

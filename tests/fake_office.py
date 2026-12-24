@@ -24,6 +24,10 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
   - `office.users_presentations = 1`: 利用者が資料を開いている
   - `office.users_powerpoint = True`: 利用者の窓は出ているが、資料は無い（起動したばかりや、保護ビュー）
   - `office.other_presentations = 1`: このアプリの別の仕事（ページ数・プレビュー）が、窓を出さずに資料を開いている
+- エクスプローラーから開いた書類は、もう動いている Excel や Word の中で開く。`office.opened_by_the_user[path] = "書類"`
+  （か "保護ビュー"）で、このアプリが path を開いている間に、利用者の書類がその Office に入ってきて、窓が出る。それごと
+  終わらせたり、確認の窓を止めたまま渡したりしていないかは、テストが終わるときに必ず確かめる
+- Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
 - `win32print` に `DC_PAPERNAMES` は無く（あるのは win32con）、`DeviceCapabilities` はポートに None を受け取らない
@@ -332,6 +336,7 @@ class FakeApp:
         self.DisplayAlerts: Any = self.ALERTS_ON
         self.printer = ""
         self.running = True
+        self.guests: list[str] = []  # 利用者が開いて、ここに入ってきたもの
 
     def effective_printer(self) -> str:
         """この瞬間に印刷したら出てくるプリンター。何も選んでいなければ、Windows の「いつものプリンター」。"""
@@ -358,11 +363,16 @@ class FakeApp:
             raise found
         found.app, found.path, found.is_open, found.read_only = self, path, True, read_only
         office.opened.append(found)
+        if path in office.opened_by_the_user:
+            self.guests.append(office.opened_by_the_user[path])
+            self.Visible = True
         return found
 
     def Quit(self) -> None:
         if any(file.is_open and file.app is self for file in self.office.opened):
             self.office.problems.append("文書を開いたまま Office を終わらせた")
+        if self.guests:
+            self.office.problems.append("利用者があとから開いた書類ごと、Office を終わらせた")
         self.running = False
         self.office.log.append("Quit")
         if self.office.quit_error is not None:
@@ -387,20 +397,48 @@ class CrashedApp(FakeApp):
         raise ComError("RPC サーバーを利用できません。")
 
 
-class ExcelApp(FakeApp):
+class SeparateApp(FakeApp):
+    """Excel と Word。DispatchEx のたびに、新しく起動する。利用者の書類は、あとから入ってくることがある。"""
+
+    @property
+    def in_use_elsewhere(self) -> bool:
+        return bool(self.guests)
+
+    def count(self) -> int:
+        return sum(file.is_open and file.app is self for file in self.office.opened) + self.guests.count("書類")
+
+    @property
+    def ProtectedViewWindows(self) -> SimpleNamespace:
+        return SimpleNamespace(Count=self.guests.count("保護ビュー"))
+
+
+class ExcelApp(SeparateApp):
     ActivePrinter = property(FakeApp.effective_printer, FakeApp.choose)
+    UserControl = False  # このままだと、手を放したときに終わる
 
     @property
     def Workbooks(self) -> SimpleNamespace:
-        return SimpleNamespace(Open=lambda Filename, ReadOnly=False: self._open(Filename, ReadOnly))
+        return SimpleNamespace(
+            Open=lambda Filename, ReadOnly=False: self._open(Filename, ReadOnly),
+            Count=self.count(),
+        )
 
 
-class WordApp(FakeApp):
-    ActivePrinter = property(FakeApp.effective_printer, FakeApp.choose)
+class WordApp(SeparateApp):
+    UserControl = property(lambda self: bool(self.Visible))  # 書き換えられない
+
+    def choose(self, name: str) -> None:
+        super().choose(name)
+        self.office.win32print.default = name
+
+    ActivePrinter = property(FakeApp.effective_printer, choose)
 
     @property
     def Documents(self) -> SimpleNamespace:
-        return SimpleNamespace(Open=lambda FileName, ReadOnly=False: self._open(FileName, ReadOnly))
+        return SimpleNamespace(
+            Open=lambda FileName, ReadOnly=False: self._open(FileName, ReadOnly),
+            Count=self.count(),
+        )
 
     @property
     def BackgroundPrintingStatus(self) -> int:
@@ -462,6 +500,7 @@ class FakeOffice:
         self.users_presentations = 0  # 利用者が自分で開いている資料の数
         self.users_powerpoint = False  # 資料は無くても、利用者の PowerPoint の窓が出ている
         self.other_presentations = 0  # このアプリの別の仕事が、窓を出さずに開いている資料の数
+        self.opened_by_the_user: dict[str, str] = {}  # このファイルを開いている間に、利用者が開いたもの
         self.quit_error: Exception | None = None  # 終わりはするが、エラーも返す
         self.background: Iterator[int] = iter(())  # Word の「裏で印刷中の数」。尽きたら 0
         self.constants = SimpleNamespace()
@@ -507,6 +546,8 @@ class FakeOffice:
                 found.append(f"終わっていない: {type(app).__name__}")
             elif app.running and app.DisplayAlerts != app.ALERTS_ON:
                 found.append(f"確認の窓を止めたまま、返した: {type(app).__name__}")
+            elif app.running and app.guests and not app.UserControl:
+                found.append(f"手を放すと、利用者の書類ごと終わる: {type(app).__name__}")
         found += ["CoInitialize と CoUninitialize の数が合わない"] if any(self._com_users.values()) else []
         found += [f"閉じていないプリンター: {name}" for name in self.win32print.open_handles]
         return found

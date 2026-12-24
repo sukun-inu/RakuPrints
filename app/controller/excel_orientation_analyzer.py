@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from PySide6 import QtCore
 
 from app.backend.excel_backend import printed_range
+from app.backend.office_utils import quit_office
 from app.i18n import t
 from app.model.print_job import PrintJob
 
@@ -76,10 +77,7 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
             return
         finally:
             if app is not None:
-                try:
-                    app.Quit()
-                except Exception:
-                    pass
+                quit_office(app)
                 del app
             gc.collect()
             pythoncom.CoUninitialize()

@@ -85,6 +85,7 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 - `excel_backend.py` - Uses COM automation (`win32com.client`) to open Excel and call `PrintOut()`. Handles sheet selection and auto-orientation.
 - `word_backend.py` - COM automation for Word documents.
 - `ppt_backend.py` - COM automation for PowerPoint files.
+- `office_utils.py` - How Excel and Word are ended. A document the user opens meanwhile lands in our hidden Excel or Word; then it is handed over instead. Never call `Quit()` on them directly.
 - `pdf_draw.py` - How a PDF page is drawn, and how a damaged PDF is recognised. Used by the worker and the preview.
 - `printer_utils.py` - Windows printer enumeration and management via `win32print`.
 

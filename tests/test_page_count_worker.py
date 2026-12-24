@@ -192,6 +192,17 @@ class FailureTest(PageCountWorkerTest):
         after = [self.ask(WORD, Document(pages=2)), self.ask(WORD, Document(pages=2))]
         self.assertEqual(self.count(), {crasher: FAILED, **dict.fromkeys(after, 2)})
 
+    def test_a_powerpoint_that_crashes_while_closing_does_not_spoil_the_next_file(self):
+        """閉じるところで落ちたときは、その資料の数は出ている。落ちた PowerPoint に聞き続けると、残りが「-」になる。"""
+
+        class Crasher(Presentation):
+            def Close(self) -> None:
+                self.app.crash()
+                raise ComError("RPC サーバーを利用できません")
+
+        jobs = [self.ask(PPT, Crasher(slides=2)), self.ask(PPT, Presentation(slides=2))]
+        self.assertEqual(self.count(), dict.fromkeys(jobs, 2))
+
 
 class OfficeAppsTest(PageCountWorkerTest):
     def test_each_office_app_is_started_once_and_closed_at_the_end(self):
@@ -255,6 +266,23 @@ class OfficeAppsTest(PageCountWorkerTest):
         self.assertEqual(self.answers, [(first, 2, 100)])
         self.assertEqual(len(self.office.opened), 1)
         self.assert_order("Open", "Close", "Quit", "CoUninitialize")
+
+    def test_a_document_the_user_opens_meanwhile_is_handed_over_at_once(self):
+        """100 件を数えている何分かの間に、エクスプローラーで開いた書類は、このアプリの見えない Office に入ってくる。
+
+        数え終わったところで終わらせると、打ちかけのまま消える。それまで使い続けても、数える書類が、目の前で次々に開く。
+        """
+        for kind, make in ((WORD, Document), (EXCEL, lambda: Workbook(Sheet("売上")))):
+            with self.subTest(kind=kind):
+                self.requests, self.answers = [], []
+                files = [make() for _ in range(3)]
+                jobs = [self.ask(kind, file, name=f"{kind.name}{number}") for number, file in enumerate(files)]
+                self.office.opened_by_the_user[self.requests[0].file_path] = "書類"
+                self.assertEqual(self.count(), dict.fromkeys(jobs, 1))
+                first, second, third = (file.app for file in files)
+                self.assertTrue(first.running)
+                self.assertIsNot(second, first)
+                self.assertIs(third, second)
 
     def test_counting_slides_does_not_close_the_powerpoint_the_user_is_working_in(self):
         """一覧に .pptx を足しただけで、利用者が作りかけの資料ごと、PowerPoint が閉じてしまう。"""

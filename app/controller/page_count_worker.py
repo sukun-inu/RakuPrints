@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
+from app.backend.office_utils import hand_over, quit_office
 from app.backend.pdf_draw import one_at_a_time
 from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
 from app.model.print_job import FileType
@@ -87,30 +88,19 @@ class PageCountWorker(QtCore.QThread):
                         raise RuntimeError("Unsupported file type.")
                 except Exception:
                     self.page_count_failed.emit(req.job_id, req.revision)
-                    # 落ちた Office に聞き続けると、残りが全部「-」になる。次の 1 件は、起こし直して数える。
-                    word_app, excel_app, ppt_app = map(_if_alive, (word_app, excel_app, ppt_app))
-                    continue
-
-                self.page_count_ready.emit(req.job_id, count, req.revision)
+                else:
+                    self.page_count_ready.emit(req.job_id, count, req.revision)
+                # 落ちた Office に聞き続けると、残りが全部「-」になる。利用者の書類が入ってきたものは、すぐに渡す。
+                # どちらも、次の 1 件は、起こし直して数える。
+                word_app, excel_app = map(_if_ours, (word_app, excel_app))
+                ppt_app = _if_alive(ppt_app)
         finally:
             if word_app is not None:
-                try:
-                    word_app.Quit()
-                except Exception:
-                    pass
-                try:
-                    del word_app
-                except Exception:
-                    pass
+                quit_office(word_app)
+                del word_app
             if excel_app is not None:
-                try:
-                    excel_app.Quit()
-                except Exception:
-                    pass
-                try:
-                    del excel_app
-                except Exception:
-                    pass
+                quit_office(excel_app)
+                del excel_app
             if ppt_app is not None:
                 quit_powerpoint(ppt_app, ppt_alerts)
                 try:
@@ -133,6 +123,16 @@ def _if_alive(app):
     except Exception:
         return None
     return app
+
+
+def _if_ours(app):
+    """まだ動いていて、利用者の書類も入ってきていない Word か Excel なら、それを返す。"""
+    try:
+        if app is not None and not hand_over(app):
+            return app
+    except Exception:
+        pass
+    return None
 
 
 @one_at_a_time
