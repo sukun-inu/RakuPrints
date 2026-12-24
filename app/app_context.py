@@ -239,6 +239,10 @@ def _clean_rules(data: dict) -> dict:
     return rules
 
 
+# 2 つで 1 つの答えになる項目。片方だけを、ほかの窓の答えに重ねると、だれも選んでいないプリンターに出る。
+_WHERE_TO_PRINT = ("use_default_printer", "selected_printer")
+
+
 class AppContext(QtCore.QObject):
     settings_changed = QtCore.Signal()
     rules_changed = QtCore.Signal()
@@ -276,6 +280,8 @@ class AppContext(QtCore.QObject):
         now = data = self.settings.to_dict()
         with contextlib.suppress(Exception):  # まだ無いか、読めない。覚えているものを、全部書く
             changed = {key: value for key, value in now.items() if value != self._saved[key]}
+            if changed.keys() & _WHERE_TO_PRINT:
+                changed |= {key: now[key] for key in _WHERE_TO_PRINT}
             data = {**UserSettings.from_dict(_read_json(self.settings_path)).to_dict(), **changed}
         try:
             _replace_file(self.settings_path, json.dumps(data, indent=2))

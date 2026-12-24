@@ -36,6 +36,8 @@ from app.error_text import error_text
 from app.i18n import t, set_language, resolve_language
 
 _PRINTABLE = "*.pdf *.doc *.docx *.xls *.xlsx *.xlsm *.ppt *.pptx"
+# パソコンが切れるときに、送っている 1 件を待つ長さ。5 秒を超えると、Windows が、止まっているものとして扱う。
+_LAST_FILE_MS = 4000
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -217,7 +219,9 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _bind_signals(self) -> None:
-        QtWidgets.QApplication.instance().commitDataRequest.connect(self._on_asked_to_close)
+        app = QtWidgets.QApplication.instance()
+        app.commitDataRequest.connect(self._on_asked_to_close)
+        app.aboutToQuit.connect(self._on_quitting)
         self.file_list.files_dropped.connect(self._add)
         self.file_list.printer_requested.connect(self._on_job_printer_select)
         self.file_list.excel_sheets_requested.connect(self._on_excel_sheets_select)
@@ -1114,12 +1118,22 @@ class MainWindow(QtWidgets.QMainWindow):
         断らないと、Qt は、開いている窓を手前から閉じる。［印刷中］の窓を閉じるのは ［キャンセル］ と同じなので、残りの
         紙が出ない。失敗の知らせも、だれも読まないうちに消えて、出ていない書類があることに気づけない。
 
-        ［キャンセル］を押したあとは、守る残りが無い。見えない Word や Excel が何かを聞いて止まっていると、いつまでも
-        「印刷中」なので、断っていると、パソコンを切るたびに止められる。
+        ［キャンセル］を押したあとは、送っている 1 件だけなので、断らない（少し待つ。_on_quitting）。見えない Word や
+        Excel が何かを聞いて止まっていると、いつまでも「印刷中」で、パソコンを切るたびに止められる。
         """
         printing = self._is_printing() and not self._executor.cancel_requested
         if self._pending_jobs or printing or self._telling_failure:
             session.cancel()
+
+    def _on_quitting(self) -> None:
+        """印刷の途中でも、これで終わる（パソコンが切れるとき）。送っている 1 件だけは、終わるのを少し待つ。
+
+        Word と Excel は、印刷のあいだ、Windows の既定のプリンターを変えることがある。戻す前に消えると、次に使うときも、
+        そのままになる。
+        """
+        if self._is_printing():
+            self._executor.request_cancel()
+            self._executor.wait(_LAST_FILE_MS)
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if self._is_printing():

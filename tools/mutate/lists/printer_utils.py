@@ -97,4 +97,50 @@ MUTS = [
         'printer_name, "", _DC_PAPERNAMES',
         "printer_name, None, _DC_PAPERNAMES",
     ),
+    # --- 既定のプリンターを借りる ---
+    (
+        "借りた既定のプリンターを、戻さない",
+        P,
+        "                set_default_printer(before)\n",
+        "                pass\n",
+    ),
+    (
+        "印刷に失敗すると、戻さない",
+        P,
+        "        try:\n            yield\n        finally:\n            now = ",
+        "        if True:\n            yield\n        if True:\n            now = ",
+    ),
+    (
+        "だれかが選び直したものを、前のものに戻す",
+        P,
+        ' and now in (printer_name, printer_name.split(" on ")[0]):',
+        ":",
+    ),
+    (
+        "「名前 on ポート」で借りると、戻らない",
+        P,
+        'in (printer_name, printer_name.split(" on ")[0])',
+        "== printer_name",
+    ),
+    (
+        "変わっていない既定のプリンターを、1 件ごとに決め直す",
+        P,
+        "            if now != before and now in",
+        "            if now in",
+    ),
+    (
+        "2 つの窓が、同時に借りる",
+        P,
+        "        mine = win32event.WaitForSingleObject(turn, _LENT_WAIT_MS) != win32event.WAIT_TIMEOUT\n",
+        "",
+    ),
+    ("返しても、次の窓に順番を渡さない", P, "            win32event.ReleaseMutex(turn)\n", "            pass\n"),
+    ("順番が来ていないのに、返したことにする", P, "        if mine:\n", "        if True:\n"),
+    ("止まった窓を、いつまでも待つ", P, "(turn, _LENT_WAIT_MS)", "(turn, win32event.INFINITE)"),
+    (
+        "もう 1 つの窓を管理者として開いてあると、印刷できない",
+        P,
+        "    with contextlib.suppress(pywintypes.error):",
+        "    with contextlib.nullcontext():",
+    ),
 ]

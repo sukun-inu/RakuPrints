@@ -280,6 +280,21 @@ class TwoWindowsTest(AppTestCase):
         self.assertEqual((settings.selected_printer, settings.copies), ("新しい複合機", 3))
         self.assertEqual(settings.last_update_check, "2026-12-25T00:00:00Z")
 
+    def test_the_printer_and_the_choice_to_use_it_stay_together(self):
+        """片方だけが重なると、だれも選んでいない組になって、選んだものと違うプリンターに出る。"""
+        for change in ({"selected_printer": "カラー機"}, {"use_default_printer": False}):
+            with self.subTest(change=change):
+                before = {"use_default_printer": "use_default_printer" in change, "selected_printer": "前の複合機"}
+                self.context.update_setting(**before)
+                AppContext().update_setting(use_default_printer=True, selected_printer="伝票", copies=3)
+                self.context.update_setting(**change)
+                saved = AppContext().settings
+                wanted = self.context.settings
+                self.assertEqual(
+                    (saved.use_default_printer, saved.selected_printer, saved.copies),
+                    (False, wanted.selected_printer, 3),
+                )
+
     def test_a_change_that_could_not_be_saved_goes_with_the_next_one(self):
         """ウイルス対策がつかんでいて書けなかった変更を忘れると、次に開いたとき、それだけが元に戻っている。"""
         self.context.update_setting(copies=1, theme_mode="light")

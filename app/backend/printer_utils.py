@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-from typing import List
+from typing import Iterator, List
 
+import contextlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import time
+
+import pywintypes
+import win32event
 
 from app.i18n import t
 
@@ -23,6 +27,8 @@ def _require_win32print():
 _CACHE_TTL_SECONDS = 60 * 60
 _CACHE_FILE_NAME = "printer_paper_cache.json"
 _DC_PAPERNAMES = 16  # win32con.DC_PAPERNAMES（win32print には無い）
+_LENT_MUTEX = "RakuPrintDefaultPrinter"  # 既定のプリンターを借りているあいだ、立てておく目印
+_LENT_WAIT_MS = 60_000  # もう 1 つのらーく印刷が、1 件を終えるのを待つ長さ。止まった Word を、いつまでも待たない
 
 
 def _get_cache_path() -> Path:
@@ -151,3 +157,34 @@ def set_default_printer(printer_name: str) -> bool:
                 except Exception:
                     return False
         return False
+
+
+@contextlib.contextmanager
+def default_printer_lent_to(printer_name: str) -> Iterator[None]:
+    """Windows の既定のプリンターが、しばらく `printer_name` になる。出るときに、元のものへ戻す。
+
+    戻さないと、このあと足すファイルも、ほかのアプリの印刷も、そちらへ出る。別のものになっていたら、だれかが決めたので、
+    触らない。
+    """
+    with _one_borrower_at_a_time():
+        before = get_default_printer_name()
+        try:
+            yield
+        finally:
+            now = get_default_printer_name()
+            if now != before and now in (printer_name, printer_name.split(" on ")[0]):
+                set_default_printer(before)
+
+
+@contextlib.contextmanager
+def _one_borrower_at_a_time() -> Iterator[None]:
+    """らーく印刷を 2 つ開いて同時に印刷すると、相手が借りているものを「元のもの」と覚えて、それに戻してしまう。"""
+    mine = False
+    with contextlib.suppress(pywintypes.error):  # 相手が管理者の権限で動いていると、触らせてもらえない
+        turn = win32event.CreateMutex(None, False, _LENT_MUTEX)
+        mine = win32event.WaitForSingleObject(turn, _LENT_WAIT_MS) != win32event.WAIT_TIMEOUT
+    try:
+        yield
+    finally:
+        if mine:
+            win32event.ReleaseMutex(turn)

@@ -3,6 +3,7 @@
 偽物は 4 つの backend だけ。どのファイルが、どのプリンターへ、何部・どの設定で渡ったかを確かめる。
 """
 
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -220,6 +221,26 @@ class WhilePrintingTest(PrintingTestCase):
         self.start_and_stop_at_b()
         QtTest.QTest.mouseClick(self.progress().cancel_button, QtCore.Qt.LeftButton)
         self.assertTrue(self.may_close())
+        self.finish()
+
+    def test_when_the_pc_goes_off_the_file_being_sent_is_waited_for(self):
+        """Word と Excel は、既定のプリンターを借りることがある。返す前に消えると、次の日も、伝票プリンターのまま。"""
+        self.window._on_quitting()  # 印刷していなければ、何も待たない
+        self.start_and_stop_at_b()
+        self.assertEqual(QtWidgets.QApplication.instance().receivers(QtCore.SIGNAL("aboutToQuit()")), 1)
+        threading.Timer(0.2, self.backends.release.set).start()
+        self.window._on_quitting()
+        self.assertFalse(self.executors[0].isRunning())
+        self.wait_for_printing()
+        self.assertEqual(self.backends.files(), ["a.pdf", "b.pdf"], "残りは、送り始めない")
+
+    def test_a_file_that_hangs_does_not_hold_up_the_pc(self):
+        """見えない Word が何かを聞いて止まっている。待ち切ろうとすると、Windows に「応答していません」と言われる。"""
+        self.start_and_stop_at_b()
+        self.assertLess(main_window._LAST_FILE_MS, 5000)
+        self.patch(main_window, "_LAST_FILE_MS", 50)
+        self.window._on_quitting()
+        self.assertTrue(self.executors[0].isRunning())
         self.finish()
 
     def test_nothing_can_be_changed_or_started_twice(self):

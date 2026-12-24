@@ -83,6 +83,18 @@ MUTS = [
     ),
     ("前に保存した変更を、あとの窓の変更の上に、また書く", FILE, "            self._saved = now\n", ""),
     (
+        "窓が 2 つあると、だれも選んでいないプリンターの組が残る",
+        FILE,
+        "            if changed.keys() & _WHERE_TO_PRINT:\n                changed |= {key: now[key] for key in _WHERE_TO_PRINT}\n",
+        "",
+    ),
+    (
+        "触っていないプリンターまで、前から開いたままの窓が書き戻す",
+        FILE,
+        "            if changed.keys() & _WHERE_TO_PRINT:\n",
+        "            if True:\n",
+    ),
+    (
         "書けなかった変更を、次の保存で書かない",
         FILE,
         "        try:\n            _replace_file(self.settings_path, json.dumps(data, indent=2))\n            self._saved = now\n",

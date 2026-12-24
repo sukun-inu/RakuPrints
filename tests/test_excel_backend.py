@@ -1,8 +1,10 @@
 """Excel の印刷（app/backend/excel_backend.py）。Excel もプリンターも偽物（tests/fake_office.py）。"""
 
+import itertools
 import unittest
+from types import SimpleNamespace
 
-from app.backend import excel_backend
+from app.backend import excel_backend, office_utils
 from app.backend.excel_backend import ExcelBackend
 from app.model.print_job import FileType, PrintJob
 from tests.fake_office import EXCEL_CONSTANTS, SLIPS, USUAL, ComError, OfficeTestCase, Sheet, Workbook
@@ -87,6 +89,7 @@ class PrinterAndCopiesTest(ExcelBackendTest):
         self.print(printer_name=SLIPS)
         self.assert_order(f"ActivePrinter {SLIPS} on LPT1:", "PrintOut")
         self.assertNotIn("SetDefaultPrinter", " ".join(self.office.log))
+        self.assertEqual(" ".join(self.office.log).count("ActivePrinter"), 1, "渡す相手がいないのに、選び直さない")
 
     def test_the_plain_name_is_tried_when_excel_refuses_the_name_with_the_port(self):
         """ポートの書き方は PC によって違う。名前だけで通るなら、いつものプリンターを変えずに済ませる。"""
@@ -104,10 +107,10 @@ class BorrowedDefaultPrinterTest(ExcelBackendTest):
         self.office.refused_printers = {SLIPS, f"{SLIPS} on LPT1:"}
 
     def test_the_usual_printer_is_swapped_only_while_printing(self):
-        """戻し忘れると、その日からほかのソフトの印刷が全部、伝票プリンターに出る。"""
+        """戻し忘れると、その日からほかのソフトの印刷が全部、伝票プリンターに出る。閉じるのを待つあいだも、同じ。"""
         self.print(printer_name=SLIPS, copies=2)
         self.assertEqual(self.printed(), [("売上", 2, SLIPS), ("経費", 2, SLIPS), ("メモ", 2, SLIPS)])
-        self.assert_order(f"SetDefaultPrinter {SLIPS}", "PrintOut メモ", f"SetDefaultPrinter {USUAL}")
+        self.assert_order(f"SetDefaultPrinter {SLIPS}", "PrintOut メモ", f"SetDefaultPrinter {USUAL}", "Close")
         self.assertEqual(self.office.win32print.default, USUAL)
 
     def test_the_usual_printer_is_put_back_even_when_printing_fails(self):
@@ -401,6 +404,29 @@ class CleanUpTest(ExcelBackendTest):
         self.print()
         self.backend.list_sheets(BOOK)
         self.assertEqual([app.running for app in self.office.apps], [True, True])
+
+    def test_an_excel_that_is_handed_over_prints_to_the_usual_printer(self):
+        """伝票プリンターを選んだまま渡すと、利用者が自分の表を印刷したときに、そちらへ出る。"""
+        self.office.opened_by_the_user[BOOK] = "書類"
+        self.print(printer_name=SLIPS)
+        self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
+        self.assertEqual(self.office.apps[0].ActivePrinter, USUAL)
+
+    def test_the_window_does_not_freeze_for_an_excel_that_is_being_typed_into(self):
+        """シートの名前は、画面を止めて読む。セルに打っている途中の Excel を何十秒も待つと、「応答なし」になる。"""
+
+        class TypedInto(Workbook):
+            def Close(self, SaveChanges=None) -> None:
+                super().Close(SaveChanges)
+                self.app.answers = itertools.repeat(False)
+
+        waits: list[float] = []
+        self.patch(office_utils, "time", SimpleNamespace(monotonic=lambda: sum(waits), sleep=waits.append))
+        self.office.files[BOOK] = TypedInto(Sheet("売上"))
+        self.office.opened_by_the_user[BOOK] = "書類"
+        self.assertEqual(self.backend.list_sheets(BOOK), ["売上"])
+        self.assertTrue(1 < sum(waits) < 3, waits)
+        self.office.apps.clear()  # 答えないままなので、確認の窓は戻せていない
 
     def test_trouble_while_closing_neither_fails_a_printed_job_nor_leaves_excel_behind(self):
         """共有フォルダーが切れると、閉じるところでエラーになる。紙は出ているのに「失敗」と言うと、もう一度印刷される。"""

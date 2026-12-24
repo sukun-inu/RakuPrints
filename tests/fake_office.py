@@ -27,6 +27,8 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
 - エクスプローラーから開いた書類は、もう動いている Excel や Word の中で開く。`office.opened_by_the_user[path] = "書類"`
   （か "保護ビュー"）で、このアプリが path を開いている間に、利用者の書類がその Office に入ってきて、窓が出る。それごと
   終わらせたり、確認の窓を止めたまま渡したりしていないかは、テストが終わるときに必ず確かめる
+- 利用者がセルに打っているあいだ、Excel は、何を頼んでも断る（これも Microsoft の説明）。Word も、窓を出して返事を
+  待っているあいだは、同じ。`app.answers = iter([False] * 3)` で、次の 3 回を断る
 - Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
@@ -35,6 +37,7 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from dataclasses import dataclass, field
@@ -42,6 +45,7 @@ from pathlib import PureWindowsPath
 from types import ModuleType, SimpleNamespace
 from typing import Any, Iterable, Iterator
 
+from app.backend import printer_utils
 from app.model.print_job import DuplexMode, FileType, PrintJob
 from tests.support import AppTestCase
 
@@ -73,6 +77,16 @@ WORD_CONSTANTS = {
 
 class ComError(Exception):
     """pywintypes.com_error の代わり（COM が断ったときに飛んでくるもの）。"""
+
+    hresult = -2147352567  # DISP_E_EXCEPTION（頼みは届いたが、中でエラーになった）
+
+
+class Refused(ComError):
+    """中身も見ずに断られた。はじめの番号は RPC_E_CALL_REJECTED。"""
+
+    def __init__(self, hresult: int = -2147418111) -> None:
+        super().__init__("呼び出し先が呼び出しを拒否しました。")
+        self.hresult = hresult
 
 
 @dataclass(frozen=True)
@@ -400,6 +414,24 @@ class CrashedApp(FakeApp):
 class SeparateApp(FakeApp):
     """Excel と Word。DispatchEx のたびに、新しく起動する。利用者の書類は、あとから入ってくることがある。"""
 
+    answers: Iterator[bool] = iter(())  # 呼ばれるたびに、答えるか。尽きたら、いつも答える
+    refusal: Exception = Refused()
+
+    def _ask(self, name: str) -> None:
+        is_com = name[0].isupper() and not name.isupper()  # Visible や Quit。偽物だけのもの（ALERTS_ON など）は違う
+        if is_com and not next(self.answers, True):
+            self.office.log.append(f"Refused {name}")
+            raise self.refusal
+
+    def __getattribute__(self, name: str) -> Any:
+        if name != "_ask":
+            self._ask(name)
+        return super().__getattribute__(name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self._ask(name)
+        super().__setattr__(name, value)
+
     @property
     def in_use_elsewhere(self) -> bool:
         return bool(self.guests)
@@ -568,6 +600,8 @@ class OfficeTestCase(AppTestCase):
         self.replace_module("win32com", package)
         self.replace_module("win32com.client", client)
         self.replace_module("win32print", self.office.win32print)
+        # 同じ PC で並んで動くほかのテストや、本物のらーく印刷と、順番を待ち合わない。
+        self.patch(printer_utils, "_LENT_MUTEX", f"RakuPrintTest-{os.getpid()}")
 
     def tearDown(self) -> None:
         self.assertEqual(self.office.leftovers(), [])

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import gc
 import time
 
@@ -7,9 +8,10 @@ from app.app_context import AppContext
 from app.backend.office_utils import quit_office
 from app.backend.paper_utils import is_supported_name, normalize_name
 from app.backend.printer_utils import (
-    resolve_excel_printer_name,
+    default_printer_lent_to,
     get_default_printer_name,
     list_paper_sizes,
+    resolve_excel_printer_name,
     set_default_printer,
 )
 from app.i18n import t
@@ -66,7 +68,7 @@ class ExcelBackend:
                 except Exception:
                     pass
             if app is not None:
-                quit_office(app)
+                quit_office(app, patience=2)  # このあいだ、画面が止まる
             if workbook is not None:
                 del workbook
             if app is not None:
@@ -84,8 +86,7 @@ class ExcelBackend:
         pythoncom.CoInitialize()
         app = None
         workbook = None
-        default_before = ""
-        default_changed = False
+        default_printer = contextlib.ExitStack()
         try:
             app = win32com.client.DispatchEx("Excel.Application")
             app.Visible = False
@@ -94,28 +95,13 @@ class ExcelBackend:
             workbook = app.Workbooks.Open(job.file_path, ReadOnly=True)
             printer_for_check = _resolve_printer_name(job)
             _assert_printer_paper_supported(printer_for_check, job.paper_size)
-            if job.printer_name:
-                default_printer = get_default_printer_name()
-                if self._context.settings.use_default_printer and job.printer_name == default_printer:
-                    job_printer = ""
-                else:
-                    job_printer = job.printer_name
-            else:
-                job_printer = ""
-
-            if job_printer:
-                resolved_name = resolve_excel_printer_name(job.printer_name)
-                try:
-                    app.ActivePrinter = resolved_name
-                except Exception:
-                    try:
-                        app.ActivePrinter = job_printer
-                    except Exception:
-                        default_before = get_default_printer_name()
-                        if set_default_printer(job_printer):
-                            default_changed = True
-                        else:
-                            raise RuntimeError(t("pdf_refused_printer", printer=job_printer))
+            # Excel は、名前を断ることがある。既定のプリンターでよければ、名指しせずに済ませる。
+            use_default = self._context.settings.use_default_printer
+            if job.printer_name and not (use_default and job.printer_name == get_default_printer_name()):
+                if not _choose_printer(app, job.printer_name):
+                    default_printer.enter_context(default_printer_lent_to(job.printer_name))
+                    if not set_default_printer(job.printer_name):
+                        raise RuntimeError(t("pdf_refused_printer", printer=job.printer_name))
             paper_const = _excel_paper_constant(job.paper_size)
             _assert_excel_paper_matches(workbook, job.excel_sheets, paper_const)
             auto_mode = self._context.settings.excel_orientation_mode
@@ -140,22 +126,31 @@ class ExcelBackend:
                 workbook.PrintOut(Copies=job.copies)
             _wait_for_print_queue(app)
         finally:
-            if default_changed and default_before:
-                set_default_printer(default_before)
+            default_printer.close()
             # 閉じるときのエラーで、出た印刷を「失敗」にしたり、見えない Excel を残したりしない。
             if workbook is not None:
                 try:
                     workbook.Close(False)
                 except Exception:
                     pass
-            if app is not None:
-                quit_office(app)
+            if app is not None and not quit_office(app):
+                # 利用者に渡した Excel に、この印刷のプリンターを残さない。
+                _choose_printer(app, get_default_printer_name())
             if workbook is not None:
                 del workbook
             if app is not None:
                 del app
             gc.collect()
             pythoncom.CoUninitialize()
+
+
+def _choose_printer(app, printer_name: str) -> bool:
+    """出す先を、Excel に名前で伝える。「名前 on ポート」の形しか受け取らないことも、名前だけがよいこともある。"""
+    for name in (resolve_excel_printer_name(printer_name), printer_name):
+        with contextlib.suppress(Exception):
+            app.ActivePrinter = name
+            return True
+    return False
 
 
 def _wait_for_print_queue(app) -> None:

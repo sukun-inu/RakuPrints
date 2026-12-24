@@ -743,7 +743,7 @@ MUTS = [
     (
         "Windows に聞かれても、答えない",
         P,
-        "        QtWidgets.QApplication.instance().commitDataRequest.connect(self._on_asked_to_close)\n",
+        "        app.commitDataRequest.connect(self._on_asked_to_close)\n",
         "",
     ),
     (
@@ -769,6 +769,23 @@ MUTS = [
         P,
         "        printing = self._is_printing() and not self._executor.cancel_requested\n",
         "        printing = self._is_printing()\n",
+    ),
+    # --- パソコンが切れるとき ---
+    ("パソコンが切れることを、聞いていない", P, "        app.aboutToQuit.connect(self._on_quitting)\n", ""),
+    ("送っている 1 件を待たずに消える", P, "            self._executor.wait(_LAST_FILE_MS)\n", ""),
+    ("止まった Word を、いつまでも待つ", P, "self._executor.wait(_LAST_FILE_MS)", "self._executor.wait()"),
+    ("Windows が待ち切れない", P, "_LAST_FILE_MS = 4000", "_LAST_FILE_MS = 40000"),
+    (
+        "消える間際に、次の 1 件を送り始める",
+        P,
+        "            self._executor.request_cancel()\n            self._executor.wait(",
+        "            self._executor.wait(",
+    ),
+    (
+        "印刷していないときに、終わり際で落ちる",
+        P,
+        "        if self._is_printing():\n            self._executor.request_cancel()\n",
+        "        if True:\n            self._executor.request_cancel()\n",
     ),
     # --- 右の設定のうち、窓に並べないと確かめられないもの ---
     (

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import gc
 import time
 
 from app.app_context import AppContext
 from app.backend.office_utils import quit_office
 from app.backend.paper_utils import is_supported_name, normalize_name
-from app.backend.printer_utils import get_default_printer_name, list_paper_sizes, set_default_printer
+from app.backend.printer_utils import default_printer_lent_to, get_default_printer_name, list_paper_sizes
 from app.i18n import t
 from app.model.print_job import PrintJob
 
@@ -45,7 +46,7 @@ class WordBackend:
         pythoncom.CoInitialize()
         app = None
         doc = None
-        default_before = ""
+        default_printer = contextlib.ExitStack()
         try:
             app = win32com.client.DispatchEx("Word.Application")
             app.Visible = False
@@ -55,7 +56,8 @@ class WordBackend:
             printer_name = _resolve_printer_name(job)
             _assert_printer_paper_supported(printer_name, job.paper_size)
             if job.printer_name:
-                default_before = get_default_printer_name()
+                # Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる。
+                default_printer.enter_context(default_printer_lent_to(job.printer_name))
                 app.ActivePrinter = job.printer_name
             paper_const = _word_paper_constant(job.paper_size)
             if paper_const is not None:
@@ -67,18 +69,17 @@ class WordBackend:
             doc.PrintOut(Copies=job.copies, Background=False)
             _wait_for_print_queue(app)
         finally:
-            # Word でプリンターを選ぶと、Windows の既定のプリンターまで変わる。戻さないと、このあと足すファイルも、
-            # ほかのアプリの印刷も、そちらへ出る。別のものになっていたら、だれかが決めたので、触らない。
-            if default_before not in ("", job.printer_name) and get_default_printer_name() == job.printer_name:
-                set_default_printer(default_before)
+            default_printer.close()
             # 閉じるときのエラーで、出た印刷を「失敗」にしたり、見えない Word を残したりしない。
             if doc is not None:
                 try:
                     doc.Close(False)
                 except Exception:
                     pass
-            if app is not None:
-                quit_office(app)
+            if app is not None and not quit_office(app):
+                # 利用者に渡した Word に、この印刷のプリンターを残さない。
+                with contextlib.suppress(Exception):
+                    app.ActivePrinter = get_default_printer_name()
             if doc is not None:
                 del doc
             if app is not None:
