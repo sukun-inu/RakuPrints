@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Iterable
 
 STANDARD_SIZES_MM: dict[str, tuple[float, float]] = {
@@ -13,14 +14,17 @@ STANDARD_SIZES_MM: dict[str, tuple[float, float]] = {
 }
 
 
+# 「SRA3」「A3ノビ」「A4 Extra」「封筒 B5」「B5 (ISO)」は、名前は似ていても、大きさの違う別の紙。
+_STANDARD_NAME = re.compile(r"(?<![A-Z0-9])(?:JIS)?(A3|A4|A5|B4|B5|LETTER|LEGAL)(?![A-QS-Z0-9+])")
+_OTHER_PAPER = re.compile(r"ノビ|ワイド|封筒|ENV|EXTRA|PLUS|SUPER|WIDE|HALF|FANFOLD|ISO.*B[45]|B[45].*ISO")
+
+
 def normalize_name(name: str) -> str:
     if not name:
         return ""
-    normalized = name.replace(" ", "").replace("-", "").upper()
-    for key in ("A3", "A4", "A5", "B4", "B5", "LETTER", "LEGAL"):
-        if key in normalized:
-            return key
-    return ""
+    normalized = name.replace("-", "").upper()
+    match = _STANDARD_NAME.search(normalized)
+    return match[1] if match and not _OTHER_PAPER.search(normalized) else ""
 
 
 def size_key_from_mm(width_mm: float, height_mm: float, tolerance_mm: float = 3.0) -> str:

@@ -4,7 +4,7 @@ import gc
 import time
 
 from app.app_context import AppContext
-from app.backend.paper_utils import is_supported_name
+from app.backend.paper_utils import is_supported_name, normalize_name
 from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
 from app.model.print_job import PrintJob
 
@@ -53,7 +53,7 @@ class WordBackend:
             _assert_printer_paper_supported(printer_name, job.paper_size)
             if job.printer_name:
                 app.ActivePrinter = job.printer_name
-            paper_const = _word_paper_constant(job.paper_size, win32com.client.constants)
+            paper_const = _word_paper_constant(job.paper_size)
             if paper_const is not None:
                 doc_const = doc.PageSetup.PaperSize
                 if doc_const != paper_const:
@@ -63,10 +63,17 @@ class WordBackend:
             doc.PrintOut(Copies=job.copies, Background=False)
             _wait_for_print_queue(app)
         finally:
+            # 閉じるときのエラーで、出た印刷を「失敗」にしたり、見えない Word を残したりしない。
             if doc is not None:
-                doc.Close(False)
+                try:
+                    doc.Close(False)
+                except Exception:
+                    pass
             if app is not None:
-                app.Quit()
+                try:
+                    app.Quit()
+                except Exception:
+                    pass
             if doc is not None:
                 del doc
             if app is not None:
@@ -83,26 +90,10 @@ def _wait_for_print_queue(app) -> None:
             time.sleep(0.1)
 
 
-def _word_paper_constant(name: str, constants) -> int | None:
-    if not name:
-        return None
-    normalized = name.replace(" ", "").replace("-", "").upper()
-    mapping = {
-        "A3": ["wdPaperA3"],
-        "A4": ["wdPaperA4"],
-        "A5": ["wdPaperA5"],
-        "B4": ["wdPaperB4"],
-        "B5": ["wdPaperB5", "wdPaperB5JIS"],
-        "LETTER": ["wdPaperLetter"],
-        "LEGAL": ["wdPaperLegal"],
-    }
-    for key, candidates in mapping.items():
-        if key in normalized:
-            for candidate in candidates:
-                value = getattr(constants, candidate, None)
-                if value is not None:
-                    return value
-    return None
+def _word_paper_constant(name: str) -> int | None:
+    # WdPaperSize の番号。win32com.client.constants から名前（wdPaperA4 など）で引けるのは、makepy を動かした PC だけ。
+    numbers = {"A3": 6, "A4": 7, "A5": 9, "B4": 10, "B5": 11, "LETTER": 2, "LEGAL": 4}
+    return numbers.get(normalize_name(name))
 
 
 def _apply_word_centering(doc) -> None:

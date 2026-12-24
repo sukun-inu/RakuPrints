@@ -1,14 +1,16 @@
-altgraph==0.17.5
-python-certifi-win32==1.6.1
-packaging==26.2
-pefile==2024.8.26
-pyinstaller==6.21.0
-pyinstaller-hooks-contrib==2026.6
+# アプリの直接の依存（実行に使うもの）と、exe を作る道具。
+#
+# 版は == で固定する。間接の依存まで含めた固定（ハッシュつき）は requirements.lock で、こちらから作る:
+#   python tools/lock.py
+# CI とリリースのビルドは requirements.lock だけを入れる。手で直すのはこのファイルだけ。上げどきは Dependabot が
+# 知らせる（.github/dependabot.yml）。ロックの作り直しは CI の Format が返し、Autofix がブランチに積む。
+
+# --- アプリが動くのに要るもの ---
 PyMuPDF==1.28.0
 PySide6==6.11.1
-PySide6_Addons==6.11.1
-PySide6_Essentials==6.11.1
 pywin32==312
-pywin32-ctypes==0.2.3
-setuptools==83.0.0
-shiboken6==6.11.1
+# --- exe を作る道具 ---
+pyinstaller==6.21.0
+pyinstaller-hooks-contrib==2026.6
+# PyInstaller が使う。83.0.0 には GHSA-xmj3-9gf7-h52w がある（84.1.0 で直っている）
+setuptools==84.2.1

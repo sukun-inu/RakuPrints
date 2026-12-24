@@ -3,14 +3,20 @@ from __future__ import annotations
 from pathlib import Path
 
 import json
+import re
 import subprocess
 import sys
 
 from app.app_context import AppContext
+from app.i18n import t
 from app.model.print_job import PrintJob
+from app.backend.pdf_draw import first_lost_page, one_at_a_time
 from app.backend.pdf_options import resolve_pdf_options
 from app.backend.paper_utils import is_supported_name, normalize_name, size_key_from_points
 from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
+
+# ワーカーが断った理由（pdf_worker.py の Refusal）。「[pdf_refused_page 12] 英語の説明」の形で届く。
+_REFUSAL = re.compile(r"^\[(pdf_refused_\w+) (\d+)\]", re.MULTILINE)
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
@@ -56,11 +62,18 @@ def _is_pdf_printer_name(printer_name: str) -> bool:
     return "pdf" in printer_name.lower()
 
 
+class PrintCancelled(Exception):
+    """利用者がキャンセルしたので、長い PDF を途中でやめた。"""
+
+
 class PdfBackend:
     def __init__(self, context: AppContext) -> None:
         self._context = context
+        self.should_stop = lambda: False  # 長い PDF の区切りごとに聞く。JobExecutor が差し替える
 
-    def print(self, job: PrintJob) -> None:
+    @one_at_a_time
+    def _check(self, job: PrintJob) -> tuple[str, int]:
+        """出してよい PDF かを確かめて、出す先のプリンターとページ数を返す。"""
         if not Path(job.file_path).exists():
             raise RuntimeError("ファイルが見つかりません。")
 
@@ -75,8 +88,13 @@ class PdfBackend:
         except Exception as exc:
             raise RuntimeError("PDF の読み込みに失敗しました。") from exc
         try:
+            if doc.needs_pass:
+                raise RuntimeError(t("pdf_refused_password"))
             if page_count <= 0:
                 raise RuntimeError("PDF のページが見つかりません。")
+            lost = first_lost_page(doc)
+            if lost:
+                raise RuntimeError(t("pdf_refused_damaged", page=lost))
             printer_name = _resolve_printer_name(job)
             _assert_printer_paper_supported(printer_name, job.paper_size)
             _assert_pdf_paper_matches(doc, job.paper_size)
@@ -85,7 +103,10 @@ class PdfBackend:
                 doc.close()
             except Exception:
                 pass
+        return printer_name, page_count
 
+    def print(self, job: PrintJob) -> None:
+        printer_name, page_count = self._check(job)
         payload = {
             "file_path": job.file_path,
             "printer_name": printer_name,
@@ -108,10 +129,15 @@ class PdfBackend:
             self._run_worker(payload)
             return
 
-        for start in range(0, page_count, max_pages):
-            end = min(page_count - 1, start + max_pages - 1)
-            chunk_payload = dict(payload, page_start=start, page_end=end)
-            self._run_worker(chunk_payload)
+        # 1 部ずつ、最後のページまで送る。区切りごとに部数ぶん出すと、1〜10 ページが 2 部、11〜20 ページが 2 部…と
+        # 出てきて、利用者が手で組み直すことになる。
+        for _ in range(job.copies):
+            for start in range(0, page_count, max_pages):
+                if self.should_stop():
+                    raise PrintCancelled("キャンセルしました。途中のページまで印刷されていることがあります。")
+                end = min(page_count - 1, start + max_pages - 1)
+                chunk_payload = dict(payload, copies=1, page_start=start, page_end=end)
+                self._run_worker(chunk_payload)
 
     @staticmethod
     def _run_worker(payload: dict) -> None:
@@ -131,5 +157,11 @@ class PdfBackend:
             raise RuntimeError("PDF 印刷がタイムアウトしました。") from exc
 
         if result.returncode != 0:
-            message = result.stderr.strip() or result.stdout.strip() or "PDF の印刷に失敗しました。"
-            raise RuntimeError(message)
+            # プリンターのドライバーごと落ちると、何も言えずに消える。原因を追えるように、番号だけは残す。
+            silent = f"PDF の印刷に失敗しました。（終了コード 0x{result.returncode & 0xFFFFFFFF:08X}）"
+            error = RuntimeError(result.stderr.strip() or result.stdout.strip() or silent)
+            refusal = _REFUSAL.search(result.stderr)
+            if not refusal:
+                raise error
+            names = {"printer": payload["printer_name"], "paper": payload["paper_size"], "page": refusal[2]}
+            raise RuntimeError(t(refusal[1], **names)) from error

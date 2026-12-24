@@ -1,10 +1,49 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-import os
-import sys
+import re
 from pathlib import Path
 
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo,
+    StringFileInfo,
+    StringStruct,
+    StringTable,
+    VarFileInfo,
+    VarStruct,
+    VSVersionInfo,
+)
+
 block_cipher = None
+
+# exe のプロパティに出る版は、app/version.py から作る。
+# 以前は file_version_info.txt に手で書いていて、直し忘れて v0.3.1〜v0.3.3 の exe が 0.3.0 と名乗っていた。
+# インストーラーの版は、できあがった exe から読む（installer.iss）ので、版を書く場所は app/version.py だけになる。
+VERSION = re.search(r'__version__ = "(\d+\.\d+\.\d+)"', Path(SPECPATH, 'app', 'version.py').read_text('utf-8')).group(1)
+VERSION_TUPLE = (*map(int, VERSION.split('.')), 0)
+
+version_info = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=VERSION_TUPLE, prodvers=VERSION_TUPLE, mask=0x3F, flags=0x0, OS=0x40004, fileType=0x1),
+    kids=[
+        StringFileInfo(
+            [
+                StringTable(
+                    '041103A4',
+                    [
+                        StringStruct('CompanyName', 'Hibiki Suzuki'),
+                        StringStruct('FileDescription', 'らーく印刷 - 印刷ジョブ管理ツール'),
+                        StringStruct('FileVersion', VERSION),
+                        StringStruct('InternalName', 'RakuPrint'),
+                        StringStruct('LegalCopyright', 'Copyright © 2026 Hibiki Suzuki'),
+                        StringStruct('OriginalFilename', 'RakuPrint.exe'),
+                        StringStruct('ProductName', 'らーく印刷'),
+                        StringStruct('ProductVersion', VERSION),
+                    ],
+                )
+            ]
+        ),
+        VarFileInfo([VarStruct('Translation', [0x0411, 0x03A4])]),
+    ],
+)
 
 a = Analysis(
     ['app\\main.py'],
@@ -13,6 +52,8 @@ a = Analysis(
     datas=[
         ('icon.ico', '.'),
         ('icon.png', '.'),
+        # アプリの「リリースノート」の画面が読む（通信しないで見せるため）。
+        ('RELEASE_NOTES', 'RELEASE_NOTES'),
     ],
     hiddenimports=[
         'win32print',
@@ -28,14 +69,14 @@ a = Analysis(
         'fitz.fitz',
         'fitz._fitz',
         'fitz.utils',
-        'certifi',
-        'certifi_win32',
     ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
-    noarchive=False,
+    # Python の部品を exe の中に入れず、版ごとのフォルダーに置く。PDF や Office の部品は、使うときに初めて読む。exe の中だと、
+    # 窓を開いたまま更新されたとき（ほかの人の画面や、会社が裏で配ったとき）に、新しい版の exe を読んでしまう。
+    noarchive=True,
     optimize=0,
     cipher=block_cipher,
 )
@@ -59,7 +100,9 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=['icon.ico'],
-    version='file_version_info.txt',
+    version=version_info,
+    # 中身のフォルダーの名前を、版ごとに変える（理由は installer.iss の MyAppContents）。
+    contents_directory=f'app-{VERSION}',
 )
 
 coll = COLLECT(

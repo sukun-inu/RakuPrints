@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
+from app.backend.excel_backend import printed_range
 from app.model.print_job import PrintJob
 
 
@@ -28,12 +29,13 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
         try:
             import pythoncom  # type: ignore
             import win32com.client  # type: ignore
-        except Exception as exc:
+        except Exception:
             self.failed.emit("Excel の解析には pywin32 が必要です。")
             return
 
         results: list[ExcelOrientationResult] = []
         pythoncom.CoInitialize()
+        app = None
         try:
             app = win32com.client.DispatchEx("Excel.Application")
             app.Visible = False
@@ -41,6 +43,9 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
                 app.DisplayAlerts = False
 
             for job in self._jobs:
+                # アプリが閉じられた。続けると、待ち切れずに Excel を置いたまま終わる。
+                if self.isInterruptionRequested():
+                    return
                 workbook = None
                 try:
                     workbook = app.Workbooks.Open(job.file_path, ReadOnly=True)
@@ -49,7 +54,7 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
                     portrait = 0
                     for name in sheets:
                         sheet = workbook.Worksheets(name)
-                        used = sheet.UsedRange
+                        used = printed_range(sheet)
                         width = float(used.Width)
                         height = float(used.Height)
                         if width > height * 1.05:
@@ -77,13 +82,20 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
                     )
                 finally:
                     if workbook is not None:
-                        workbook.Close(False)
-            app.Quit()
-            del app
+                        try:
+                            workbook.Close(False)
+                        except Exception:
+                            pass
         except Exception:
             self.failed.emit("Excel の向きを解析できませんでした。")
             return
         finally:
+            if app is not None:
+                try:
+                    app.Quit()
+                except Exception:
+                    pass
+                del app
             gc.collect()
             pythoncom.CoUninitialize()
 

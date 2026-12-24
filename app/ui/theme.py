@@ -43,6 +43,8 @@ def _get_windows_accent_color() -> QtGui.QColor | None:
                 value, _ = winreg.QueryValueEx(key, "AccentColor")
             except FileNotFoundError:
                 value, _ = winreg.QueryValueEx(key, "ColorizationColor")
+                # AccentColor は 0xAABBGGRR、こちらは 0xAARRGGBB。
+                return QtGui.QColor.fromRgb(int(value) & 0xFFFFFF)
         value = int(value) & 0xFFFFFFFF
         r = value & 0xFF
         g = (value >> 8) & 0xFF
@@ -59,6 +61,12 @@ def _accent_hex() -> str:
     return accent.name()
 
 
+def _text_on(background: str) -> str:
+    """その色の上で読める文字の色。明るいアクセントカラー（黄色など）に白い字は読めない。"""
+    red, green, blue, _ = QtGui.QColor(background).getRgb()
+    return "#000000" if 0.299 * red + 0.587 * green + 0.114 * blue > 150 else "#FFFFFF"
+
+
 def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
     theme = resolve_theme(mode)
     app.setStyle("Fusion")
@@ -73,7 +81,7 @@ def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
             "alternate": "#323130",
             "button": "#292827",
             "highlight": accent,
-            "highlight_text": "#FFFFFF",
+            "highlight_text": _text_on(accent),
             "grid": "#3B3A39",
             "header": "#2D2C2B",
             "menu_hover": "#2F2E2D",
@@ -90,7 +98,7 @@ def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
             "alternate": "#FAF9F8",
             "button": "#FFFFFF",
             "highlight": accent,
-            "highlight_text": "#FFFFFF",
+            "highlight_text": _text_on(accent),
             "grid": "#E1DFDD",
             "header": "#F8F8F8",
             "menu_hover": "#EDEBE9",

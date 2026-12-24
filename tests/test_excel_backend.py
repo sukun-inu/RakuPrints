@@ -1,0 +1,413 @@
+"""Excel の印刷（app/backend/excel_backend.py）。Excel もプリンターも偽物（tests/fake_office.py）。"""
+
+import unittest
+
+from app.backend import excel_backend
+from app.backend.excel_backend import ExcelBackend
+from app.model.print_job import FileType, PrintJob
+from tests.fake_office import EXCEL_CONSTANTS, SLIPS, USUAL, ComError, OfficeTestCase, Sheet, Workbook
+
+BOOK = "C:/帳票/売上.xlsx"
+PORTRAIT, LANDSCAPE = 1, 2
+WIDE, TALL = (400, 200), (200, 400)
+
+
+class ExcelBackendTest(OfficeTestCase):
+    def setUp(self):
+        super().setUp()
+        self.context.settings.excel_orientation_mode = "off"
+        self.backend = ExcelBackend(self.context)
+        self.put(Sheet("売上"), Sheet("経費"), Sheet("メモ"))
+
+    def put(self, *sheets: Sheet, **options) -> Workbook:
+        self.office.files[BOOK] = Workbook(*sheets, **options)
+        return self.office.files[BOOK]
+
+    def excel_job(self, **values) -> PrintJob:
+        return self.job(BOOK, FileType.EXCEL, **values)
+
+    def print(self, **values) -> None:
+        self.backend.print(self.excel_job(**values))
+
+    def orientations(self) -> dict[str, int]:
+        return {out.part: out.setup["Orientation"] for out in self.office.printouts}
+
+
+class PrinterAndCopiesTest(ExcelBackendTest):
+    def test_the_whole_workbook_goes_to_the_chosen_printer_with_the_chosen_copies(self):
+        """部数や出る先が違うと、紙の無駄だけでは済まない（伝票用の紙に売上表が出る）。"""
+        self.print(printer_name=SLIPS, copies=3)
+        self.assertEqual(self.printed(), [("売上", 3, SLIPS), ("経費", 3, SLIPS), ("メモ", 3, SLIPS)])
+
+    def test_the_whole_workbook_includes_sheets_that_hold_only_a_chart(self):
+        """グラフだけのシートは Worksheets に出てこない。1 枚ずつ回して印刷すると、グラフが黙って抜ける。"""
+        self.put(Sheet("売上"), charts=["推移グラフ"])
+        self.print()
+        self.assertEqual([part for part, _, _ in self.printed()], ["売上", "推移グラフ"])
+
+    def test_only_the_selected_sheets_are_printed_and_each_gets_the_copies(self):
+        """選んでいないシート（社外秘のメモなど）まで出ると、そのまま客先に渡ってしまう。"""
+        self.print(excel_sheets=["メモ", "売上"], copies=2, printer_name=SLIPS)
+        total = {}
+        for part, copies, printer in self.printed():
+            self.assertEqual(printer, SLIPS)
+            total[part] = total.get(part, 0) + copies
+        self.assertEqual(total, {"メモ": 2, "売上": 2})
+        self.assertEqual(self.printed()[0][0], "メモ", "選んだ順に出る")
+
+    def test_without_a_chosen_printer_it_goes_to_the_usual_one(self):
+        """プリンターを選んでいない人は、Windows の「いつものプリンター」に出るつもりでいる。"""
+        self.print()
+        self.assertEqual({printer for _, _, printer in self.printed()}, {USUAL})
+        self.assertNotIn("ActivePrinter", " ".join(self.office.log))
+
+    def test_the_usual_printer_is_not_named_to_excel_when_the_usual_one_is_wanted(self):
+        """Excel は共有プリンターの名前を受け付けないことがある。いつものプリンターでよいなら、名指しせずに出せる。"""
+        self.office.refused_printers = {USUAL, f"{USUAL} on USB001"}
+        self.office.win32print.refused_as_default = {USUAL}
+        self.context.settings.use_default_printer = True
+        self.print(printer_name=USUAL)
+        self.assertEqual({printer for _, _, printer in self.printed()}, {USUAL})
+
+    def test_a_printer_other_than_the_usual_one_is_used_even_when_the_usual_one_is_preferred(self):
+        """「いつものプリンターを使う」設定でも、拡張子のルールで別のプリンターになった仕事は、そちらに出す。"""
+        self.context.settings.use_default_printer = True
+        self.print(printer_name=SLIPS)
+        self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
+
+    def test_a_printer_chosen_by_name_is_named_even_if_it_is_the_usual_one_now(self):
+        """名指しで選んだなら Excel にも名指しで伝える（Excel は、前に使ったプリンターを覚えていることがある）。"""
+        self.context.settings.use_default_printer = False
+        self.print(printer_name=USUAL)
+        self.assert_order(f"ActivePrinter {USUAL}", "PrintOut")
+
+    def test_excel_is_told_the_printer_together_with_its_port(self):
+        """Excel は「名前 on ポート」の形しか受け取らないことがある。ポートが 2 つなら、はじめの 1 つ。"""
+        self.office.refused_printers = {SLIPS}
+        self.print(printer_name=SLIPS)
+        self.assert_order(f"ActivePrinter {SLIPS} on LPT1:", "PrintOut")
+        self.assertNotIn("SetDefaultPrinter", " ".join(self.office.log))
+
+    def test_the_plain_name_is_tried_when_excel_refuses_the_name_with_the_port(self):
+        """ポートの書き方は PC によって違う。名前だけで通るなら、いつものプリンターを変えずに済ませる。"""
+        self.office.refused_printers = {f"{SLIPS} on LPT1:"}
+        self.print(printer_name=SLIPS)
+        self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
+        self.assertNotIn("SetDefaultPrinter", " ".join(self.office.log))
+
+
+class BorrowedDefaultPrinterTest(ExcelBackendTest):
+    """Excel がどちらの名前も断ったら、Windows の「いつものプリンター」を一瞬だけ差し替えて印刷する。"""
+
+    def setUp(self):
+        super().setUp()
+        self.office.refused_printers = {SLIPS, f"{SLIPS} on LPT1:"}
+
+    def test_the_usual_printer_is_swapped_only_while_printing(self):
+        """戻し忘れると、その日からほかのソフトの印刷が全部、伝票プリンターに出る。"""
+        self.print(printer_name=SLIPS, copies=2)
+        self.assertEqual(self.printed(), [("売上", 2, SLIPS), ("経費", 2, SLIPS), ("メモ", 2, SLIPS)])
+        self.assert_order(f"SetDefaultPrinter {SLIPS}", "PrintOut メモ", f"SetDefaultPrinter {USUAL}")
+        self.assertEqual(self.office.win32print.default, USUAL)
+
+    def test_the_usual_printer_is_put_back_even_when_printing_fails(self):
+        """紙切れや断線で失敗したときこそ、戻し忘れに気づけない。"""
+        self.put(Sheet("売上"), print_error=ComError("プリンターがオフラインです"))
+        with self.assertRaisesRegex(ComError, "オフライン"):
+            self.print(printer_name=SLIPS)
+        self.assertIn(f"SetDefaultPrinter {SLIPS}", self.office.log)
+        self.assertEqual(self.office.win32print.default, USUAL)
+
+    def test_nothing_is_printed_when_the_printer_cannot_be_selected_at_all(self):
+        """選べなかったのに印刷すると、違うプリンターに出る。出さずに、どうすればよいかを伝える。"""
+        self.office.win32print.refused_as_default = {SLIPS}
+        with self.assertRaisesRegex(RuntimeError, "Excel がプリンターを指定できません.*既定プリンター"):
+            self.print(printer_name=SLIPS)
+        self.assertEqual(self.printed(), [])
+        self.assertEqual(self.office.win32print.default, USUAL)
+
+
+class SheetSelectionTest(ExcelBackendTest):
+    def test_a_selected_sheet_that_is_gone_is_named_in_the_error(self):
+        """選んだあとにシートの名前を変えると起きる。どのシートのことかが分からないと直せない。"""
+        with self.assertRaisesRegex(RuntimeError, "シートが見つかりません: 旧シート"):
+            self.print(excel_sheets=["旧シート"])
+        self.assertEqual(self.printed(), [])
+
+    def test_a_missing_sheet_stops_the_job_before_any_paper_comes_out_when_a_paper_size_is_chosen(self):
+        """用紙を選んでいるときは、先に全部のシートを見る。1 枚だけ出て失敗すると、やり直しで二重に出る。"""
+        self.office.generate_constants()
+        with self.assertRaisesRegex(RuntimeError, "シートが見つかりません: 旧シート"):
+            self.print(excel_sheets=["売上", "旧シート"], paper_size="A4")
+        self.assertEqual(self.printed(), [])
+
+    def test_the_sheets_are_listed_in_the_order_of_the_workbook(self):
+        """シートを選ぶ画面に出る一覧。Excel の見出しと同じ順でないと、選び間違える。"""
+        self.assertEqual(self.backend.list_sheets(BOOK), ["売上", "経費", "メモ"])
+        self.assert_order("CoInitialize", "DispatchEx Excel", "Open", "Close", "Quit", "CoUninitialize")
+
+    def test_listing_the_sheets_does_not_lock_the_file_for_others(self):
+        """読み取り専用で開かないと、共有フォルダーのブックを、ほかの人が保存できなくなる。"""
+        self.backend.list_sheets(BOOK)
+        self.assertIs(self.office.files[BOOK].read_only, True)
+
+    def test_a_broken_workbook_gives_an_error_and_leaves_no_excel_behind(self):
+        """壊れたブックを選ぶたびに見えない Excel が残ると、PC が重くなり、ファイルも「使用中」になる。"""
+        self.office.files[BOOK] = ComError("ファイルが壊れています")
+        with self.assertRaisesRegex(ComError, "壊れて"):
+            self.backend.list_sheets(BOOK)
+        self.assert_order("Open", "Quit", "CoUninitialize")
+
+    def test_a_missing_sheet_stops_the_job_before_any_paper_comes_out(self):
+        """選んだあとでシートの名前を変えたとき。前のシートだけ出てから失敗すると、やり直したときに二重に出る。"""
+        with self.assertRaisesRegex(RuntimeError, "シートが見つかりません: 旧シート"):
+            self.print(excel_sheets=["売上", "旧シート"])
+        self.assertEqual(self.printed(), [])
+
+    def test_a_hidden_sheet_is_not_offered(self):
+        """隠してある原価のシートが、はじめからチェックの付いた形で並ぶと、気づかずに印刷に加えてしまう。"""
+        self.put(Sheet("請求書"), Sheet("原価", hidden=True))
+        self.assertEqual(self.backend.list_sheets(BOOK), ["請求書"])
+
+
+class PaperSizeTest(ExcelBackendTest):
+    """用紙を選んで印刷するとき（xlPaperA4 などの名前が引ける PC）。"""
+
+    NAMES = {
+        "A3": "xlPaperA3",
+        "A4": "xlPaperA4",
+        "A4 210 x 297 mm": "xlPaperA4",
+        "A5": "xlPaperA5",
+        "B4 (JIS)": "xlPaperB4",
+        "B5 (JIS)": "xlPaperB5",
+        "Letter": "xlPaperLetter",
+        "Legal": "xlPaperLegal",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.office.generate_constants()
+
+    def test_a_sheet_made_for_the_chosen_paper_is_printed(self):
+        """プリンターごとに用紙の呼び名は違う（「B5 (JIS)」「A4 210 x 297 mm」）。同じ用紙だと分かること。"""
+        for name, constant in self.NAMES.items():
+            with self.subTest(name=name):
+                self.office.printouts.clear()
+                self.put(Sheet("売上", paper=EXCEL_CONSTANTS[constant]))
+                self.print(paper_size=name)
+                self.assertEqual([out.setup["PaperSize"] for out in self.office.printouts], [EXCEL_CONSTANTS[constant]])
+
+    def test_a_sheet_made_for_another_paper_is_refused_and_named(self):
+        """A3 で作った表を A4 に出すと、右側が切れたまま客先に渡る。出さずに、どのシートかを伝える。"""
+        for name, constant in self.NAMES.items():
+            with self.subTest(name=name):
+                other = 256 if constant == "xlPaperA3" else EXCEL_CONSTANTS["xlPaperA3"]
+                self.put(Sheet("売上", paper=EXCEL_CONSTANTS[constant]), Sheet("図面", paper=other))
+                with self.assertRaisesRegex(RuntimeError, "用紙サイズが選択したサイズと一致しません.*図面"):
+                    self.print(paper_size=name)
+                self.assertEqual(self.printed(), [])
+
+    def test_only_the_selected_sheets_have_to_match_the_paper(self):
+        """印刷しないシートの用紙が違っても、止める理由は無い。"""
+        self.put(Sheet("売上"), Sheet("図面", paper=EXCEL_CONSTANTS["xlPaperA3"]))
+        self.print(paper_size="A4", excel_sheets=["売上"])
+        self.assertEqual([part for part, _, _ in self.printed()], ["売上"])
+
+    def test_a_hidden_sheet_does_not_have_to_match_the_paper(self):
+        """紙に出ない隠しシートの名前で断られても、利用者には見えず、直しようがない。"""
+        self.put(Sheet("売上"), Sheet("旧様式", paper=EXCEL_CONSTANTS["xlPaperA3"], hidden=True))
+        self.print(paper_size="A4")
+        self.assertEqual(len(self.office.printouts), 1)
+
+    def test_a_sheet_whose_paper_cannot_be_read_is_not_printed(self):
+        """分からないまま出すより、確かめられなかったと伝える。"""
+        self.put(Sheet("売上", unreadable=["PaperSize"]))
+        with self.assertRaisesRegex(RuntimeError, "用紙サイズを確認できません"):
+            self.print(paper_size="A4")
+        self.assertEqual(self.printed(), [])
+
+    def test_the_paper_is_not_checked_when_none_is_chosen(self):
+        """用紙を選んでいなければ、ブックに書いてあるとおりに出す（A3 の図面は A3 で出る）。"""
+        self.put(Sheet("売上"), Sheet("図面", paper=EXCEL_CONSTANTS["xlPaperA3"]))
+        self.print()
+        self.assertEqual([out.setup["PaperSize"] for out in self.office.printouts], [9, 8])
+
+
+class PrinterPaperTest(ExcelBackendTest):
+    """選んだ用紙が、そのプリンターで使えるか。"""
+
+    def setUp(self):
+        super().setUp()
+        self.papers = {USUAL: ["A3", "A4"], SLIPS: ["A5", "ハガキ"]}
+        self.patch(excel_backend, "list_paper_sizes", lambda name: self.papers[name])
+
+    def test_a_paper_the_chosen_printer_does_not_have_stops_the_job(self):
+        """そのまま出すと、プリンターが手差しの紙を待って止まり、後ろの仕事も全部待たされる。"""
+        with self.assertRaisesRegex(RuntimeError, "プリンターが選択した用紙サイズに対応していません"):
+            self.print(printer_name=SLIPS, paper_size="A4")
+        self.assertEqual(self.printed(), [])
+
+    def test_the_usual_printer_is_checked_when_none_is_chosen(self):
+        """プリンターを選んでいない人にも、同じことが起きる。"""
+        with self.assertRaisesRegex(RuntimeError, "対応していません"):
+            self.print(paper_size="B5")
+        self.print(paper_size="A4")
+        self.assertEqual({printer for _, _, printer in self.printed()}, {USUAL})
+
+    def test_a_printer_that_does_not_tell_its_papers_is_trusted(self):
+        """用紙の一覧を返さないドライバーもある。分からないことを理由に、印刷を止めない。"""
+        self.papers = {SLIPS: []}
+        self.print(printer_name=SLIPS, paper_size="A4")
+        self.papers = {}
+        self.print(printer_name=SLIPS, paper_size="A4")
+        self.assertEqual(len(self.printed()), 6)
+
+    def test_a_pc_whose_usual_printer_cannot_be_read_still_prints(self):
+        """既定のプリンターの問い合わせに失敗しても、Excel 自身が出せるなら出す。"""
+        self.patch(excel_backend, "get_default_printer_name", side_effect=RuntimeError("スプーラーが止まっています"))
+        self.print(paper_size="A4")
+        self.assertEqual(len(self.printed()), 3)
+
+    def test_a_sheet_made_for_another_paper_is_refused_on_every_pc(self):
+        """配った先の PC では、xlPaperA4 のような名前が引けない。A4 を選んでも、A3 の図面が黙って A3 の紙に出ていた。"""
+        self.assertFalse(hasattr(self.office.constants, "xlPaperA4"), "makepy を動かしていない PC")
+        self.put(Sheet("売上"), Sheet("図面", paper=EXCEL_CONSTANTS["xlPaperA3"]))
+        with self.assertRaisesRegex(RuntimeError, "用紙サイズが選択したサイズと一致しません.*図面"):
+            self.print(paper_size="A4")
+        self.assertEqual(self.printed(), [])
+
+
+class OrientationTest(ExcelBackendTest):
+    def setUp(self):
+        super().setUp()
+        self.put(Sheet("横長", size=WIDE), Sheet("縦長", size=TALL))
+
+    def test_each_sheet_gets_the_orientation_that_fits_it(self):
+        """横長の表を縦の紙に出すと、右側の列が 2 枚目に分かれる。シートを選んでも、選ばなくても同じ。"""
+        self.context.settings.excel_orientation_mode = "auto"
+        for sheets in ([], ["横長", "縦長"]):
+            with self.subTest(sheets=sheets):
+                self.office.printouts.clear()
+                self.print(excel_sheets=sheets)
+                self.assertEqual(self.orientations(), {"横長": LANDSCAPE, "縦長": PORTRAIT})
+
+    def test_a_sheet_saved_as_landscape_is_turned_back_when_it_is_tall(self):
+        """「自動」は、ブックに残っている向きより中身を優先する。"""
+        self.context.settings.excel_orientation_mode = "auto"
+        self.office.files[BOOK].Worksheets("縦長").PageSetup.Orientation = LANDSCAPE
+        self.print()
+        self.assertEqual(self.orientations()["縦長"], PORTRAIT)
+
+    def test_a_sheet_that_is_only_just_wider_stays_portrait(self):
+        """ほぼ正方形の表が、数ミリの差で横になったり縦になったりしないように、5% までは縦のまま。"""
+        self.context.settings.excel_orientation_mode = "auto"
+        self.put(Sheet("ほぼ正方形", size=(105, 100)), Sheet("少し横長", size=(106, 100)))
+        self.print()
+        self.assertEqual(self.orientations(), {"ほぼ正方形": PORTRAIT, "少し横長": LANDSCAPE})
+
+    def test_when_asked_only_the_workbooks_the_user_agreed_to_are_turned(self):
+        """「毎回きく」では、はいと答えたブックだけ向きを変える。断ったブックを勝手に変えない。"""
+        self.context.settings.excel_orientation_mode = "ask"
+        for agreed, expected in ((True, LANDSCAPE), (False, PORTRAIT)):
+            with self.subTest(agreed=agreed):
+                self.put(Sheet("横長", size=WIDE))
+                self.print(excel_auto_orientation=agreed)
+                self.assertEqual(self.orientations()["横長"], expected)
+
+    def test_turned_off_it_never_touches_the_orientation(self):
+        """自分で向きを決めて保存している人の設定は、前にきいたときの答えが残っていても変えない。"""
+        self.context.settings.excel_orientation_mode = "off"
+        self.print(excel_auto_orientation=True)
+        self.assertEqual(self.orientations(), {"横長": PORTRAIT, "縦長": PORTRAIT})
+
+    def test_only_the_print_area_decides_the_orientation(self):
+        """A4 縦の請求書の右に、計算用の列を並べたブックは多い。紙に出ない所まで見ると、縦の様式が横向きで出る。"""
+        self.context.settings.excel_orientation_mode = "auto"
+        self.put(Sheet("請求書", size=WIDE, print_area=TALL), Sheet("工程表", size=TALL, print_area=WIDE))
+        for sheets in ([], ["請求書", "工程表"]):
+            with self.subTest(sheets=sheets):
+                self.office.printouts.clear()
+                self.print(excel_sheets=sheets)
+                self.assertEqual(self.orientations(), {"請求書": PORTRAIT, "工程表": LANDSCAPE})
+
+
+class CenteringTest(ExcelBackendTest):
+    def test_every_sheet_is_centred_on_the_paper(self):
+        """片側に寄って出ると、とじ穴をあけたときに文字が欠ける。"""
+        for sheets in ([], ["売上"]):
+            with self.subTest(sheets=sheets):
+                self.office.printouts.clear()
+                self.put(Sheet("売上"))
+                self.print(excel_sheets=sheets)
+                setup = self.office.printouts[0].setup
+                self.assertEqual((setup["CenterHorizontally"], setup["CenterVertically"]), (True, True))
+
+    def test_a_sheet_that_refuses_centring_is_still_printed(self):
+        """保護されたシートは設定を変えさせない。中央に寄せられないだけで、印刷は止めない。"""
+        self.put(Sheet("保護", refuse=["CenterHorizontally"]), Sheet("保護2", refuse=["CenterVertically"]))
+        self.print()
+        self.assertEqual([part for part, _, _ in self.printed()], ["保護", "保護2"])
+        first, second = (out.setup for out in self.office.printouts)
+        self.assertTrue(first["CenterVertically"])
+        self.assertTrue(second["CenterHorizontally"])
+
+
+class CleanUpTest(ExcelBackendTest):
+    """どう終わっても、見えない Excel を残さない（残っていないことは tearDown が毎回確かめる）。"""
+
+    def test_the_users_file_is_opened_read_only_and_never_saved(self):
+        """向きや余白を変えたまま保存すると、利用者のブックが書き換わる。"""
+        book = self.office.files[BOOK]
+        self.print()
+        self.assertIs(book.read_only, True)
+        self.assertIs(book.closed_with, False)
+        self.assert_order("CoInitialize", "DispatchEx Excel", "Open", "PrintOut", "Close", "Quit", "CoUninitialize")
+
+    def test_excel_is_closed_even_when_printing_fails(self):
+        """失敗のたびに Excel が 1 つずつ残ると、数十件の一括印刷のあとで PC が動かなくなる。"""
+        self.put(Sheet("売上"), print_error=ComError("プリンターがオフラインです"))
+        with self.assertRaisesRegex(ComError, "オフライン"):
+            self.print()
+        self.assert_order("PrintOut", "Close", "Quit", "CoUninitialize")
+
+    def test_a_workbook_that_cannot_be_opened_fails_with_the_reason(self):
+        """壊れたファイルや、消えたファイル。黙って「完了」にしない。"""
+        self.office.files[BOOK] = ComError("ファイル形式が正しくありません")
+        with self.assertRaisesRegex(ComError, "ファイル形式"):
+            self.print()
+        self.assert_order("Open", "Quit", "CoUninitialize")
+
+    def test_a_pc_without_excel_fails_instead_of_pretending_to_print(self):
+        """Excel の無い PC でも、何も出ないまま「完了」にはしない。"""
+        self.office.not_installed = {"Excel.Application"}
+        for action in (self.print, lambda: self.backend.list_sheets(BOOK)):
+            with self.assertRaisesRegex(ComError, "クラスが登録されていません"):
+                action()
+        self.assertEqual(self.office.log.count("CoUninitialize"), 2)
+
+    def test_a_missing_pywin32_is_reported_in_words(self):
+        """部品の欠けた配布物を出してしまったときに、原因が画面に出る（英語の ImportError だけにしない）。"""
+        self.replace_module("pythoncom", None)
+        for action in (self.print, lambda: self.backend.list_sheets(BOOK)):
+            with self.assertRaisesRegex(RuntimeError, "Excel 印刷には pywin32 が必要です"):
+                action()
+
+    def test_trouble_while_closing_neither_fails_a_printed_job_nor_leaves_excel_behind(self):
+        """共有フォルダーが切れると、閉じるところでエラーになる。紙は出ているのに「失敗」と言うと、もう一度印刷される。"""
+        self.office.files[BOOK].close_error = ComError("サーバーに接続できません")
+        self.office.quit_error = ComError("RPC サーバーを利用できません")
+        self.print()
+        self.assertEqual(len(self.printed()), 3)
+        self.assertEqual(self.backend.list_sheets(BOOK), ["売上", "経費", "メモ"])
+        self.assertEqual(self.office.log.count("Quit"), 2)
+
+    def test_the_reason_of_a_failure_is_not_replaced_by_the_trouble_while_closing(self):
+        """Excel が落ちると、閉じるのも失敗する。見せるのは、はじめの理由のほう。"""
+        self.put(Sheet("売上"), print_error=ComError("プリンターがオフラインです"))
+        self.office.files[BOOK].close_error = ComError("RPC サーバーを利用できません")
+        with self.assertRaisesRegex(ComError, "オフライン"):
+            self.print()
+
+
+if __name__ == "__main__":
+    unittest.main()

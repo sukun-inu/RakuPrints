@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import contextlib
 import json
+import logging
+import os
+import time
 
 from PySide6 import QtCore
 
@@ -41,6 +45,9 @@ class UserSettings:
     auto_update_enabled: bool = False
     update_snooze_until: str = ""
     last_update_check: str = ""
+    newest_update_seen: str = ""
+    # インストーラーに任せて閉じたときの、入るはずの版。次に開いたときに、入ったかを確かめて空に戻す。
+    installing_update: str = ""
     file_list_column_widths: list[int] = field(default_factory=list)
     preview_visible: bool = False
     preview_zoom_mode: str = "fit"
@@ -66,6 +73,8 @@ class UserSettings:
             "auto_update_enabled": self.auto_update_enabled,
             "update_snooze_until": self.update_snooze_until,
             "last_update_check": self.last_update_check,
+            "newest_update_seen": self.newest_update_seen,
+            "installing_update": self.installing_update,
             "file_list_column_widths": self.file_list_column_widths,
             "preview_visible": self.preview_visible,
             "preview_zoom_mode": self.preview_zoom_mode,
@@ -154,11 +163,33 @@ class UserSettings:
             auto_update_enabled=bool(data.get("auto_update_enabled", False)),
             update_snooze_until=str(data.get("update_snooze_until", "")),
             last_update_check=str(data.get("last_update_check", "")),
+            newest_update_seen=str(data.get("newest_update_seen", "")),
+            installing_update=str(data.get("installing_update", "")),
             file_list_column_widths=widths,
             preview_visible=bool(data.get("preview_visible", False)),
             preview_zoom_mode=preview_zoom_mode,
             preview_zoom_percent=preview_zoom_percent,
         )
+
+
+def _read_json(path: Path):
+    """BOM 付きの UTF-8 や UTF-16（PowerShell やメモ帳が書く形）も読む。一瞬のロックなら、外れるのを待つ。"""
+    for wait in (0.05, 0.1, 0.2, 0.4):
+        try:
+            return json.loads(path.read_bytes())
+        except PermissionError:
+            time.sleep(wait)
+        except FileNotFoundError:
+            with contextlib.suppress(OSError):
+                os.rename(_beside(path), path)  # _replace_file の途中で止められていたら、続きをする
+    return json.loads(path.read_bytes())
+
+
+def _keep_broken_file(path: Path) -> None:
+    """読めないファイルは、既定値で上書きする前に「名前.broken」として残す（無いときと、空のときは、何もしない）。"""
+    with contextlib.suppress(OSError):
+        if path.stat().st_size:
+            os.replace(path, path.with_name(path.name + ".broken"))
 
 
 def _get_app_data_dir() -> Path:
@@ -174,6 +205,38 @@ def _get_app_data_dir() -> Path:
     else:
         # Running in development
         return Path(__file__).resolve().parent
+
+
+def _beside(path: Path) -> Path:
+    return path.with_name(path.name + ".tmp")
+
+
+def _replace_file(path: Path, text: str) -> None:
+    """隣に書き終えてから入れ替える。途中で止められても、空き容量が無くても、前か後の内容が、必ず残っている。
+
+    1 度で入れ替わる os.replace は使わない。書いたばかりのファイルが相手だと、ウイルス対策の検査が終わるまで戻らず
+    （ESET の入った PC で 20 秒）、その間、画面が固まる。
+    """
+    with open(_beside(path), "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.0):
+        try:
+            path.unlink(missing_ok=True)
+            break
+        except PermissionError:  # ウイルス対策や、2 つ目に開いたこのアプリが、一瞬つかんでいる
+            time.sleep(wait)
+    os.rename(_beside(path), path)
+
+
+def _clean_rules(data: dict) -> dict:
+    """手で直した rules.json の形をそろえる。1 行の形が違うだけで、画面を作る途中で落ちて起動できなくなるため。"""
+    rules = {}
+    for extension, rule in data.items():
+        printer = rule.get("printer") if isinstance(rule, dict) else rule
+        rules["." + extension.strip().lstrip(".").lower()] = {"printer": printer if isinstance(printer, str) else ""}
+    return rules
 
 
 class AppContext(QtCore.QObject):
@@ -193,40 +256,34 @@ class AppContext(QtCore.QObject):
         self.log_path = self._log_dir / "app.log"
 
         self.settings = self._load_settings()
-        self.rules = self._load_rules()
+        self.rules = _clean_rules(self._load_rules())
 
     def _load_settings(self) -> UserSettings:
-        if self.settings_path.exists():
-            try:
-                with open(str(self.settings_path), "r", encoding="utf-8") as f:
-                    data = json.loads(f.read())
-                return UserSettings.from_dict(data)
-            except Exception:
-                return UserSettings()
+        try:
+            data = _read_json(self.settings_path)
+            return UserSettings.from_dict(data)
+        except Exception:
+            _keep_broken_file(self.settings_path)
         return UserSettings()
 
     def save_settings(self) -> None:
         try:
-            # Use standard file writing to avoid potential recursion issues
-            with open(str(self.settings_path), "w", encoding="utf-8") as f:
-                f.write(json.dumps(self.settings.to_dict(), indent=2))
-            self.settings_changed.emit()
+            _replace_file(self.settings_path, json.dumps(self.settings.to_dict(), indent=2))
         except Exception:
-            # Silently fail to avoid recursion loops
-            pass
+            logging.getLogger(__name__).exception("Could not save %s", self.settings_path)
+        self.settings_changed.emit()
 
     def _load_rules(self) -> dict:
-        if self.rules_path.exists():
-            try:
-                with open(str(self.rules_path), "r", encoding="utf-8") as f:
-                    data = json.loads(f.read())
-                if isinstance(data, dict):
-                    return data
-            except Exception:
-                pass
+        try:
+            data = _read_json(self.rules_path)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+        _keep_broken_file(self.rules_path)
         rules = dict(DEFAULT_RULES)
         try:
-            with open(str(self.rules_path), "w", encoding="utf-8") as f:
+            with open(str(self.rules_path), "x", encoding="utf-8") as f:  # いまあるファイルは、決して上書きしない
                 f.write(json.dumps(rules, indent=2))
         except Exception:
             pass
@@ -234,12 +291,10 @@ class AppContext(QtCore.QObject):
 
     def save_rules(self) -> None:
         try:
-            with open(str(self.rules_path), "w", encoding="utf-8") as f:
-                f.write(json.dumps(self.rules, indent=2))
-            self.rules_changed.emit()
+            _replace_file(self.rules_path, json.dumps(self.rules, indent=2))
         except Exception:
-            # Silently fail to avoid recursion loops
-            pass
+            logging.getLogger(__name__).exception("Could not save %s", self.rules_path)
+        self.rules_changed.emit()
 
     def update_setting(self, **kwargs) -> None:
         for key, value in kwargs.items():

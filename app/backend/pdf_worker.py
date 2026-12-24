@@ -6,24 +6,15 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
+from app.backend.pdf_draw import draw_for_print, first_lost_page
+from app.backend.qt_print_utils import apply_qt_paper_size, select_printer
 
-def _apply_paper_size(printer: QtPrintSupport.QPrinter, name: str) -> None:
-    if not name:
-        return
-    normalized = name.replace(" ", "").replace("-", "").upper()
-    mapping = {
-        "A3": QtGui.QPageSize.A3,
-        "A4": QtGui.QPageSize.A4,
-        "A5": QtGui.QPageSize.A5,
-        "B4": QtGui.QPageSize.B4,
-        "B5": QtGui.QPageSize.B5,
-        "LETTER": QtGui.QPageSize.Letter,
-        "LEGAL": QtGui.QPageSize.Legal,
-    }
-    for key, page_id in mapping.items():
-        if key in normalized:
-            printer.setPageSize(QtGui.QPageSize(page_id))
-            break
+
+class Refusal(Exception):
+    """刷るのを断る理由。`key` は app/i18n.py の項目の名前で、画面の言葉にするのは PdfBackend。英語はログに残る。"""
+
+    def __init__(self, key: str, detail: str, page: int = 0) -> None:
+        super().__init__(f"[{key} {page}] {detail}")
 
 
 def _scale_factor(mode: str, source_w: int, source_h: int, target_w: int, target_h: int) -> float:
@@ -37,6 +28,32 @@ def _scale_factor(mode: str, source_w: int, source_h: int, target_w: int, target
     return 1.0
 
 
+def _next_sheet(printer: QtPrintSupport.QPrinter, number: int) -> None:
+    # newPage は、断られても例外を出さない。見ないで進むと、このページのないまま「完了」になる。
+    if not printer.newPage():
+        raise Refusal("pdf_refused_page", f"The printer refused page {number}", number)
+
+
+def _draw_page(fitz, page, matrix, factor: float, width: int, height: int) -> QtGui.QImage:
+    """ページを width x height に描く。
+
+    縮めて刷るページは、はじめから縮めて描く。原寸で描くと、A1 の図面 1 枚で 3 GB を超え、A0 は描けない。
+    """
+    shrink = min(1.0, factor)
+    try:
+        pix = draw_for_print(fitz, page, matrix * fitz.Matrix(shrink, shrink))
+        image = QtGui.QImage(pix.samples, pix.width, pix.height, pix.stride, QtGui.QImage.Format_RGB888).copy()
+        scaled = image.scaled(width, height, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation)
+        # メモリーが足りないと、Qt は何も言わずに空の画像を返す。そのまま刷ると白紙になる。
+        if scaled.isNull():
+            raise MemoryError(f"{width} x {height}")
+    except MemoryError as exc:
+        number = page.number + 1
+        raise Refusal("pdf_refused_memory", f"Not enough memory to draw page {number}: {exc}", number) from exc
+    return scaled
+
+
+# 名前（キー）は、足すだけにして、変えない。更新のあいだ開いたままだった前の版の窓が、新しい版のこれを始めることがある。
 def _read_payload() -> dict:
     raw = sys.stdin.read()
     if not raw:
@@ -74,7 +91,8 @@ def main() -> int:
         print("PyMuPDF is required", file=sys.stderr)
         return 3
 
-    app = QtWidgets.QApplication([])
+    # 変数に持っておかないと QApplication がすぐ片付けられ、このあとの QPrinter・QPainter が使えなくなる。
+    app = QtWidgets.QApplication([])  # noqa: F841
     doc = None
     painter = QtGui.QPainter()
     try:
@@ -82,6 +100,9 @@ def main() -> int:
         if doc.page_count == 0:
             print("No pages in PDF", file=sys.stderr)
             return 4
+        lost = first_lost_page(doc)
+        if lost:
+            raise Refusal("pdf_refused_damaged", f"The PDF is damaged: page {lost} is missing", lost)
 
         if page_end_raw is None:
             page_end = doc.page_count - 1
@@ -92,8 +113,6 @@ def main() -> int:
             page_start = 0
         if page_end < 0:
             page_end = 0
-        if page_start >= doc.page_count:
-            page_start = doc.page_count - 1
         if page_end >= doc.page_count:
             page_end = doc.page_count - 1
         if page_start > page_end:
@@ -101,8 +120,9 @@ def main() -> int:
             return 6
 
         printer = QtPrintSupport.QPrinter(QtPrintSupport.QPrinter.HighResolution)
-        if printer_name:
-            printer.setPrinterName(printer_name)
+        printer.setDocName(Path(file_path).name)
+        if printer_name and not select_printer(printer, printer_name):
+            raise Refusal("pdf_refused_printer", f"Printer not found: {printer_name}")
         if copies > 0:
             printer.setCopyCount(copies)
         if duplex == "長辺とじ":
@@ -111,8 +131,8 @@ def main() -> int:
             printer.setDuplex(QtPrintSupport.QPrinter.DuplexShortSide)
         else:
             printer.setDuplex(QtPrintSupport.QPrinter.DuplexNone)
-        if paper_size:
-            _apply_paper_size(printer, paper_size)
+        if not apply_qt_paper_size(printer, paper_size):
+            raise Refusal("pdf_refused_paper", f"Paper size not available: {paper_size}")
 
         # Capture printable area in non-full-page mode (driver margins reflected).
         printer.setFullPage(False)
@@ -128,8 +148,7 @@ def main() -> int:
         # Draw in full-page coordinates to avoid origin differences across drivers.
         printer.setFullPage(True)
         if not painter.begin(printer):
-            print("Failed to initialize printer", file=sys.stderr)
-            return 5
+            raise Refusal("pdf_refused_start", f"Failed to initialize printer {printer_name}")
 
         dpi_raw = payload.get("dpi", None)
         try:
@@ -161,7 +180,7 @@ def main() -> int:
             safe_scale_rect = safe_scale_rect.adjusted(1, 1, -1, -1)
         for page_index in range(page_start, page_end + 1):
             if page_index > page_start:
-                printer.newPage()
+                _next_sheet(printer, page_index + 1)
             page = doc.load_page(page_index)
             rotate = False
             if pdf_auto_rotate:
@@ -172,14 +191,7 @@ def main() -> int:
             matrix = fitz.Matrix(scale, scale)
             if rotate:
                 matrix = matrix.prerotate(90)
-            pix = page.get_pixmap(matrix=matrix, alpha=False)
-            image = QtGui.QImage(
-                pix.samples,
-                pix.width,
-                pix.height,
-                pix.stride,
-                QtGui.QImage.Format_RGB888,
-            ).copy()
+            full_size = (page.rect * matrix).irect
             max_width = int(max(1, safe_scale_rect.width()))
             max_height = int(max(1, safe_scale_rect.height()))
             if pdf_center and paper_rect != scale_rect:
@@ -196,20 +208,15 @@ def main() -> int:
                     max_width = int(max(1, safe_scale_rect.width()))
                 if max_height <= 0:
                     max_height = int(max(1, safe_scale_rect.height()))
-            base_factor = _scale_factor(pdf_scale_mode, image.width(), image.height(), max_width, max_height)
+            base_factor = _scale_factor(pdf_scale_mode, full_size.width, full_size.height, max_width, max_height)
             final_factor = base_factor * scale_percent
             if pdf_scale_mode == "auto":
-                max_factor = _scale_factor("fit", image.width(), image.height(), max_width, max_height)
+                max_factor = _scale_factor("fit", full_size.width, full_size.height, max_width, max_height)
                 if final_factor > max_factor:
                     final_factor = max_factor
-            scaled_w = max(1, int(image.width() * final_factor))
-            scaled_h = max(1, int(image.height() * final_factor))
-            scaled = image.scaled(
-                scaled_w,
-                scaled_h,
-                QtCore.Qt.IgnoreAspectRatio,
-                QtCore.Qt.SmoothTransformation,
-            )
+            scaled_w = max(1, int(full_size.width * final_factor))
+            scaled_h = max(1, int(full_size.height * final_factor))
+            scaled = _draw_page(fitz, page, matrix, final_factor, scaled_w, scaled_h)
             if pdf_center:
                 if paper_rect != scale_rect:
                     center = paper_rect.center()
