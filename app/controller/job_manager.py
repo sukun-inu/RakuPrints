@@ -215,7 +215,7 @@ class JobManager(QtCore.QObject):
     @staticmethod
     def _summarize_message(message: str) -> str:
         text = message.lower()
-        if ("pymupdf" in text or "fitz" in text) and ("必要" in message or "required" in text):
+        if "pymupdf" in text and ("必要" in message or "required" in text):
             return t("fail_pdf_part")
         if "pywin32" in text or "win32com" in text:
             return t("fail_office_part")

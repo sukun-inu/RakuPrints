@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple
 
-import fitz
+import pymupdf
 import pywintypes
 import win32api
 import win32com.client
@@ -228,7 +228,7 @@ class InstallerTest(TrialTestCase):
         self.assertEqual((self.registered(), self.product_version()), (NEW, NEW))
         self.assertIsNone(window.poll())
         # PDF を開く部品は、ここで初めて読む。
-        document = fitz.open()
+        document = pymupdf.open()
         for _ in range(37):
             document.new_page()
         document.save(self.work / "書類.pdf")

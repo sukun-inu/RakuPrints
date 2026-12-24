@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import fitz
+import pymupdf
 from PySide6 import QtCore, QtGui, QtPrintSupport
 
 from app.backend import pdf_backend, pdf_worker, qt_print_utils
@@ -274,7 +274,7 @@ class ScaleTest(PdfWorkerTestCase):
     def test_a_drawing_saved_in_a_larger_unit_keeps_its_real_size(self):
         """大きな図面は、目盛りの単位を変えて保存される。見落とすと、実寸のはずの図面が半分の大きさで出る。"""
         source = self.folder / "図面.pdf"
-        with fitz.open(self.pdf((CARD, "cyan"))) as doc:
+        with pymupdf.open(self.pdf((CARD, "cyan"))) as doc:
             doc.xref_set_key(doc[0].xref, "UserUnit", "2")
             doc.save(source)
         sheet = self.print_sheet(str(source), pdf_scale_mode="none")
@@ -360,10 +360,10 @@ class PlacementTest(PdfWorkerTestCase):
     def test_fine_lines_stay_separate_at_the_resolution_of_the_printer(self):
         """プリンターの解像度で描かないと、小さな文字がつぶれて読めない。"""
         source = self.folder / "stripes.pdf"
-        with fitz.open() as doc:
+        with pymupdf.open() as doc:
             page = doc.new_page(width=100, height=100)
             for x in range(0, 100, 2):  # 太さも間も 1 ポイントの縦線
-                page.draw_rect(fitz.Rect(x, 0, x + 1, 100), color=None, fill=(0, 0, 0))
+                page.draw_rect(pymupdf.Rect(x, 0, x + 1, 100), color=None, fill=(0, 0, 0))
             doc.save(source)
         self.resolution = 144
         for dpi, separate in ((None, True), (0, True), ("x", True), (36, False)):
@@ -373,8 +373,8 @@ class PlacementTest(PdfWorkerTestCase):
 
     def contrast(self) -> int:
         """刷った画像の真ん中の行の、いちばん明るいところと暗いところの差。"""
-        with fitz.open(self.output) as printed:
-            image = fitz.Pixmap(printed, printed[0].get_images()[0][0])
+        with pymupdf.open(self.output) as printed:
+            image = pymupdf.Pixmap(printed, printed[0].get_images()[0][0])
         row = [image.pixel(x, image.height // 2)[0] for x in range(image.width // 4, image.width * 3 // 4)]
         return max(row) - min(row)
 
@@ -631,7 +631,7 @@ class PrinterSettingsTest(PdfWorkerTestCase):
     def test_the_print_job_carries_the_name_of_the_file(self):
         """名前がないと、印刷待ちの一覧や複合機の画面で全部が「document1」になり、止めたい 1 件を選べない。"""
         self.print_sheet(self.pdf((CARD, "cyan"), name="見積書 第２版.pdf"))
-        with fitz.open(self.output) as printed:
+        with pymupdf.open(self.output) as printed:
             self.assertEqual(printed.metadata["title"], "見積書 第２版.pdf")
 
 
@@ -656,7 +656,7 @@ class FailureTest(PdfWorkerTestCase):
     def test_a_missing_pdf_library_is_reported(self):
         """インストーラーから部品が欠けたときに、理由のわからない失敗にしない。"""
         source = self.pdf((A4, "cyan"))
-        with mock.patch.dict(sys.modules, {"fitz": None}):
+        with mock.patch.dict(sys.modules, {"pymupdf": None}):
             self.assert_fails({"file_path": source}, 3, "PyMuPDF is required")
         self.assert_nothing_printed()
 
@@ -687,34 +687,34 @@ class FailureTest(PdfWorkerTestCase):
     def test_an_error_without_a_message_still_says_something(self):
         """理由の文が空の例外でも、画面に空の失敗が並ばない。"""
         source = self.pdf((A4, "cyan"))
-        self.patch(fitz, "open", side_effect=RuntimeError(""))
+        self.patch(pymupdf, "open", side_effect=RuntimeError(""))
         self.assert_fails({"file_path": source}, 10, "PDF print failed")
 
     def test_a_page_that_cannot_be_drawn_makes_the_whole_job_fail(self):
         """途中のページで落ちたのに成功と言うと、後ろのページがないまま書類が渡る。"""
         source = self.pdf((CARD, "red"), (CARD, "blue"), (CARD, "cyan"))
-        real = fitz.Document.load_page
+        real = pymupdf.Document.load_page
 
         def load(doc, number=0):
             if number == 1:
                 raise RuntimeError("壊れたページ")
             return real(doc, number)
 
-        with mock.patch.object(fitz.Document, "load_page", load):
+        with mock.patch.object(pymupdf.Document, "load_page", load):
             self.assert_fails({"file_path": source}, 10, "壊れたページ")
         # 印刷の途中で投げ出さず、きちんと閉じている（閉じないと、スプーラーに終わらない印刷が残る）。
         self.assertEqual(read_sheets(self.output)[0].centre, "red")
 
     def test_a_password_protected_file_is_reported(self):
         """開くのにパスワードが要る PDF は印刷できない。「完了」ではなく、失敗と出す。"""
-        source = self.pdf((A4, "cyan"), encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="secret", owner_pw="owner")
+        source = self.pdf((A4, "cyan"), encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret", owner_pw="owner")
         self.assertNotEqual(self.print_payload({"file_path": source}), 0)
         self.assertTrue(self.stderr)
 
     def test_the_source_file_is_free_again_after_success_and_after_failure(self):
         """掴んだままだと、印刷したあとに名前の変更や上書き保存ができない。"""
         good = self.pdf((CARD, "cyan"), name="good.pdf")
-        locked = self.pdf((CARD, "cyan"), name="locked.pdf", encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="secret")
+        locked = self.pdf((CARD, "cyan"), name="locked.pdf", encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret")
         self.print_payload({"file_path": good})
         self.print_payload({"file_path": locked})
         for path in (good, locked):
@@ -805,8 +805,8 @@ class SourceFileTest(PdfWorkerTestCase):
         """メールや古いスキャナーを通った PDF は、前後に余計な文字が付き、目次がずれる。中身が揃っていれば全部刷る。"""
         intact = Path(self.pdf((CARD, "yellow"), (CARD, "cyan"), (CARD, "red"))).read_bytes()
         source = self.folder / "untidy.pdf"
-        fitz.TOOLS.mupdf_display_errors(False)
-        self.addCleanup(fitz.TOOLS.mupdf_display_errors, True)
+        pymupdf.TOOLS.mupdf_display_errors(False)
+        self.addCleanup(pymupdf.TOOLS.mupdf_display_errors, True)
         for case, content in (
             ("text in front", b"Content-Type: application/pdf\r\n\r\n" + intact),
             ("text at the end", intact + b"\r\n--boundary--\r\n" * 200),
@@ -820,12 +820,12 @@ class SourceFileTest(PdfWorkerTestCase):
 
     def test_a_file_that_only_restricts_editing_is_printed(self):
         """取引先の PDF には、開くのは自由でも編集を禁じたものが多い。パスワードなしで開けるなら印刷する。"""
-        source = self.pdf((A4, "magenta"), encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="", owner_pw="owner")
+        source = self.pdf((A4, "magenta"), encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="", owner_pw="owner")
         self.assertEqual(self.print_sheet(source).corners, CORNERS)
 
     def test_a_photo_that_is_only_named_pdf_is_printed(self):
         """名前だけ .pdf に変えた写真も、これまでは刷れた。PDF だけの描き方を当てはめると、刷れなくなる。"""
-        with fitz.open(self.pdf((CARD, "cyan"))) as doc:
+        with pymupdf.open(self.pdf((CARD, "cyan"))) as doc:
             photo = doc[0].get_pixmap().tobytes("png")
         path = self.folder / "写真.pdf"
         path.write_bytes(photo)
@@ -834,9 +834,9 @@ class SourceFileTest(PdfWorkerTestCase):
     def test_only_what_is_meant_for_paper_is_printed(self):
         """申請書の「入力をクリア」ボタン（印刷しない印つき）が紙に出て、「印刷のときだけ」の「写」の印が出ない。"""
         source = self.folder / "申請書.pdf"
-        with fitz.open() as doc:
+        with pymupdf.open() as doc:
             page = doc.new_page(width=A4[0], height=A4[1])
-            button, stamp = (page.add_rect_annot(fitz.Rect(200, y, 400, y + 60)) for y in (300, 500))
+            button, stamp = (page.add_rect_annot(pymupdf.Rect(200, y, 400, y + 60)) for y in (300, 500))
             # 4 = 印刷する、32 = 画面に出さない
             for mark, colour, flags in ((button, (0, 0, 1), 0), (stamp, (1, 0, 0), 4 | 32)):
                 mark.set_colors(stroke=colour, fill=colour)
@@ -873,6 +873,19 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual((missing.returncode, missing.stderr.strip()), (2, "File not found"))
         self.assertEqual(damaged.returncode, 10)
         self.assertTrue(damaged.stderr.strip())
+
+    def test_nothing_but_the_reason_is_written(self):
+        """ここに出たものが、そのまま失敗の理由として記録に残る。
+
+        部品の警告が混ざると、プリンターのドライバーごと落ちたときに、手がかりの終了コードの代わりに、関係のない警告が
+        残る（PyMuPDF 2.0 からの `import fitz` が、そうなる）。
+        """
+        with tempfile.TemporaryDirectory(prefix="rakuprint_test_") as folder:
+            empty = Path(folder) / "empty.pdf"
+            empty.touch()
+            done = self.run_module({"file_path": str(empty)})
+        self.assertEqual((done.returncode, done.stdout), (10, ""))
+        self.assertRegex(done.stderr, r"\ACannot open empty file: .*\n\Z")
 
 
 if __name__ == "__main__":

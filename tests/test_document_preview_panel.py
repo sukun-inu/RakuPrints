@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import fitz
+import pymupdf
 from PySide6 import QtCore, QtGui, QtTest
 
 from app.i18n import set_language, t
@@ -123,7 +123,7 @@ class PreviewTestCase(OfficeTestCase):
         panel.resize(900, 600)
         return panel
 
-    def render(self, path: str, edge: int, fitz_module):
+    def render(self, path: str, edge: int, pymupdf):
         name = Path(path).name
         self.renders.append((name, edge))
         held = self.held.get(name)
@@ -133,7 +133,7 @@ class PreviewTestCase(OfficeTestCase):
             for _ in range(2000):
                 if held.go.wait(0.005) or (held.until_cancelled and thread.isInterruptionRequested()):
                     break
-        return self.draw(path, edge, fitz_module)
+        return self.draw(path, edge, pymupdf)
 
     def hold(self, name: str, until_cancelled: bool = False) -> SimpleNamespace:
         """`name` を描くのに時間がかかることにする。`go` を立てるか、取りやめを頼まれるまで終わらない。"""
@@ -258,7 +258,7 @@ class CardTest(PreviewTestCase):
         empty = self.pdf("empty.pdf", "red")
         Path(empty.file_path).write_bytes(ZERO_PAGE_PDF)
         locked = self.pdf("locked.pdf", "red")
-        make_pdf(Path(locked.file_path), (CARD, "red"), encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="secret")
+        make_pdf(Path(locked.file_path), (CARD, "red"), encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret")
         gone = self.job(str(self.folder / "消えた.pdf"), FileType.PDF)
         good = self.pdf("good.pdf", "magenta")
         self.panel._icon_provider = SimpleNamespace(icon=lambda _info: solid_icon("yellow"))
@@ -313,7 +313,7 @@ class CardTest(PreviewTestCase):
     def test_a_file_that_cannot_be_drawn_says_so(self):
         """壊れた PDF やパスワード付きの PDF が、ただのアイコンで出て、刷ってみるまで使えないと気づけない。"""
         locked = self.pdf("locked.pdf", "red")
-        make_pdf(Path(locked.file_path), (CARD, "red"), encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="secret")
+        make_pdf(Path(locked.file_path), (CARD, "red"), encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret")
         good = self.pdf("good.pdf", "cyan")
         self.show_jobs(locked, good)
         view = self.panel.preview_list
@@ -332,7 +332,7 @@ def solid_icon(colour: str) -> QtGui.QIcon:
 
 class RenderTest(PreviewTestCase):
     def image(self, *pages, edge: int = 640, **options) -> QtGui.QImage:
-        return self.draw(make_pdf(self.folder / "page.pdf", *pages, **options), edge, fitz)
+        return self.draw(make_pdf(self.folder / "page.pdf", *pages, **options), edge, pymupdf)
 
     def test_the_page_is_drawn_upright_with_its_long_side_at_the_requested_size(self):
         """横倒しや裏返しに見えると、正しいファイルなのに直そうとしてしまう。"""
@@ -352,7 +352,7 @@ class RenderTest(PreviewTestCase):
 
     def test_only_the_part_inside_the_crop_box_is_shown(self):
         """印刷では出ないトンボや塗り足しが見えると、刷り上がりを確かめたことにならない。"""
-        image = self.draw(make_cropped_pdf(self.folder / "入稿.pdf", A5, "cyan"), 640, fitz)
+        image = self.draw(make_cropped_pdf(self.folder / "入稿.pdf", A5, "cyan"), 640, pymupdf)
         self.assertAlmostEqual(image.width() / image.height(), A5[0] / A5[1], delta=0.01)
         self.assertEqual((corner_colours(image), middle_colour(image)), (CORNERS, "cyan"))
 
@@ -366,15 +366,15 @@ class RenderTest(PreviewTestCase):
     def test_the_preview_shows_what_will_be_on_paper(self):
         """紙には出ないボタンがプレビューに見え、紙に出る「写」の印が見えないと、刷ってから気づくことになる。"""
         path = self.folder / "form.pdf"
-        with fitz.open() as doc:
+        with pymupdf.open() as doc:
             page = doc.new_page(width=200, height=200)
             for y, colour, flags in ((0, (0, 0, 1), 0), (100, (1, 0, 0), 4 | 32)):  # 4 = 印刷する、32 = 画面に出さない
-                mark = page.add_rect_annot(fitz.Rect(0, y, 200, y + 100))
+                mark = page.add_rect_annot(pymupdf.Rect(0, y, 200, y + 100))
                 mark.set_colors(stroke=colour, fill=colour)
                 mark.update()
                 doc.xref_set_key(mark.xref, "F", str(flags))
             doc.save(path)
-        image = self.draw(str(path), 640, fitz)
+        image = self.draw(str(path), 640, pymupdf)
         shown = [colour_name(image.pixelColor(320, y).getRgb()[:3]) for y in (160, 480)]
         self.assertEqual(shown, ["white", "red"])
 
@@ -485,7 +485,7 @@ class SwitchingTest(PreviewTestCase):
 
     def test_a_missing_pdf_library_leaves_the_icons_and_stops_the_loading_message(self):
         """部品が欠けたインストールで、プレビューが永遠に「生成中」のままになる。"""
-        self.replace_module("fitz", None)
+        self.replace_module("pymupdf", None)
         job = self.pdf("a.pdf", "magenta")
         self.show_jobs(job)
         self.assert_loading(False)
@@ -609,7 +609,7 @@ class OfficeExportTest(PreviewTestCase):
     def test_an_unknown_kind_never_starts_office(self):
         """種類のわからないファイルを Office に渡さない（渡すと、変換の確認で止まる）。"""
         request = preview.PreviewRequest("1", "C:/x.bin", FileType.UNKNOWN, None)
-        self.assertIsNone(preview._render_request_preview(request, 640, fitz))
+        self.assertIsNone(preview._render_request_preview(request, 640, pymupdf))
         self.assertEqual(self.office.apps, [])
         self.assert_no_temporary_files()
 
@@ -1141,7 +1141,7 @@ class FullscreenTest(PreviewTestCase):
         """部品が欠けたインストールでも、「読み込み中」のまま止まらない。小さい絵は出ているので、何も言わない。"""
         job = self.pdf("a.pdf", "cyan")
         self.show_jobs(job)
-        self.replace_module("fitz", None)
+        self.replace_module("pymupdf", None)
         dialog = self.open(job)
         self.finish()
         self.assertEqual(dialog.status_label.text(), "")

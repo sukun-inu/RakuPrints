@@ -627,14 +627,14 @@ class TestPageTest(MainWindowTestCase):
 
     def test_the_page_shows_the_paper_and_the_printable_area_of_the_printer_in_use(self):
         """見切れるかどうかを確かめる紙。違うプリンター・違う用紙で出ると、確かめたことにならない。"""
-        import fitz
+        import pymupdf
 
         self.context.settings.paper_size = "A3"
         self.open_window()
         self.panel.pdf_test_button.click()
         self.assertEqual(self.names, [DEFAULT])
         self.assertEqual(self.messages, [])
-        with fitz.open(str(self.target)) as document:
+        with pymupdf.open(str(self.target)) as document:
             self.assertEqual(document.page_count, 1)
             page = document[0]
             self.assertAlmostEqual(page.rect.width, 842, delta=2)
@@ -654,7 +654,7 @@ class TestPageTest(MainWindowTestCase):
 
     def test_the_red_frame_is_exactly_where_the_printer_can_print(self):
         """枠がずれて右と下が切れると、「このプリンターは見切れる」と思って、要らない縮小をかけてしまう。"""
-        import fitz
+        import pymupdf
 
         def wide_edges(printer, _paper_size) -> bool:
             left_top_right_bottom = QtCore.QMarginsF(15, 10, 5, 20)
@@ -672,7 +672,7 @@ class TestPageTest(MainWindowTestCase):
         self.context.settings.paper_size = "A4"
         self.open_window()
         self.panel.pdf_test_button.click()
-        with fitz.open(str(self.target)) as document:
+        with pymupdf.open(str(self.target)) as document:
             lines = [one for one in document[0].get_drawings() if one["color"] and one["rect"].width > 400]
         [red] = [one["rect"] for one in lines if one["color"][0] > 0.8 and one["color"][1] < 0.3]
         self.assertEqual([round(value / 72 * 25.4) for value in red], [15, 10, 205, 277], "A4 は 210 x 297 mm")

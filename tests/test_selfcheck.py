@@ -190,11 +190,11 @@ class EachCheckTest(SelfCheckTestCase):
 
     def test_a_pdf_engine_that_draws_the_wrong_picture_is_found(self):
         """読み込めても、真っ白や真っ黒な絵しか描けないなら、白紙が何十枚も出る。"""
-        import fitz
+        import pymupdf
 
         for color in ((0, 0, 0), (255, 255, 255)):
             blank = SimpleNamespace(pixel=lambda x, y, color=color: color)
-            with self.subTest(color=color), mock.patch.object(fitz.Page, "get_pixmap", return_value=blank):
+            with self.subTest(color=color), mock.patch.object(pymupdf.Page, "get_pixmap", return_value=blank):
                 with self.assertRaisesRegex(RuntimeError, "does not look like the source"):
                     selfcheck.check_pdf_engine()
 

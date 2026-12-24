@@ -23,14 +23,14 @@ def one_at_a_time(read):
     return alone
 
 
-def draw_for_print(fitz_module, page, matrix):
+def draw_for_print(pymupdf, page, matrix):
     """ページを、画面用ではなく印刷用の見え方で描く。
 
     Page.get_pixmap は画面用で描くので、「印刷しない」ボタンが紙に出て、「印刷のときだけ」の透かしや印が出ない。
     """
     if not page.parent.is_pdf:
         return page.get_pixmap(matrix=matrix, alpha=False)
-    mupdf = fitz_module.mupdf
+    mupdf = pymupdf.mupdf
     rgb = mupdf.FzColorspace(mupdf.FzColorspace.Fixed_RGB)
     area = mupdf.FzIrect(*(page.rect * matrix).irect)
     try:
@@ -42,7 +42,7 @@ def draw_for_print(fitz_module, page, matrix):
     pdf_page = mupdf.pdf_page_from_fz_page(page.this)
     mupdf.pdf_run_page_with_usage(pdf_page, device, mupdf.FzMatrix(), "Print", mupdf.FzCookie())
     mupdf.fz_close_device(device)
-    return fitz_module.Pixmap("raw", pixmap)
+    return pymupdf.Pixmap("raw", pixmap)
 
 
 def first_lost_page(doc) -> int:

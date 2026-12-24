@@ -5,7 +5,7 @@ TESTS = ["tests.test_document_preview_panel"]
 MUTS = [
     # --- 1 ページ目を描く ---
     ("2 ページ目を見せる", P, "page = doc.load_page(0)", "page = doc.load_page(-1)"),
-    ("裏返しに描く", P, "fitz_module.Matrix(zoom, zoom)", "fitz_module.Matrix(-zoom, zoom)"),
+    ("裏返しに描く", P, "pymupdf.Matrix(zoom, zoom)", "pymupdf.Matrix(-zoom, zoom)"),
     (
         "刷られないトンボまで見せる",
         P,
@@ -331,8 +331,8 @@ MUTS = [
     (
         "紙に出ないボタンや注意書きを見せる",
         P,
-        "pix = draw_for_print(fitz_module, page, fitz_module.Matrix(zoom, zoom))",
-        "pix = page.get_pixmap(matrix=fitz_module.Matrix(zoom, zoom), alpha=False)",
+        "pix = draw_for_print(pymupdf, page, pymupdf.Matrix(zoom, zoom))",
+        "pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)",
     ),
     ("描けなかったのに、何も言わない", P, "item.setText(f\"{job.file_name}\\n{t('preview_failed')}\")", "pass"),
     (

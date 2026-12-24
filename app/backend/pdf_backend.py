@@ -78,12 +78,12 @@ class PdfBackend:
             raise RuntimeError("ファイルが見つかりません。")
 
         try:
-            import fitz  # type: ignore
+            import pymupdf  # type: ignore
         except Exception as exc:
             raise RuntimeError("PDF 印刷には PyMuPDF が必要です。") from exc
 
         try:
-            doc = fitz.open(job.file_path)
+            doc = pymupdf.open(job.file_path)
             page_count = int(getattr(doc, "page_count", 0) or 0)
         except Exception as exc:
             raise RuntimeError("PDF の読み込みに失敗しました。") from exc

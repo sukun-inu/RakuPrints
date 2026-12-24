@@ -434,7 +434,6 @@ class StatusTest(JobManagerTestCase):
         for message, expected in (
             ("PDF 印刷には PyMuPDF が必要です。", "PDF 印刷に必要な部品が見つかりません。"),
             ("PyMuPDF is required", "PDF 印刷に必要な部品が見つかりません。"),
-            ("fitz is required", "PDF 印刷に必要な部品が見つかりません。"),
             ("Excel 印刷には pywin32 が必要です。", "Office 印刷に必要な部品が見つかりません。"),
             ("No module named 'win32com'", "Office 印刷に必要な部品が見つかりません。"),
             ("Word の用紙サイズが選択したサイズと一致しません。", "用紙サイズが一致しません。"),
@@ -451,7 +450,7 @@ class StatusTest(JobManagerTestCase):
             ("Access is denied.", "権限が足りません。"),
             ("このファイルを開く権限がありません", "権限が足りません。"),
             ("PDF の読み込みに失敗しました。", "印刷に失敗しました。"),
-            ("fitz: cannot open broken document", "印刷に失敗しました。"),
+            ("pymupdf: cannot open broken document", "印刷に失敗しました。"),
         ):
             with self.subTest(message=message):
                 self.manager.set_job_status(job.id, JobStatus.FAILED, message)
@@ -655,10 +654,10 @@ class PageCountTest(JobManagerTestCase):
 class RealPageCountTest(AppTestCase):
     def test_a_real_pdf_gets_its_page_count_from_the_background_thread(self):
         """差し替えなしで通す 1 本。画面の「...」が、いつまでも枚数に変わらないことがないように。"""
-        import fitz
+        import pymupdf
 
         path = self.folder / "3枚.pdf"
-        with fitz.open() as doc:
+        with pymupdf.open() as doc:
             for _ in range(3):
                 doc.new_page()
             doc.save(path)
