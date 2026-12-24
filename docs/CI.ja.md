@@ -177,6 +177,9 @@ python tools/lock.py --upgrade
 無ければ出ない。PySide6 と PyMuPDF は、Dependabot が知らせてきたら、早めに上げる。Python 本体は、版を作るたびに、3.13 の
 いちばん新しい修正版が入る。
 
+PyMuPDF は、`pymupdf-lite` という名前の部品で入れている（わけは `requirements.txt`）。その脆弱性は、元の `pymupdf` の名前で
+登録される。CI と毎日の見張りは両方の名前で調べるが、**Dependabot alerts には、元の名前だけのものは出ない**。
+
 CodeQL が見つけたものは、間違いのこともある。関係がなければ、Code scanning の画面で理由を選んで閉じる。
 
 ---
