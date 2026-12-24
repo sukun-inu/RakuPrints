@@ -7,10 +7,10 @@
 
 # --- アプリが動くのに要るもの ---
 PyMuPDF==1.28.0
-PySide6==6.11.1
+PySide6==6.12.1
 pywin32==312
 # --- exe を作る道具 ---
-pyinstaller==6.21.0
-pyinstaller-hooks-contrib==2026.6
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
 # PyInstaller が使う。83.0.0 には GHSA-xmj3-9gf7-h52w がある（84.1.0 で直っている）
 setuptools==84.2.1
