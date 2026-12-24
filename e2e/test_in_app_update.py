@@ -216,7 +216,9 @@ class InstallerTest(TrialTestCase):
 
     def test_a_window_that_nobody_could_close_goes_on_working(self):
         """ほかの人の画面で開いている窓は、閉じられない。その下で exe だけが入れ替わっても、前の版のまま使えること。"""
-        self.settings_path.write_text(json.dumps({"language_mode": "ja", "update_check_enabled": False}), "utf-8")
+        # 列を細くしておく。CI の Windows は画面が狭く、枠の外に出たページ数は、読み上げソフトからも見えない。
+        settings = {"language_mode": "ja", "update_check_enabled": False, "file_list_column_widths": [50] * 9}
+        self.settings_path.write_text(json.dumps(settings), encoding="utf-8")
         window = subprocess.Popen([str(self.exe)], env=self.environment)
         self.wait_for_text(window.pid, "ファイル追加")
         # もう 1 人は、その前の版を開いたまま。

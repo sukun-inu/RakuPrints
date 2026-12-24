@@ -25,6 +25,10 @@ import pywintypes  # type: ignore
 import win32cred  # type: ignore
 import win32net  # type: ignore
 
+# 保存したもの（書いた日時が付いている）を読むと、pywin32 が中からこれを読み込む。ここに書いておかないと、固めた exe に
+# 入らず、「保存する」を選んだ人だけ、次から更新が必ず失敗する。
+import win32timezone  # type: ignore  # noqa: F401
+
 _ERROR_CANCELLED = 1223
 _ERROR_LOGON_FAILURE = 1326
 _GENERIC = 0x1

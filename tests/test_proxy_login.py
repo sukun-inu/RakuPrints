@@ -52,6 +52,10 @@ class RememberTest(ProxyLoginTestCase):
                 self.restart()
                 self.assertEqual(proxy_login.find(PROXY, NTLM), TARO if save else None)
 
+    def test_what_reads_a_saved_login_is_part_of_the_exe(self):
+        """win32cred が中から読み込む部品。import と書いていないと、固めた exe にだけ入らない。"""
+        self.assertIn("win32timezone", vars(proxy_login))
+
     def test_what_nobody_accepted_yet_is_not_saved(self):
         """打ち間違いを残さない。通るまでは「入力してもらったもの」で、通ったら「覚えたもの」になる。"""
         proxy_login.remember(PROXY, TARO, True)

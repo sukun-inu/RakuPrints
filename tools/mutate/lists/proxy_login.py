@@ -204,6 +204,12 @@ MUTS = [
         "password.value.strip())\n    finally",
     ),
     (
+        "保存したパスワードを読む部品が、exe に入らない（保存した人だけ、更新が必ず失敗する）",
+        FILE,
+        "import win32timezone  # type: ignore  # noqa: F401\n",
+        "",
+    ),
+    (
         "名前を入れておけないとき、でたらめな文字の入った画面を出す",
         FILE,
         '    if not _pack(_PACK_GENERIC, user, "", buffer, size):\n        raise ctypes.WinError(ctypes.get_last_error())\n',
