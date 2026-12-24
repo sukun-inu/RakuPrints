@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Iterable
 
-
 STANDARD_SIZES_MM: dict[str, tuple[float, float]] = {
     "A3": (297.0, 420.0),
     "A4": (210.0, 297.0),

@@ -126,8 +126,7 @@ def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
     palette.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Button, QtGui.QColor(colors["disabled_bg"]))
     app.setPalette(palette)
 
-    app.setStyleSheet(
-        f"""
+    app.setStyleSheet(f"""
         QMainWindow {{ background: {colors['window']}; }}
         QGroupBox {{
             font-weight: bold;
@@ -205,5 +204,4 @@ def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
         QMenuBar {{ background: {colors['window']}; }}
         QMenuBar::item:selected {{ background: {colors['menu_hover']}; }}
         QStatusBar {{ color: {colors['text']}; background: {colors['window']}; }}
-        """
-    )
+        """)

@@ -4,7 +4,6 @@ import locale
 import sys
 from typing import Dict
 
-
 LANGUAGES = {
     "system": {
         "ja": "OSに合わせる",

@@ -26,9 +26,7 @@ class PageCountWorker(QtCore.QThread):
         self._requests = list(requests)
 
     def run(self) -> None:
-        com_needed = any(
-            req.file_type in (FileType.WORD, FileType.EXCEL, FileType.PPT) for req in self._requests
-        )
+        com_needed = any(req.file_type in (FileType.WORD, FileType.EXCEL, FileType.PPT) for req in self._requests)
         com_ready = False
         pythoncom = None
         win32 = None

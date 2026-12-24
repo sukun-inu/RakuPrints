@@ -36,9 +36,11 @@ class JobExecutor(QtCore.QThread):
         self._cancel_requested = True
 
     def run(self) -> None:
-        jobs = self._jobs_override if self._jobs_override is not None else [
-            job for job in self._job_manager.jobs() if job.enabled
-        ]
+        jobs = (
+            self._jobs_override
+            if self._jobs_override is not None
+            else [job for job in self._job_manager.jobs() if job.enabled]
+        )
         total = len(jobs)
         completed = 0
         cancelled = False

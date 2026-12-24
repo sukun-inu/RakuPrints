@@ -9,7 +9,6 @@ from PySide6 import QtCore
 from app.model.print_job import DuplexMode
 from app.i18n import resolve_language
 
-
 DEFAULT_RULES = {
     ".pdf": {"printer": ""},
     ".doc": {"printer": ""},
@@ -166,11 +165,12 @@ def _get_app_data_dir() -> Path:
     """Get the appropriate directory for storing app data."""
     import os
     import sys
+
     # Use AppData/Local for installed app, or local dir for development
-    if getattr(sys, 'frozen', False):
+    if getattr(sys, "frozen", False):
         # Running as compiled exe
-        app_data = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData' / 'Local'))
-        return app_data / 'RakuPrint'
+        app_data = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        return app_data / "RakuPrint"
     else:
         # Running in development
         return Path(__file__).resolve().parent

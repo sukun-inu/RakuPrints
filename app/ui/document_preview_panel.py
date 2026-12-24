@@ -14,7 +14,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from app.i18n import t
 from app.model.print_job import FileType, PrintJob
 
-
 _IMAGE_CACHE_LIMIT = 120
 _FULLSCREEN_CACHE_LIMIT = 48
 _SCALED_ICON_CACHE_LIMIT = 520
@@ -123,8 +122,7 @@ class _FirstPageBlobCache:
             self._total_bytes += len(payload)
             self._touch_unlocked(key)
             while self._order and (
-                len(self._order) > _BLOB_CACHE_LIMIT_ITEMS
-                or self._total_bytes > _BLOB_CACHE_LIMIT_BYTES
+                len(self._order) > _BLOB_CACHE_LIMIT_ITEMS or self._total_bytes > _BLOB_CACHE_LIMIT_BYTES
             ):
                 oldest = self._order.pop(0)
                 oldest_blob = self._cache.pop(oldest, None)
@@ -593,8 +591,7 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
     def _apply_theme_style(self) -> None:
         background_color = QtGui.QColor(0, 0, 0)
         text_color = QtGui.QColor("#FFFFFF")
-        self.setStyleSheet(
-            f"""
+        self.setStyleSheet(f"""
             FullscreenPreviewDialog {{
                 background: {self._rgba(background_color, 236)};
                 color: {text_color.name()};
@@ -612,8 +609,7 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
                 color: {text_color.name()};
                 font-weight: 600;
             }}
-            """
-        )
+            """)
 
 
 class DocumentPreviewPanel(QtWidgets.QWidget):
@@ -1238,8 +1234,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self.setObjectName("previewPanel")
         self.empty_label.setObjectName("previewEmpty")
         self.preview_list.setObjectName("previewList")
-        self.setStyleSheet(
-            """
+        self.setStyleSheet("""
             QWidget#previewPanel {
                 border: 1px solid palette(mid);
                 border-radius: 10px;
@@ -1264,5 +1259,4 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
                 border-color: palette(highlight);
                 background: palette(alternate-base);
             }
-            """
-        )
+            """)

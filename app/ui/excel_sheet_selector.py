@@ -47,9 +47,7 @@ class ExcelSheetSelectorDialog(QtWidgets.QDialog):
         self.select_all_button.clicked.connect(self._select_all)
         self.clear_button.clicked.connect(self._clear_all)
 
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
-        )
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         layout.addWidget(buttons)
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)

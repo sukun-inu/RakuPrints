@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 try:
     import app
+
     print("app module imported successfully.")
 except ModuleNotFoundError as e:
     print("ModuleNotFoundError:", e)
@@ -21,7 +22,6 @@ from app.ui.icon_data import ICON_PNG_BASE64
 from app.backend import pdf_worker
 from app.i18n import set_language, resolve_language
 from app.updater import apply_update
-
 
 # Ensure the project root is in sys.path
 project_root = Path(__file__).resolve().parent.parent

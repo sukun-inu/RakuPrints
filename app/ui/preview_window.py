@@ -14,4 +14,3 @@ class PreviewWindow(QtWidgets.QMainWindow):
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self.closed.emit()
         super().closeEvent(event)
-

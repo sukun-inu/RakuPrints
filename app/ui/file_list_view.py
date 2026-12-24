@@ -309,10 +309,7 @@ class FileListView(QtWidgets.QTableView):
         self.setSelectionMode(QtWidgets.QAbstractItemView.MultiSelection)
         self.setAlternatingRowColors(True)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
-        self.setEditTriggers(
-            QtWidgets.QAbstractItemView.SelectedClicked
-            | QtWidgets.QAbstractItemView.DoubleClicked
-        )
+        self.setEditTriggers(QtWidgets.QAbstractItemView.SelectedClicked | QtWidgets.QAbstractItemView.DoubleClicked)
 
         self._model = JobTableModel(job_manager)
         self.setModel(self._model)

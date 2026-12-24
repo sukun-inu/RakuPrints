@@ -500,8 +500,9 @@ class MainWindow(QtWidgets.QMainWindow):
             font = painter.font()
             font.setPointSize(10)
             painter.setFont(font)
-            painter.drawText(page_rect.adjusted(12, 12, -12, -12), QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft,
-                             t("msg_pdf_test_label"))
+            painter.drawText(
+                page_rect.adjusted(12, 12, -12, -12), QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft, t("msg_pdf_test_label")
+            )
         finally:
             painter.end()
 
@@ -888,11 +889,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _refresh_paper_sizes(self) -> None:
         settings = self._context.settings
-        printer_name = (
-            self._get_default_printer_name()
-            if settings.use_default_printer
-            else settings.selected_printer
-        )
+        printer_name = self._get_default_printer_name() if settings.use_default_printer else settings.selected_printer
         sizes = list_paper_sizes(printer_name) if printer_name else []
         current = settings.paper_size
         if sizes and current and not is_supported_name(current, sizes):
@@ -945,9 +942,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._orientation_analyzer = ExcelOrientationAnalyzer(jobs)
         self._orientation_analyzer.completed.connect(self._on_excel_orientation_ready)
         self._orientation_analyzer.failed.connect(self._on_excel_orientation_failed)
-        self._orientation_progress = QtWidgets.QProgressDialog(
-            t("msg_excel_orientation_checking"), "", 0, 0, self
-        )
+        self._orientation_progress = QtWidgets.QProgressDialog(t("msg_excel_orientation_checking"), "", 0, 0, self)
         self._orientation_progress.setWindowTitle(t("title_checking"))
         self._orientation_progress.setCancelButton(None)
         self._orientation_progress.setWindowModality(QtCore.Qt.ApplicationModal)

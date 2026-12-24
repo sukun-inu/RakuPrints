@@ -36,7 +36,7 @@ class SettingsPanel(QtWidgets.QWidget):
         # Prevent the settings panel from being compressed too small
         self.setMinimumWidth(280)
         self.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Expanding)
-        
+
         # Create scroll area for vertical scrolling
         scroll_area = QtWidgets.QScrollArea(self)
         scroll_area.setWidgetResizable(True)
@@ -44,7 +44,7 @@ class SettingsPanel(QtWidgets.QWidget):
         scroll_area.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
         scroll_area.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll_area.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        
+
         # Create content widget that will be scrollable
         content_widget = QtWidgets.QWidget()
         # Set minimum width to prevent horizontal overflow
@@ -187,16 +187,16 @@ class SettingsPanel(QtWidgets.QWidget):
         layout.addWidget(self.theme_group)
         layout.addWidget(self.update_group)
         layout.addStretch(1)
-        
+
         # Set content widget to scroll area
         scroll_area.setWidget(content_widget)
-        
+
         # Set scroll area as main layout
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         main_layout.addWidget(scroll_area)
-        
+
         # Store scroll area reference for potential future use
         self._scroll_area = scroll_area
         self._content_widget = content_widget
@@ -352,13 +352,21 @@ class SettingsPanel(QtWidgets.QWidget):
         update_check_enabled: bool,
         auto_update_enabled: bool,
     ) -> None:
-        with QtCore.QSignalBlocker(self.use_default_radio), QtCore.QSignalBlocker(self.select_printer_radio), \
-                QtCore.QSignalBlocker(self.copies_spin), QtCore.QSignalBlocker(self.duplex_combo), \
-                QtCore.QSignalBlocker(self.excel_orientation_combo), QtCore.QSignalBlocker(self.theme_combo), \
-                QtCore.QSignalBlocker(self.language_combo), QtCore.QSignalBlocker(self.update_check_box), \
-                QtCore.QSignalBlocker(self.auto_update_box), QtCore.QSignalBlocker(self.pdf_auto_rotate_check), \
-                QtCore.QSignalBlocker(self.pdf_center_check), QtCore.QSignalBlocker(self.pdf_warn_clip_check), \
-                QtCore.QSignalBlocker(self.pdf_scale_mode_combo):
+        with (
+            QtCore.QSignalBlocker(self.use_default_radio),
+            QtCore.QSignalBlocker(self.select_printer_radio),
+            QtCore.QSignalBlocker(self.copies_spin),
+            QtCore.QSignalBlocker(self.duplex_combo),
+            QtCore.QSignalBlocker(self.excel_orientation_combo),
+            QtCore.QSignalBlocker(self.theme_combo),
+            QtCore.QSignalBlocker(self.language_combo),
+            QtCore.QSignalBlocker(self.update_check_box),
+            QtCore.QSignalBlocker(self.auto_update_box),
+            QtCore.QSignalBlocker(self.pdf_auto_rotate_check),
+            QtCore.QSignalBlocker(self.pdf_center_check),
+            QtCore.QSignalBlocker(self.pdf_warn_clip_check),
+            QtCore.QSignalBlocker(self.pdf_scale_mode_combo),
+        ):
             self.use_default_radio.setChecked(use_default)
             self.select_printer_radio.setChecked(not use_default)
             self.select_printer_button.setEnabled(not use_default)
@@ -421,7 +429,7 @@ class SettingsPanel(QtWidgets.QWidget):
         # Clear existing rows safely to avoid recursion
         while self.rules_table.rowCount() > 0:
             self.rules_table.removeRow(0)
-        
+
         for row, (ext, rule) in enumerate(sorted(rules.items())):
             self.rules_table.insertRow(row)
             ext_item = QtWidgets.QTableWidgetItem(ext)
@@ -442,9 +450,7 @@ class SettingsPanel(QtWidgets.QWidget):
             if auto_printer_label:
                 combo.setToolTip(t("rules_auto_tooltip_fmt", printer=auto_printer_label))
             combo.currentTextChanged.connect(
-                lambda _text, ext=ext, combo=combo: self.rule_printer_changed.emit(
-                    ext, str(combo.currentData() or "")
-                )
+                lambda _text, ext=ext, combo=combo: self.rule_printer_changed.emit(ext, str(combo.currentData() or ""))
             )
             self.rules_table.setCellWidget(row, 1, combo)
 
