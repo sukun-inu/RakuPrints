@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import fitz  # type: ignore
+import pymupdf  # type: ignore
 
 from app.backend.pdf_backend import PdfBackend
 from app.controller.job_executor import JobExecutor
@@ -46,12 +46,12 @@ class RealPrintingTest(AppTestCase):
     def source(self, pages: int, size: tuple[int, int] = A4) -> Path:
         """ページごとに色の違う四角を、左上に 1 つと、真ん中に 1 つ描いた PDF。"""
         path = self.folder / "日本語 の名前.pdf"
-        with fitz.open() as doc:
+        with pymupdf.open() as doc:
             for number in range(pages):
                 page = doc.new_page(width=size[0], height=size[1])
                 color = COLORS[number % len(COLORS)]
-                page.draw_rect(fitz.Rect(60, 60, 160, 160), color=color, fill=color)
-                middle = fitz.Rect(size[0] / 2 - 40, size[1] / 2 - 40, size[0] / 2 + 40, size[1] / 2 + 40)
+                page.draw_rect(pymupdf.Rect(60, 60, 160, 160), color=color, fill=color)
+                middle = pymupdf.Rect(size[0] / 2 - 40, size[1] / 2 - 40, size[0] / 2 + 40, size[1] / 2 + 40)
                 page.draw_rect(middle, color=color, fill=color)
             doc.save(path)
         return path
@@ -60,7 +60,7 @@ class RealPrintingTest(AppTestCase):
         fields = {"copies": 1, "duplex": DuplexMode.OFF, "paper_size": "A4", "page_count": None, **changes}
         return PrintJob(file_path=str(path), file_type=FileType.PDF, printer_name=self.printer, **fields)
 
-    def printed(self, pages: int) -> fitz.Document:
+    def printed(self, pages: int) -> pymupdf.Document:
         """スプーラーが書き終わるのを待って、出てきた PDF を開く。
 
         長いファイルは、いくつかに分けて、同じファイルに出る。その途中を拾わないように、枚数がそろうまで待つ。
@@ -71,7 +71,7 @@ class RealPrintingTest(AppTestCase):
             now = self.output.stat().st_size if self.output.exists() else 0
             if now > 0 and now == size:
                 try:
-                    doc = fitz.open(stream=self.output.read_bytes(), filetype="pdf")
+                    doc = pymupdf.open(stream=self.output.read_bytes(), filetype="pdf")
                 except (OSError, RuntimeError):
                     doc = None  # まだ書いている途中
                 if doc is not None:
@@ -83,7 +83,7 @@ class RealPrintingTest(AppTestCase):
             time.sleep(0.5)
         self.fail(f"{self.output} has {found} pages, expected {pages}")
 
-    def assert_color(self, page: fitz.Page, x: float, y: float, color: tuple[float, float, float]) -> None:
+    def assert_color(self, page: pymupdf.Page, x: float, y: float, color: tuple[float, float, float]) -> None:
         """紙の上の割合（0〜1）で指した場所の色。圧縮と補間で少しずれるので、近ければよい。"""
         pix = page.get_pixmap(alpha=False)
         actual = pix.pixel(int(pix.width * x), int(pix.height * y))

@@ -140,8 +140,9 @@ MUTS = [
     ),
     ("頼まれていないのに回す", W, "            if pdf_auto_rotate:\n", "            if True:\n"),
     ("逆に回す", W, "matrix.prerotate(90)", "matrix.prerotate(-90)"),
-    ("裏返しに印刷する", W, "matrix = fitz.Matrix(scale, scale)", "matrix = fitz.Matrix(-scale, scale)"),
+    ("裏返しに印刷する", W, "matrix = pymupdf.Matrix(scale, scale)", "matrix = pymupdf.Matrix(-scale, scale)"),
     ("色の順を取り違える", W, "QtGui.QImage.Format_RGB888", "QtGui.QImage.Format_BGR888"),
+    ("部品の警告が、失敗の理由に混ざる", W, "import pymupdf ", "import fitz as pymupdf "),
     # --- ページ ---
     ("最後のページが抜ける", W, "range(page_start, page_end + 1)", "range(page_start, page_end)"),
     ("いつも 1 ページ目を描く", W, "doc.load_page(page_index)", "doc.load_page(page_start)"),

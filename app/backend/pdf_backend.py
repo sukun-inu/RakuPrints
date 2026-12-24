@@ -76,12 +76,12 @@ class PdfBackend:
             raise RuntimeError(f"{t('fail_file_missing')}\n{job.file_path}")
 
         try:
-            import fitz  # type: ignore
+            import pymupdf  # type: ignore
         except Exception as exc:
             raise RuntimeError(t("error_needs_part", app="PDF", part="PyMuPDF")) from exc
 
         try:
-            doc = fitz.open(job.file_path)
+            doc = pymupdf.open(job.file_path)
             page_count = int(getattr(doc, "page_count", 0) or 0)
         except Exception as exc:
             raise RuntimeError(t("error_pdf_unreadable")) from exc

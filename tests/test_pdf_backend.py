@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import fitz
+import pymupdf
 
 from app.backend import pdf_backend
 from app.backend.pdf_backend import PdfBackend
@@ -53,7 +53,7 @@ class PdfBackendTest(AppTestCase):
 
     def pdf(self, *pages: tuple[float, float], name: str = "見積書.pdf", **options) -> Path:
         path = self.folder / name
-        with fitz.open() as document:
+        with pymupdf.open() as document:
             for width, height in pages:
                 document.new_page(width=width, height=height)
             document.save(path, **options)
@@ -85,10 +85,10 @@ class OneAtATimeTest(PdfBackendTest):
                 pass
             raise RuntimeError("読めない PDF")
 
-        self.patch(fitz, "open", open_)
+        self.patch(pymupdf, "open", open_)
         with ThreadPoolExecutor() as threads:
             threads.submit(_count_pdf, str(path))
-            threads.submit(_render_pdf_preview, str(path), 640, fitz)
+            threads.submit(_render_pdf_preview, str(path), 640, pymupdf)
             threads.submit(self.print, path)
         self.assertEqual(len(opened), 3)
         self.assertEqual(met, [])
@@ -315,7 +315,7 @@ class BrokenFileTest(PdfBackendTest):
     def test_a_pdf_without_pages_is_reported(self):
         """1 枚も出ないのに「完了」にしない。"""
         document = mock.Mock(page_count=0, needs_pass=False, is_repaired=False)
-        self.patch(fitz, "open", return_value=document)
+        self.patch(pymupdf, "open", return_value=document)
         path = self.folder / "空.pdf"
         path.write_bytes(b"%PDF")
         self.assert_refused("PDF のページが見つかりません", path)
@@ -325,7 +325,7 @@ class BrokenFileTest(PdfBackendTest):
         """確かめ終えたあとの片付けの失敗で、印刷まで止めない。"""
         document = mock.Mock(page_count=1, needs_pass=False, is_repaired=False)
         document.close.side_effect = ValueError("document closed")
-        self.patch(fitz, "open", return_value=document)
+        self.patch(pymupdf, "open", return_value=document)
         path = self.folder / "見積書.pdf"
         path.write_bytes(b"%PDF")
         self.print(path)
@@ -334,12 +334,12 @@ class BrokenFileTest(PdfBackendTest):
     def test_a_missing_pymupdf_is_reported_in_words(self):
         """部品の欠けた配布物を出してしまったときに、原因が画面に出る。"""
         path = self.pdf(A4)
-        with mock.patch.dict(sys.modules, {"fitz": None}):
+        with mock.patch.dict(sys.modules, {"pymupdf": None}):
             self.assert_refused("PDF 印刷には PyMuPDF が必要です", path)
 
     def test_a_pdf_with_a_password_is_refused_before_any_paper_is_used(self):
         """そのまま送ると、白紙が 1 枚出たうえに、英語の「document closed or encrypted」で失敗する。"""
-        path = self.pdf(A4, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="secret", owner_pw="owner")
+        path = self.pdf(A4, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret", owner_pw="owner")
         self.assert_refused("パスワードのかかった PDF", path)
         self.assert_refused("パスワードのかかった PDF", path, paper_size="A4")
 

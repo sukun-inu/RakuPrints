@@ -231,7 +231,7 @@ class JobManager(QtCore.QObject):
         if any(word in text for word in missing):  # ファイルの場所も書いてある。その名前に、下の言葉があってもよい。
             return t("fail_file_missing")
         needed = any(word in text for word in ("必要", "required", "필요", "需要"))
-        if ("pymupdf" in text or "fitz" in text) and needed:
+        if "pymupdf" in text and needed:
             return t("fail_pdf_part")
         if "pywin32" in text or "win32com" in text:
             return t("fail_office_part")

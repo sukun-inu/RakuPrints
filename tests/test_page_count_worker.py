@@ -4,7 +4,7 @@ import sys
 import unittest
 from unittest import mock
 
-import fitz
+import pymupdf
 from PySide6 import QtCore
 
 from app.controller.page_count_worker import PageCountRequest, PageCountWorker
@@ -33,7 +33,7 @@ class PageCountWorkerTest(OfficeTestCase):
 
     def ask_pdf(self, pages: int) -> str:
         path = self.folder / f"{pages}ページ.pdf"
-        with fitz.open() as document:
+        with pymupdf.open() as document:
             for _ in range(pages):
                 document.new_page()
             document.save(path)
@@ -145,7 +145,7 @@ class FailureTest(PageCountWorkerTest):
         """中身の抜けた PDF。数えられないものとして扱い、つかんだまま残さない。"""
         document = mock.Mock(page_count=0)
         document.close.side_effect = ValueError("document closed")
-        self.patch(fitz, "open", return_value=document)
+        self.patch(pymupdf, "open", return_value=document)
         job = self.ask(PDF)
         self.assertEqual(self.count(), {job: FAILED})
         document.close.assert_called_once_with()
@@ -177,7 +177,7 @@ class FailureTest(PageCountWorkerTest):
     def test_without_pymupdf_the_office_files_are_still_counted(self):
         """逆に、PDF の部品が無くても、Office の書類は数える。"""
         pdf, word = self.ask_pdf(2), self.ask(WORD, Document(pages=2))
-        with mock.patch.dict(sys.modules, {"fitz": None}):
+        with mock.patch.dict(sys.modules, {"pymupdf": None}):
             self.assertEqual(self.count(), {pdf: FAILED, word: 2})
 
     def test_a_document_that_crashes_word_does_not_spoil_the_ones_after_it(self):

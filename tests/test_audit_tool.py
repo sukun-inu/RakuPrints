@@ -39,12 +39,12 @@ if not options.disable_pip:
     sys.exit("this would install the packages")
 if not (options.require_hashes or options.no_deps):
     sys.exit("the --disable-pip flag can only be used with a hashed requirements file or --no-deps")
-if options.require_hashes and "--hash" not in text:
+if options.require_hashes and not all("--hash" in item for item in re.split("(?m)^(?=[a-z])", text)[1:]):
     sys.exit("a requirement does not contain a hash")
 if options.vulnerability_service != "osv" or options.format != "json":
     sys.exit("Found 1 known vulnerability in 1 package")
 vuln = {"id": "PYSEC-1", "fix_versions": [], "aliases": [], "description": "説明"}
-packages = [{"name": n, "version": v, "vulns": [vuln]} for n, v in re.findall(r"(?m)^([a-z]+)==([0-9.]+)", text)]
+packages = [{"name": n, "version": v, "vulns": [vuln]} for n, v in re.findall(r"(?m)^([a-z-]+)==([0-9.]+)", text)]
 if options.progress_spinner == "on":
     print("Collecting inputs")
 sys.stdout.buffer.write(json.dumps({"dependencies": packages, "fixes": []}, ensure_ascii=False).encode("utf-8"))
@@ -165,6 +165,13 @@ class ScanTest(unittest.TestCase):
         line = "pip==2.0 ; sys_platform == 'plan9' and python_version >= '3.13' \\\n    --hash=sha256:bb\n"
         self.lock.write_text("wheel==1.0 \\\n    --hash=sha256:aa\n" + line, encoding="utf-8")
         self.assertEqual(audit.scan(self.lock), [Finding("wheel", "1.0", "PYSEC-1"), Finding("pip", "2.0", "PYSEC-1")])
+
+    def test_a_renamed_package_is_looked_up_under_its_original_name_too(self):
+        """PyMuPDF の脆弱性は、pymupdf の名前で登録される。pymupdf-lite しか調べないと、いつまでも「見つからない」。"""
+        lite = "pymupdf-lite==2.2 \\\n    --hash=sha256:aa \\\n    --hash=sha256:bb\n    # via -r requirements.txt\n"
+        self.lock.write_text(lite + "wheel==1.0 --hash=sha256:cc\n", encoding="utf-8")
+        found = [(item.package, item.version) for item in audit.scan(self.lock)]
+        self.assertEqual(found, [("pymupdf-lite", "2.2"), ("pymupdf", "2.2"), ("wheel", "1.0")])
 
 
 class ScanLocksTest(unittest.TestCase):

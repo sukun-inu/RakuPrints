@@ -34,14 +34,14 @@ def _next_sheet(printer: QtPrintSupport.QPrinter, number: int) -> None:
         raise Refusal("pdf_refused_page", f"The printer refused page {number}", number)
 
 
-def _draw_page(fitz, page, matrix, factor: float, width: int, height: int) -> QtGui.QImage:
+def _draw_page(pymupdf, page, matrix, factor: float, width: int, height: int) -> QtGui.QImage:
     """ページを width x height に描く。
 
     縮めて刷るページは、はじめから縮めて描く。原寸で描くと、A1 の図面 1 枚で 3 GB を超え、A0 は描けない。
     """
     shrink = min(1.0, factor)
     try:
-        pix = draw_for_print(fitz, page, matrix * fitz.Matrix(shrink, shrink))
+        pix = draw_for_print(pymupdf, page, matrix * pymupdf.Matrix(shrink, shrink))
         image = QtGui.QImage(pix.samples, pix.width, pix.height, pix.stride, QtGui.QImage.Format_RGB888).copy()
         scaled = image.scaled(width, height, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation)
         # メモリーが足りないと、Qt は何も言わずに空の画像を返す。そのまま刷ると白紙になる。
@@ -86,7 +86,7 @@ def main() -> int:
         return 2
 
     try:
-        import fitz  # type: ignore
+        import pymupdf  # type: ignore
     except Exception:
         print("PyMuPDF is required", file=sys.stderr)
         return 3
@@ -96,7 +96,7 @@ def main() -> int:
     doc = None
     painter = QtGui.QPainter()
     try:
-        doc = fitz.open(file_path)
+        doc = pymupdf.open(file_path)
         if doc.page_count == 0:
             print("No pages in PDF", file=sys.stderr)
             return 4
@@ -188,7 +188,7 @@ def main() -> int:
                 page_landscape = page_rect.width > page_rect.height
                 target_landscape = safe_scale_rect.width() > safe_scale_rect.height()
                 rotate = page_landscape != target_landscape
-            matrix = fitz.Matrix(scale, scale)
+            matrix = pymupdf.Matrix(scale, scale)
             if rotate:
                 matrix = matrix.prerotate(90)
             full_size = (page.rect * matrix).irect
@@ -216,7 +216,7 @@ def main() -> int:
                     final_factor = max_factor
             scaled_w = max(1, int(full_size.width * final_factor))
             scaled_h = max(1, int(full_size.height * final_factor))
-            scaled = _draw_page(fitz, page, matrix, final_factor, scaled_w, scaled_h)
+            scaled = _draw_page(pymupdf, page, matrix, final_factor, scaled_w, scaled_h)
             if pdf_center:
                 if paper_rect != scale_rect:
                     center = paper_rect.center()

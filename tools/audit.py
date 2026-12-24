@@ -24,6 +24,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 IGNORE_FILE = ROOT / "tools" / "audit_ignore.toml"
 LOCKS = ["requirements.lock", "tools/requirements.lock"]
+# 中身は同じで、名前だけ違う部品。脆弱性は元の名前だけで登録されるので、そのままだと、いつまでも「見つからない」になる。
+ALSO_KNOWN_AS = {"pymupdf-lite": "pymupdf"}
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,9 @@ def scan(requirements: Path, hashed: bool = True) -> list[Finding]:
     """1 つのロックを調べる。何も入れない（ロックに書いてある名前と版だけを使う）ので、どの OS でも調べられる。"""
     # いまの OS に当てはまらない行（; sys_platform == ...）を、pip-audit は、何も言わずに落とす。条件を外して渡す。
     every_line = re.sub(r"(?m)^([^\s;#]+) *;[^\\\n]*", r"\1 ", requirements.read_text(encoding="utf-8"))
+    for name, original in ALSO_KNOWN_AS.items():
+        # 次の行へ続く印（\）のあるあいだは、ハッシュの行も写す。
+        every_line = re.sub(rf"(?m)^{name}(==(?:.*\\\n)*.*)$", rf"\g<0>\n{original}\1", every_line)
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder, "requirements.txt")
         copy.write_text(every_line, encoding="utf-8")

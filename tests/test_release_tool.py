@@ -332,7 +332,7 @@ class AssetsTest(unittest.TestCase):
         found = [f"{name}=={version}" for name, version in release.locked_packages(lock)]
         self.assertEqual(found, [line.split()[0] for line in lock.splitlines() if re.match(r"[^\s#].*==", line)])
         names = {pin.partition("==")[0] for pin in found}
-        self.assertLessEqual({"pyside6", "pymupdf", "pywin32", "pyinstaller", "altgraph"}, names)
+        self.assertLessEqual({"pyside6", "pymupdf-lite", "pywin32", "pyinstaller", "altgraph"}, names)
 
     def test_a_missing_installer_stops_the_build(self):
         self.installer.unlink()

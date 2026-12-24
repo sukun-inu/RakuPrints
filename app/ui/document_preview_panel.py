@@ -181,14 +181,14 @@ class PdfPreviewWorker(QtCore.QThread):
 
     def run(self) -> None:
         try:
-            import fitz  # type: ignore
+            import pymupdf  # type: ignore
         except Exception:
             return
 
         for req in self._requests:
             if self.isInterruptionRequested():
                 break
-            image = _render_request_preview(req, self._target_long_edge, fitz)
+            image = _render_request_preview(req, self._target_long_edge, pymupdf)
             self.thumbnail_ready.emit(req.job_id, req.signature, image, self._token)
 
 
@@ -215,7 +215,7 @@ class SinglePdfPreviewWorker(QtCore.QThread):
 
     def run(self) -> None:
         try:
-            import fitz  # type: ignore
+            import pymupdf  # type: ignore
         except Exception:
             self.image_ready.emit(self._job_id, self._signature, None)
             return
@@ -228,15 +228,15 @@ class SinglePdfPreviewWorker(QtCore.QThread):
             signature=self._signature,
             sheet=self._sheet,
         )
-        image = _render_request_preview(req, self._target_long_edge, fitz)
+        image = _render_request_preview(req, self._target_long_edge, pymupdf)
         self.image_ready.emit(self._job_id, self._signature, image)
 
 
 @one_at_a_time
-def _render_pdf_preview(file_path: str, target_long_edge: int, fitz_module) -> QtGui.QImage | None:
+def _render_pdf_preview(file_path: str, target_long_edge: int, pymupdf) -> QtGui.QImage | None:
     doc = None
     try:
-        doc = fitz_module.open(file_path)
+        doc = pymupdf.open(file_path)
         if int(getattr(doc, "page_count", 0) or 0) <= 0:
             return None
         page = doc.load_page(0)
@@ -245,7 +245,7 @@ def _render_pdf_preview(file_path: str, target_long_edge: int, fitz_module) -> Q
             return None
         base = max(float(rect.width), float(rect.height))
         zoom = max(0.2, min(5.0, float(target_long_edge) / base))
-        pix = draw_for_print(fitz_module, page, fitz_module.Matrix(zoom, zoom))
+        pix = draw_for_print(pymupdf, page, pymupdf.Matrix(zoom, zoom))
 
         if pix.n == 1:
             image_format = QtGui.QImage.Format_Grayscale8
@@ -268,20 +268,20 @@ def _render_pdf_preview(file_path: str, target_long_edge: int, fitz_module) -> Q
                 pass
 
 
-def _render_request_preview(req: PreviewRequest, target_long_edge: int, fitz_module) -> QtGui.QImage | None:
+def _render_request_preview(req: PreviewRequest, target_long_edge: int, pymupdf) -> QtGui.QImage | None:
     cached = _FIRST_PAGE_BLOB_CACHE.load_image(req.signature, target_long_edge)
     if cached is not None and not cached.isNull():
         return cached
 
     rendered_image: QtGui.QImage | None = None
     if req.file_type == FileType.PDF:
-        rendered_image = _render_pdf_preview(req.file_path, target_long_edge, fitz_module)
+        rendered_image = _render_pdf_preview(req.file_path, target_long_edge, pymupdf)
     elif req.file_type in {FileType.WORD, FileType.EXCEL, FileType.PPT}:
         exported_pdf = _export_office_to_pdf(req.file_path, req.file_type, req.sheet)
         if not exported_pdf:
             return None
         try:
-            rendered_image = _render_pdf_preview(exported_pdf, target_long_edge, fitz_module)
+            rendered_image = _render_pdf_preview(exported_pdf, target_long_edge, pymupdf)
         finally:
             try:
                 os.remove(exported_pdf)
