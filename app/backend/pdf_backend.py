@@ -73,7 +73,7 @@ class PdfBackend:
     def _check(self, job: PrintJob) -> tuple[str, int]:
         """出してよい PDF かを確かめて、出す先のプリンターとページ数を返す。"""
         if not Path(job.file_path).exists():
-            raise RuntimeError(t("fail_file_missing"))
+            raise RuntimeError(f"{t('fail_file_missing')}\n{job.file_path}")
 
         try:
             import fitz  # type: ignore

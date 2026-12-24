@@ -1,7 +1,7 @@
 """アプリの見た目（色・字・部品の形）。"""
 
 P = "app/ui/theme.py"
-TESTS = ["tests.test_theme"]
+TESTS = ["tests.test_theme", "tests.test_file_list_view.DrawingTest"]
 MUTS = [
     (
         "「OSに合わせる」で Windows と逆になる",
@@ -66,8 +66,9 @@ MUTS = [
         "return QtGui.QColor.fromRgb(int(value) & 0xFFFFFF)",
         "pass",
     ),
-    ("明るいアクセントカラーの上で、白い字が読めない", P, "> 150 else", "> 999 else"),
-    ("濃いアクセントカラーの上で、黒い字が読めない", P, "> 150 else", "> 0 else"),
+    ("黄色のアクセントカラーの上で、白い字が読めない", P, ">= 4 else", ">= 0 else"),
+    ("青緑や濃い橙のアクセントカラーの上で、白い字が読めない", P, ">= 4 else", ">= 2.2 else"),
+    ("濃いアクセントカラーの上で、黒い字が読めない", P, ">= 4 else", ">= 99 else"),
     # --- 選んだ行と、状態の色 ---
     (
         "選んだ行の色が濃くて、「失敗」の赤が読めない",
@@ -112,6 +113,12 @@ MUTS = [
         "QComboBox::down-arrow {{ width: 12px; height: 12px; }}",
     ),
     ("数の欄に、上の矢印が無い", P, '        QSpinBox::up-arrow {{ {icon(f"up-{ink}")}; }}\n', ""),
+    (
+        "並べ替えの矢印が、見出しの字に重なる",
+        P,
+        "            subcontrol-origin: margin;\n            subcontrol-position: top center;\n",
+        "            subcontrol-origin: padding;\n            subcontrol-position: center right;\n",
+    ),
     ("暗い画面の矢印が、黒くて見えない", P, '    ink = "dark" if dark else "light"\n', '    ink = "light"\n'),
     (
         "明るい色の上のチェックが、白くて見えない",

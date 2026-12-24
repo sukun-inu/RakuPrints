@@ -74,6 +74,37 @@ class AddingFilesTest(MainWindowTestCase):
         self.assertTrue(drop(self.files, dropped, QtCore.QPoint(20, 20), QtCore.Qt.CopyAction))
         self.assertCountEqual(self.file_names(), ["a.pdf", "b.xlsx", "c.docx", "d.pdf"])
 
+    def test_what_cannot_be_printed_is_told(self):
+        """落としても何も起きないと、落とし方が悪いのかと、何度もやり直す。
+
+        落とした側（エクスプローラー）は、こちらが返事をするまで固まるので、知らせるのは、受け取ったあと。
+        """
+        self.open_window()
+        names = [f"写真{number:02}.jpg" for number in range(12)]
+        for given, told in (
+            (["C:/a.pdf", "C:/メモ.txt"], "メモ.txt"),
+            ([f"C:/{name}" for name in names[:10]], "\n".join(names[:10])),
+            ([f"C:/{name}" for name in names], "\n".join([*names[:10], "ほか 2 件"])),
+        ):
+            with self.subTest(given=given):
+                self.messages.clear()
+                self.assertTrue(drop(self.files, file_urls(*given), QtCore.QPoint(20, 20), QtCore.Qt.CopyAction))
+                self.assertEqual(self.messages, [])
+                self.process_events()
+                kinds = ".pdf .doc .docx .xls .xlsx .xlsm .ppt .pptx"
+                text = f"印刷できないので、一覧に足しませんでした:\n\n{told}\n\n印刷できるファイルの種類: {kinds}"
+                self.assertEqual(self.messages, [("information", text)])
+        self.assertEqual(self.file_names(), ["a.pdf"])
+
+    def test_a_folder_without_anything_to_print_is_told(self):
+        """フォルダーを選んだのに一覧が空のままだと、選べていないと思う。"""
+        (self.folder / "写真").mkdir()
+        self.patch(QtWidgets.QFileDialog, "getExistingDirectory", return_value=str(self.folder / "写真"))
+        self.open_window().add_folder_action.trigger()
+        self.process_events()
+        [(_kind, text)] = self.messages
+        self.assertIn("\n\n写真\n\n", text)
+
     def test_the_file_dialog_speaks_the_chosen_language(self):
         """英語や韓国語の画面で、選べるファイルの種類だけが日本語で出る。"""
         ask = self.patch(QtWidgets.QFileDialog, "getOpenFileNames", return_value=([], ""))
@@ -523,7 +554,7 @@ class HelpTest(MainWindowTestCase):
         self.assertEqual(
             shown,
             [
-                ("b.pdf", "ファイルが見つかりません。", "ファイルが見つかりません。C:/b.pdf"),
+                ("b.pdf", "ファイルが見つかりません。", "C:/b.pdf"),
                 ("c.pdf", "印刷に失敗しました。", ""),
             ],
         )
@@ -729,10 +760,9 @@ class PreviewTest(MainWindowTestCase):
             """プレビューの絵を作らない（Office のファイルだと、本物の Office を起動してしまう）。"""
 
             thumbnail_ready = QtCore.Signal(str, object, object, int)
-            batch_finished = QtCore.Signal(int)
             finished = QtCore.Signal()
 
-            def __init__(self, requests, _token) -> None:
+            def __init__(self, requests, _token, _edge) -> None:
                 super().__init__()
                 rendered.append([request.file_path for request in requests])
 

@@ -13,6 +13,12 @@ MUTS = [
         '        "label_all_sheets": "All sheets",\n',
         '        "label_all_sheets": "All sheets",\n        "label_all_sheets": "All",\n',
     ),
+    (
+        "選んだ行だけのボタンと、全部に効く切り替えが、同じ名前になる",
+        FILE,
+        '"settings_select_printer": "使用指定的打印机"',
+        '"settings_select_printer": "指定打印机"',
+    ),
     ("英語に日本語が残る", FILE, '"label_all_sheets": "All sheets"', '"label_all_sheets": "全シート"'),
     (
         "画面から呼ぶ名前を書き間違える",

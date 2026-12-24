@@ -158,6 +158,20 @@ class KeyboardMarkTest(WidgetTestCase):
                 self.assertTrue(view.hasFocus())
                 self.assertEqual(self.framed(view), [2])
 
+    def test_the_tab_key_goes_on_to_the_next_part(self):
+        """表の既定では、Tab が升目を巡るだけで、キーボードの人は、窓のボタンへ、いつまでも着かない。"""
+        for view in self.views:
+            with self.subTest(view=type(view).__name__):
+                window, button = QtWidgets.QDialog(), QtWidgets.QPushButton("閉じる")
+                self.addCleanup(self.discard, window)
+                rows = QtWidgets.QVBoxLayout(window)
+                rows.addWidget(view)
+                rows.addWidget(button)
+                window.show()
+                view.setFocus()
+                QtTest.QTest.keyClick(view, QtCore.Qt.Key_Tab)
+                self.assertIs(window.focusWidget(), button)
+
 
 class ListBoxTest(WidgetTestCase):
     def test_both_ends_of_a_long_name_stay_readable(self):

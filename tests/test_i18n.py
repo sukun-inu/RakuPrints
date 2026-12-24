@@ -85,6 +85,12 @@ class TranslationTableTest(unittest.TestCase):
                     self.assertIn(table[key], headings)
                 self.assertNotIn("**", headings, "見出しの中を太字にすると、そこだけ字が小さくなる")
 
+    def test_two_settings_that_differ_are_not_called_the_same(self):
+        """上のボタンは選んだ行だけ、右の切り替えは全部に効く。同じ名前だと、使い方を読んだ人が、違うほうを押す。"""
+        for lang, table in TRANSLATIONS.items():
+            with self.subTest(lang=lang):
+                self.assertNotEqual(table["action_set_printer"], table["settings_select_printer"])
+
     def test_an_item_is_never_defined_twice(self):
         """Python は後に書いたほうを黙って使う。直したはずの文が、画面で変わらない。"""
         for node in ast.walk(ast.parse(Path(i18n.__file__).read_text(encoding="utf-8"))):

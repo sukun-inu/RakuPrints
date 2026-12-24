@@ -382,6 +382,7 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.setEditTriggers(QtWidgets.QAbstractItemView.SelectedClicked | QtWidgets.QAbstractItemView.DoubleClicked)
         self.setWordWrap(False)  # 折り返すと、1 行しか見えない升目では、名前の後ろが読めなくなる。
+        self.setTabKeyNavigation(False)  # 表の既定では、Tab が升目を巡るだけで、右の設定へ出られない。
 
         self._model = JobTableModel(job_manager)
         self.setModel(self._model)
@@ -408,12 +409,13 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
         self.customContextMenuRequested.connect(self._on_context_menu)
         header.sectionResized.connect(self._on_section_resized)
         self._job_manager.jobs_changed.connect(self._on_jobs_changed)
-        self._sorted_ids: list[str] = []
+        self._sorted: dict[str, object] = {}  # 並べ替えたときの順と、並べた列の中身
+        self._box_pressed = False
         # 一覧が変わると、表は作り直され、選択が消える。選んであった行（の仕事）を、選び直しておく。
         self._remembered_ids: list[str] = []
         self.selectionModel().selectionChanged.connect(self._remember_selection)
         self._model.modelReset.connect(lambda: self._restore_selection(self._remembered_ids))
-        self._model.dataChanged.connect(lambda first, _last, _roles: self._widen_for_row(first.row()))
+        self._model.dataChanged.connect(lambda first, _last, _roles: self._on_row_changed(first.row()))
 
     def _remember_selection(self, *_args) -> None:
         self._remembered_ids = self._selected_job_ids()
@@ -600,15 +602,37 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
         self._check_sort_arrow()
         self._measure_timer.start(0)
 
+    def _on_row_changed(self, row: int) -> None:
+        self._widen_for_row(row)
+        job = self._job_manager.get_job(row)
+        if self._sorted.get(job.id) != self._sort_value(job):
+            self._drop_sort_arrow()
+
     def _check_sort_arrow(self) -> None:
-        """見出しの矢印は、その順に並んでいるあいだだけ。足したり動かしたりしたあとも残ると、順番を読み違える。"""
-        ids = [job.id for job in self._job_manager.jobs()]
+        """見出しの矢印は、その順に並んでいるあいだだけ。足す・動かす・並べた列の中身が変わる、のあとも残ると、
+        順番を読み違える。"""
+        now = {job.id: self._sort_value(job) for job in self._job_manager.jobs()}
         if self._model.sorting:
-            self._sorted_ids = ids
-        elif self.horizontalHeader().sortIndicatorSection() >= 0:
-            left = set(ids)
-            if ids != [job_id for job_id in self._sorted_ids if job_id in left]:
-                self.horizontalHeader().setSortIndicator(-1, QtCore.Qt.AscendingOrder)
+            self._sorted = now
+        elif list(now.items()) != [(job_id, value) for job_id, value in self._sorted.items() if job_id in now]:
+            self._drop_sort_arrow()
+
+    def _sort_value(self, job) -> object:
+        column = self.horizontalHeader().sortIndicatorSection()
+        return job.enabled if column == CHECK else self._model.text(job, column)
+
+    def _drop_sort_arrow(self) -> None:
+        self.horizontalHeader().setSortIndicator(-1, QtCore.Qt.AscendingOrder)
+
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+        # 印を押した手が、離す前に滑ることがある。印を押したことを Qt は知らないので、渡すと、前に押した行から
+        # ここまでを、全部選んでしまう。
+        if not self._box_pressed:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        self._box_pressed = False
+        super().mouseReleaseEvent(event)
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
         self.leave_keyboard()
@@ -623,6 +647,7 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
             index = self.indexAt(pos)
             if index.isValid() and index.column() == CHECK:
+                self._box_pressed = True
                 current = self.model().data(index, QtCore.Qt.CheckStateRole)
                 new_state = QtCore.Qt.Unchecked if current == QtCore.Qt.Checked else QtCore.Qt.Checked
                 rows = [idx.row() for idx in self.selectionModel().selectedRows()]
@@ -652,6 +677,12 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             return
         if event.key() == QtCore.Qt.Key_Space:
             rows = [idx.row() for idx in self.selectionModel().selectedRows()]
+            framed = self.currentIndex().row()
+            if rows and self.by_keyboard and framed not in rows:
+                # 矢印キーで、選んだ行の外へ出ている。変わるのは、枠で囲んで見せている行。
+                job = self._job_manager.get_job(framed)
+                self._job_manager.set_job_enabled(job.id, not job.enabled)
+                return
             if rows:
                 jobs = [self._job_manager.get_job(row) for row in rows]
                 enable = not all(job.enabled for job in jobs)

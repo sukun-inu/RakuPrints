@@ -7,7 +7,7 @@ from app.app_context import AppContext
 from app.controller.job_manager import JobManager
 from app.controller.job_executor import JobExecutor
 from app.controller.update_manager import UpdateManager
-from app.model.print_job import DuplexMode, JobStatus, FileType
+from app.model.print_job import DuplexMode, JobStatus, FileType, PrintJob
 from app.backend.printer_utils import (
     list_printers,
     get_default_printer_name,
@@ -34,6 +34,8 @@ from app.ui.preview_window import PreviewWindow
 from app.controller.excel_orientation_analyzer import ExcelOrientationAnalyzer
 from app.error_text import error_text
 from app.i18n import t, set_language, resolve_language
+
+_PRINTABLE = "*.pdf *.doc *.docx *.xls *.xlsx *.xlsm *.ppt *.pptx"
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -215,7 +217,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _bind_signals(self) -> None:
-        self.file_list.files_dropped.connect(self._job_manager.add_dropped)
+        self.file_list.files_dropped.connect(self._add)
         self.file_list.printer_requested.connect(self._on_job_printer_select)
         self.file_list.excel_sheets_requested.connect(self._on_excel_sheets_select)
         self.file_list.print_selected_requested.connect(self._on_print_selected)
@@ -385,15 +387,28 @@ class MainWindow(QtWidgets.QMainWindow):
         self.move_down_action.setEnabled(can_move_down)
 
     def _on_add_files(self) -> None:
-        filter_text = t("filter_printable_files") + " (*.pdf *.doc *.docx *.xls *.xlsx *.xlsm *.ppt *.pptx)"
+        filter_text = f"{t('filter_printable_files')} ({_PRINTABLE})"
         files, _ = QtWidgets.QFileDialog.getOpenFileNames(self, t("action_add_files"), "", filter_text)
-        if files:
-            self._job_manager.add_files(files)
+        self._add(files)
 
     def _on_add_folder(self) -> None:
         folder = QtWidgets.QFileDialog.getExistingDirectory(self, t("action_add_folder"))
         if folder:
-            self._job_manager.add_folder(folder, recursive=True)
+            self._add([folder])
+
+    def _add(self, paths: list[str]) -> None:
+        refused = self._job_manager.add_paths(paths)
+        if refused:
+            # 落とした側（エクスプローラー）は、こちらが返事をするまで固まる。窓を開くのは、返事をしてから。
+            QtCore.QTimer.singleShot(0, lambda: self._tell_refused(refused))
+
+    def _tell_refused(self, names: list[str]) -> None:
+        """印刷できないものを足そうとしたとき。黙っていると、落とし方が悪いのかと、何度もやり直す。"""
+        shown = names[:10]
+        if len(names) > len(shown):
+            shown.append(t("msg_and_more_fmt", count=len(names) - len(shown)))
+        text = t("msg_not_printable_fmt", names="\n".join(shown), kinds=_PRINTABLE.replace("*", ""))
+        QtWidgets.QMessageBox.information(self, t("action_add_files"), text)
 
     def _on_about(self) -> None:
         dialog = AboutDialog(self)
@@ -904,8 +919,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _tell_failure(self, job_id: str) -> None:
         job = self._job_manager.find_job_by_id(job_id)
         file_name = job.file_name if job else "-"
-        summary = job.summary if job and job.summary else t("msg_print_failed")
-        message = job.message if job and job.message else ""
+        summary, message = self._reason(job)
         dialog = QtWidgets.QMessageBox(self)
         dialog.setIcon(QtWidgets.QMessageBox.Warning)
         dialog.setWindowTitle(t("title_print_failed"))
@@ -1000,14 +1014,18 @@ class MainWindow(QtWidgets.QMainWindow):
             enabled = False
         self.settings_panel.set_pdf_scale(percent, enabled, has_override, tooltip)
 
+    @staticmethod
+    def _reason(job: PrintJob | None) -> tuple[str, str]:
+        """失敗の見出しと、くわしい理由。見出しと同じ文は、2 度は言わない。"""
+        summary = (job and job.summary) or t("msg_print_failed")
+        return summary, job.message.removeprefix(summary).strip() if job else ""
+
     def _on_log_summary(self) -> None:
         items = []
         for job in self._job_manager.jobs():
             if job.status != JobStatus.FAILED:
                 continue
-            summary = job.summary or t("msg_print_failed")
-            detail = job.message or ""
-            items.append((job.file_name, summary, detail))
+            items.append((job.file_name, *self._reason(job)))
         dialog = LogSummaryDialog(str(self._context.log_path), items, self)
         dialog.exec()
 

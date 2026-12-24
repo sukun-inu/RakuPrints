@@ -22,9 +22,7 @@ class AboutDialog(QtWidgets.QMessageBox):
         self.setWindowTitle(t("about_title"))
         name, about = t("about_text").split("\n")
         self.setText(f'<p style="font-size: 15pt; font-weight: 600; margin: 0">{name}</p><p>{about}</p>')
-        info = t("about_info")
-        info += f"\n\nVersion: {__version__}\nLicense: MIT"
-        self.setInformativeText(info)
+        self.setInformativeText(t("about_info", version=__version__))
         self._release_button.setText(t("btn_release_notes"))
         self._close_button.setText(t("btn_close"))
 

@@ -79,4 +79,5 @@ MUTS = [
     ("調べるための英語の理由を、ログに残さない", P, "t(refusal[1], **names)) from error", "t(refusal[1], **names))"),
     ("どのプリンターのことか分からない", P, '{"printer": payload["printer_name"], "paper"', '{"printer": "", "paper"'),
     ("どの用紙のことか分からない", P, '"paper": payload["paper_size"], "page"', '"paper": "", "page"'),
+    ("無いファイルが、どこのファイルのことか分からない", P, "\\n{job.file_path}", ""),
 ]

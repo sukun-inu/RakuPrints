@@ -166,7 +166,7 @@ class PreviewTestCase(OfficeTestCase):
         self.settle()
 
     def settle(self) -> None:
-        wait_until(lambda: not self.panel._workers and self.panel._pending_jobs is None)
+        wait_until(lambda: not self.panel._workers)
 
     def card(self, job: PrintJob) -> QtGui.QImage:
         """一覧に出ている、そのジョブのカードの絵。"""
@@ -870,6 +870,70 @@ class ZoomTest(PreviewTestCase):
         self.assertEqual(self.colour(job), "cyan")
         self.assertGreater(self.panel.preview_list.item(0).sizeHint().height(), large.height())
 
+    def test_an_enlarged_page_is_drawn_again_in_that_size(self):
+        """小さい絵を引き伸ばすだけだと、金額を確かめようと拡大するほど、字がぼやけて読めない。"""
+        job = self.pdf("a.pdf", "cyan", size=A5)
+        self.show_jobs(job)
+        for percent in (200, 240, 300, 400, 100):
+            self.panel.set_zoom("custom", percent)
+            self.settle()
+            with self.subTest(percent=percent):
+                needed = self.panel.preview_list.iconSize().height() - 8  # 8 は、カードの内側の余白
+                self.assertGreaterEqual(self.panel._images_by_job[job.id].height(), needed)
+        # 倍率を変えるたびに描き直すと、Word のファイルでは、そのたびに何秒も待たされる。
+        self.assertEqual(self.renders, [("a.pdf", 640), ("a.pdf", 1179)])
+        self.assertEqual(self.colour(job), "cyan")
+
+    def test_an_enlarged_page_uses_every_pixel_of_a_fine_display(self):
+        """画面の拡大率が 200% のノート PC では、同じ倍率でも、2 倍の細かさが要る。"""
+        self.patch(DocumentPreviewPanel, "devicePixelRatioF", lambda _panel: 2.0)
+        self.panel.set_zoom("custom", 100)
+        self.show_jobs(self.pdf("a.pdf", "cyan"))
+        self.panel.set_zoom("custom", 150)
+        self.settle()
+        self.assertEqual(self.renders, [("a.pdf", 640), ("a.pdf", 2358)])
+
+    def test_the_small_picture_stays_until_the_large_one_is_ready(self):
+        """Word のファイルを大きく描くには何秒もかかる。そのあいだ、カードが空やアイコンに戻らない。"""
+        job = self.pdf("a.pdf", "cyan")
+        self.show_jobs(job)
+        held = self.hold("a.pdf")
+        self.panel.set_zoom("custom", 400)
+        self.assertTrue(held.started.wait(10))
+        self.assertEqual(self.colour(job), "cyan")
+        self.assert_loading(True)
+        held.go.set()
+        self.settle()
+        self.assert_loading(False)
+
+    def test_zooming_in_and_out_while_drawing_leaves_no_card_behind(self):
+        """描いている途中で倍率を上げ下げすると、まだ描いていなかったファイルが、アイコンのまま止まる。"""
+        slow, other = self.pdf("slow.pdf", "cyan"), self.pdf("b.pdf", "yellow")
+        held = self.hold("slow.pdf")
+        self.panel.set_jobs([slow, other])
+        self.assertTrue(held.started.wait(10))
+        self.panel.set_zoom("custom", 400)
+        self.panel.set_zoom("custom", 100)
+        held.go.set()
+        self.settle()
+        self.assertEqual([self.colour(slow), self.colour(other)], ["cyan", "yellow"])
+        self.assertEqual(self.renders, [("slow.pdf", 640), ("b.pdf", 640)])
+
+    def test_a_file_that_vanished_keeps_the_picture_it_has(self):
+        """拡大したときには、もうファイルが無くても、見えている絵の下に「表示できません」と出さない。"""
+        job, broken = self.pdf("a.pdf", "cyan"), self.pdf("broken.pdf", "red")
+        Path(broken.file_path).write_bytes(CORRUPT_PDF)
+        self.show_jobs(job, broken)
+        os.remove(job.file_path)
+        self.panel.set_zoom("custom", 400)
+        self.settle()
+        said = [t("preview_failed") in self.panel.preview_list.item(row).text() for row in range(2)]
+        self.assertEqual(said, [False, True])
+        self.assertEqual(self.colour(job), "cyan")
+        self.panel.set_zoom("custom", 390)
+        self.settle()
+        self.assertEqual(len(self.renders), 4, "描けないファイルを、倍率を変えるたびに描こうとしない")
+
     def test_fit_follows_the_width_of_the_window(self):
         """窓を広げたら何枚も並び、狭めてもカードの端は切れない（横には動かせないので、切れると見えない）。"""
         self.show_jobs(*(self.pdf(f"{number}.pdf", "cyan") for number in range(8)))
@@ -944,6 +1008,8 @@ class ZoomTest(PreviewTestCase):
         self.panel.set_zoom("fit", 100)  # 窓の大きさが変わったときと同じ、並べ直し
         size = self.panel.preview_list.iconSize()
         self.assertEqual(self.panel.preview_list.item(0).icon().pixmap(size, 2.0).size(), size * 2)
+        self.settle()
+        self.assertEqual(self.renders, [("a.pdf", 640)], "窓の大きさが変わっただけで、Word を起こして描き直さない")
 
     def test_the_hint_does_not_move_while_a_file_is_read(self):
         """行を選び直すたびに、右上の案内が左右に動くと、ちらついて見える。"""
@@ -998,6 +1064,7 @@ class ClosingTest(PreviewTestCase):
         self.assertTrue(held.started.wait(10))
         self.panel.set_jobs([self.pdf("queued.pdf", "red")])
         self.panel.release_cached_previews()
+        self.panel.set_zoom("fit", 100)  # 窓の色が変わったときなどの、並べ直し
         for _ in range(5):
             self.app.processEvents()
         self.assertEqual(self.rendered(), ["slow.pdf"])
@@ -1287,6 +1354,19 @@ class MemoryTest(PreviewTestCase):
         self.assertEqual([Path(key[0]).name for key in self.panel._fullscreen_cache], ["1.pdf", "2.pdf"])
         self.show_jobs(jobs[0])
         self.assertEqual(self.colour(jobs[0]), "cyan")
+
+    def test_large_pictures_are_not_kept_for_files_that_are_not_shown(self):
+        """拡大したまま何十件も見ていくと、大きい絵がたまり、1 GB を超える。戻ったときに出す分は、小さくてよい。"""
+        self.panel.set_zoom("custom", 400)
+        first, second = self.pdf("a.pdf", "cyan", size=A5), self.pdf("b.pdf", "yellow", size=A5)
+        self.show_jobs(first)
+        self.show_jobs(second)
+        sizes = [max(image.width(), image.height()) for image in self.panel._image_cache.values()]
+        self.assertEqual(sizes, [640, 640])
+        self.panel.set_jobs([first])
+        self.assertEqual(self.colour(first), "cyan", "待たずに出る")
+        self.settle()
+        self.assertGreater(self.panel._images_by_job[first.id].height(), 1000)
 
     def test_resized_cards_are_kept_only_up_to_the_limit(self):
         """窓の大きさを変えるたびに、全部の大きさの絵が溜まっていく。"""

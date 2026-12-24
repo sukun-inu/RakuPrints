@@ -2,11 +2,12 @@
 
 import unittest
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtTest, QtWidgets
 
 from app.i18n import set_language, t
 from app.ui.printer_selector import PrinterSelectorDialog
 from app.ui.settings_panel import SettingsPanel
+from app.ui.widgets import tip
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, UiTestCase
 
 SETTINGS = {
@@ -82,14 +83,24 @@ class SettingsPanelTest(SettingsPanelTestCase):
             (panel.pdf_warn_clip_check.click, ("pdf_warn_clip_changed", False)),
             (lambda: self.pick(panel.theme_combo, "dark"), ("theme_changed", "dark")),
             (lambda: self.pick(panel.language_combo, "zh"), ("language_changed", "zh")),
-            (panel.update_check_box.click, ("update_check_changed", False)),
             (panel.auto_update_box.click, ("auto_update_changed", True)),
+            (panel.update_check_box.click, ("update_check_changed", False)),
             (panel.select_printer_radio.click, ("use_default_changed", False)),
             (panel.use_default_radio.click, ("use_default_changed", True)),
         ):
             with self.subTest(expected=expected):
                 action()
                 self.assertEqual(self.take(), [expected])
+
+    def test_downloading_ahead_needs_the_check(self):
+        """確認しないのに「先にダウンロードしておく」だけを選べると、何も起きないのに、新しくなると思って待つ。"""
+        check, ahead = self.panel.update_check_box, self.panel.auto_update_box
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                self.panel.set_settings(**SETTINGS | {"update_check_enabled": enabled, "auto_update_enabled": True})
+                self.assertEqual((ahead.isEnabled(), ahead.isChecked()), (enabled, True))
+                check.click()
+                self.assertEqual((ahead.isEnabled(), ahead.isChecked()), (not enabled, True), "印は、消えない")
 
     def test_each_choice_does_what_its_name_says(self):
         """「長辺とじ」を選んだのに短辺とじで出る、は、刷り上がるまで気付けない。"""
@@ -287,11 +298,34 @@ class RulesTableTest(SettingsPanelTestCase):
         return [(table.item(row, 0).text(), table.cellWidget(row, 1).currentText()) for row in range(table.rowCount())]
 
     def test_each_kind_of_file_shows_its_printer(self):
-        """決めた組み合わせが、そのまま読める。決めていないものは「自動」で、実際の出し先も吹き出しに出る。"""
+        """決めた組み合わせが、そのまま読める。決めていないものは「自動」。"""
         self.assertEqual(self.rows(), [(".doc", "自動"), (".pdf", SLIPS), (".xlsx", "自動")])
-        self.assertEqual(self.panel.rules_table.cellWidget(0, 1).toolTip(), f"自動（既定）: {DEFAULT}")
         self.panel.set_rules({".pdf": {"printer": SLIPS}})
         self.assertEqual(self.rows(), [(".pdf", SLIPS)], "前の行が残らない")
+
+    def test_the_tooltip_names_the_printer_that_is_really_used(self):
+        """決めてある種類にまで「自動: いつものプリンター」と出ると、そちらから出ると思う。長い名前も、ここで読める。"""
+        boxes = [self.panel.rules_table.cellWidget(row, 1) for row in range(3)]
+        automatic = tip(f"自動（既定）: {DEFAULT}")
+        self.assertEqual([box.toolTip() for box in boxes], [automatic, tip(SLIPS), automatic])
+        boxes[0].setCurrentText(SLIPS)
+        boxes[1].setCurrentText("自動")
+        self.assertEqual([box.toolTip() for box in boxes], [tip(SLIPS), automatic, automatic])
+        self.panel.set_rules({".pdf": {}})
+        self.assertEqual(self.panel.rules_table.cellWidget(0, 1).toolTip(), "", "分からないときは、何も出さない")
+
+    def test_the_tab_key_goes_through_the_table_as_it_is_seen(self):
+        """升目を巡るだけだと、キーボードの人は、その下の設定に着かない。欄を飛ばすと、いちばん下まで行っても見つからない。"""
+        table, add, remove = self.panel.rules_table, self.panel.rule_add_button, self.panel.rule_remove_button
+        self.panel.show()
+        self.process_events()
+        for start in (self.panel.pdf_test_button, table):  # 上から来たときと、表の行を押したあと
+            start.setFocus()
+            reached = []
+            for _ in range(5):
+                QtTest.QTest.keyClick(self.panel.focusWidget(), QtCore.Qt.Key_Tab)
+                reached.append(self.panel.focusWidget())
+            self.assertEqual(reached, [*(table.cellWidget(row, 1) for row in range(3)), add, remove])
 
     def test_the_table_shows_all_its_rows(self):
         """設定の全体が縦に送れる。その中の表にも送る棒があると、どちらが動くのか分からず、下の行に気づけない。"""
@@ -353,6 +387,19 @@ class RulesTableTest(SettingsPanelTestCase):
         self.panel.rule_remove_button.click()
         [(name, extensions)] = self.take()
         self.assertEqual((name, sorted(extensions)), ("rule_remove_requested", [".doc", ".pdf", ".xlsx"]))
+
+    def test_remove_waits_for_a_kind_to_remove(self):
+        """押せるのに何も起きないボタンは、壊れて見える。行は、広いほうの、プリンターの欄を押しても選べる。"""
+        button, table = self.panel.rule_remove_button, self.panel.rules_table
+        self.panel.show()
+        self.process_events()
+        self.assertFalse(button.isEnabled())
+        table.cellWidget(2, 1).setFocus()
+        self.assertTrue(button.isEnabled())
+        button.click()
+        self.assertEqual(self.take(), [("rule_remove_requested", [".xlsx"])])
+        self.panel.set_rules({".pdf": {}}, DEFAULT)
+        self.assertFalse(button.isEnabled(), "作り直した表では、まだ何も選んでいない")
 
     def test_a_kind_typed_with_a_star_or_in_full_width_still_works(self):
         """「*.pdf」や全角で足すと、どのファイルにも当たらないルールが黙って残り、伝票がいつものプリンターから出る。"""

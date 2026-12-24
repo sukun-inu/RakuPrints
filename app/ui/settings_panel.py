@@ -7,7 +7,7 @@ from PySide6 import QtCore, QtWidgets
 
 from app.backend.paper_utils import is_supported_name
 from app.i18n import t, LANGUAGES
-from app.ui.widgets import ChoiceBox, NameLabel
+from app.ui.widgets import ChoiceBox, NameLabel, tip
 
 
 class SettingsPanel(QtWidgets.QWidget):
@@ -115,11 +115,14 @@ class SettingsPanel(QtWidgets.QWidget):
         self.rules_table.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.rules_table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.rules_table.setAlternatingRowColors(True)
+        self.rules_table.setFocusPolicy(QtCore.Qt.ClickFocus)  # Tab では、表そのものではなく、行の中の欄に止まる。
+        self.rules_table.setTabKeyNavigation(False)
         rules_layout.addWidget(self.rules_table)
 
         rules_button_row = QtWidgets.QHBoxLayout()
         self.rule_add_button = QtWidgets.QPushButton()
         self.rule_remove_button = QtWidgets.QPushButton()
+        self.rule_remove_button.setEnabled(False)
         rules_button_row.addWidget(self.rule_add_button, 1)
         rules_button_row.addWidget(self.rule_remove_button, 1)
         rules_layout.addLayout(rules_button_row)
@@ -167,8 +170,13 @@ class SettingsPanel(QtWidgets.QWidget):
         self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
         self.language_combo.currentIndexChanged.connect(self.on_language_changed)
         self.update_check_box.toggled.connect(self.update_check_changed)
+        # 確認しないあいだは、先に落とすものも見つからない。
+        self.update_check_box.toggled.connect(self.auto_update_box.setEnabled)
         self.auto_update_box.toggled.connect(self.auto_update_changed)
         self.rules_table.doubleClicked.connect(self._on_rule_double_clicked)
+        self.rules_table.itemSelectionChanged.connect(
+            lambda: self.rule_remove_button.setEnabled(bool(self.rules_table.selectedItems()))
+        )
         self.rule_add_button.clicked.connect(self._on_rule_add)
         self.rule_remove_button.clicked.connect(self._on_rule_remove)
         for box in (*self.findChildren(QtWidgets.QSpinBox), *self.findChildren(QtWidgets.QComboBox)):
@@ -354,6 +362,7 @@ class SettingsPanel(QtWidgets.QWidget):
 
             self.update_check_box.setChecked(update_check_enabled)
             self.auto_update_box.setChecked(auto_update_enabled)
+            self.auto_update_box.setEnabled(update_check_enabled)
         # 会社が更新を配っているパソコンでは、ここを変えても何も起きない。
         self.update_group.setEnabled(not updates_managed)
         self.update_group.setToolTip(t("msg_update_managed") if updates_managed else "")
@@ -392,6 +401,7 @@ class SettingsPanel(QtWidgets.QWidget):
         while self.rules_table.rowCount() > 0:
             self.rules_table.removeRow(0)
 
+        before: QtWidgets.QWidget = self.rules_table
         for row, (ext, rule) in enumerate(sorted(rules.items())):
             self.rules_table.insertRow(row)
             ext_item = QtWidgets.QTableWidgetItem(ext)
@@ -410,13 +420,25 @@ class SettingsPanel(QtWidgets.QWidget):
             with QtCore.QSignalBlocker(combo):
                 if index >= 0:
                     combo.setCurrentIndex(index)
-            if auto_printer_label:
-                combo.setToolTip(t("rules_auto_tooltip_fmt", printer=auto_printer_label))
+            self._tell_rule_printer(combo, auto_printer_label)
             combo.currentTextChanged.connect(
-                lambda _text, ext=ext, combo=combo: self.rule_printer_changed.emit(ext, str(combo.currentData() or ""))
+                lambda _text, ext=ext, combo=combo: self._on_rule_printer_chosen(ext, combo, auto_printer_label)
             )
             self.rules_table.setCellWidget(row, 1, combo)
+            # あとから作った欄は、Tab で着くのがいちばん最後になる。見えている順に。
+            self.setTabOrder(before, combo)
+            before = combo
         self._fit_rules_table()
+
+    def _on_rule_printer_chosen(self, ext: str, combo: ChoiceBox, auto_printer_label: str) -> None:
+        self._tell_rule_printer(combo, auto_printer_label)
+        self.rule_printer_changed.emit(ext, str(combo.currentData() or ""))
+
+    @staticmethod
+    def _tell_rule_printer(combo: ChoiceBox, auto_printer_label: str) -> None:
+        """吹き出しに出す、実際のプリンター。欄が狭くて読めない名前の全部か、「自動」が、いま指しているもの。"""
+        auto = t("rules_auto_tooltip_fmt", printer=auto_printer_label) if auto_printer_label else ""
+        combo.setToolTip(tip(combo.currentText() if combo.currentData() else auto))
 
     def _fit_rules_table(self) -> None:
         """設定の全体が縦に送れるので、その中の表までは送らせない。種類をたくさん足したときだけ、途中で止める。"""

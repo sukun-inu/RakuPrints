@@ -18,13 +18,15 @@ class PrinterSelectorDialog(QtWidgets.QDialog):
         layout.addWidget(self.printer_list)
 
         self.button_box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        main_button(self.button_box.button(QtWidgets.QDialogButtonBox.Ok))
+        self.ok_button = self.button_box.button(QtWidgets.QDialogButtonBox.Ok)
+        main_button(self.ok_button)
         layout.addWidget(self.button_box)
 
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
         self.printer_list.itemSelectionChanged.connect(self._allow_ok)
-        self.printer_list.itemDoubleClicked.connect(self.accept)
+        # Ctrl を押しながらの 2 度押しは、選んだものを外す。窓だけが閉じて、空のプリンターが伝わらないように。
+        self.printer_list.itemDoubleClicked.connect(lambda _item: self.ok_button.click())
 
         self._load_printers(current_printer)
         self._allow_ok()
@@ -32,7 +34,7 @@ class PrinterSelectorDialog(QtWidgets.QDialog):
 
     def _allow_ok(self) -> None:
         """選ぶまで、OK は押せない。"""
-        self.button_box.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(bool(self.selected_printer()))
+        self.ok_button.setEnabled(bool(self.selected_printer()))
 
     def retranslate(self) -> None:
         self.setWindowTitle(t("printer_select_title"))

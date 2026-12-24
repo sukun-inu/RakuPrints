@@ -148,8 +148,8 @@ MUTS = [
     (
         "1 件を外しただけで、並べ替えの矢印が消える",
         P,
-        "if ids != [job_id for job_id in self._sorted_ids if job_id in left]:",
-        "if ids != self._sorted_ids:",
+        "for job_id, value in self._sorted.items() if job_id in now]:",
+        "for job_id, value in self._sorted.items()]:",
     ),
     (
         "並べ替えていないのに、矢印が出ている",
@@ -324,7 +324,7 @@ MUTS = [
     (
         "失敗しても、状態の列が「待機」の幅のまま",
         P,
-        "        self._model.dataChanged.connect(lambda first, _last, _roles: self._widen_for_row(first.row()))\n",
+        "        self._widen_for_row(row)\n",
         "",
     ),
     (
@@ -489,5 +489,50 @@ MUTS = [
         P,
         "        if self._column_width_timer.isActive():\n",
         "        if True:\n",
+    ),
+    # --- 印を押した手が滑る・キーボードだけで使う ---
+    ("印を押した手が少し滑ると、そこまでの行が全部選ばれる", P, "                self._box_pressed = True\n", ""),
+    (
+        "一度でも印を押すと、引っ張って選べなくなる",
+        P,
+        "        self._box_pressed = False\n        super().mouseReleaseEvent(event)\n",
+        "        super().mouseReleaseEvent(event)\n",
+    ),
+    (
+        "Tab が一覧から出られず、設定にも［印刷開始］にも着かない",
+        P,
+        "        self.setTabKeyNavigation(False)",
+        "        #",
+    ),
+    (
+        "Space で、枠のある行ではなく、前に選んだ行の印が変わる",
+        P,
+        "            if rows and self.by_keyboard and framed not in rows:\n",
+        "            if False:\n",
+    ),
+    (
+        "外した行を押したあとの Space で、枠も無いのに、その行の印が変わる",
+        P,
+        "if rows and self.by_keyboard and ",
+        "if rows and ",
+    ),
+    # --- 並べ替えの矢印 ---
+    (
+        "ページ数が届いて順が合わなくなっても、矢印が残る",
+        P,
+        "        if self._sorted.get(job.id) != self._sort_value(job):\n",
+        "        if False:\n",
+    ),
+    (
+        "まとめて変えて順が合わなくなっても、矢印が残る",
+        P,
+        "now = {job.id: self._sort_value(job) for",
+        "now = {job.id: None for",
+    ),
+    (
+        "印を付け外しして順が合わなくなっても、矢印が残る",
+        P,
+        "return job.enabled if column == CHECK else self._model.text(job, column)",
+        "return self._model.text(job, column)",
     ),
 ]

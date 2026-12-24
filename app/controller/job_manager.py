@@ -75,23 +75,18 @@ class JobManager(QtCore.QObject):
             self.jobs_changed.emit()
             self._queue_page_counts(added_jobs)
 
-    def add_dropped(self, paths: List[str]) -> None:
-        """一覧に落とされたものを足す。フォルダーは、中のファイルにして足す。"""
+    def add_paths(self, paths: List[str]) -> List[str]:
+        """ファイルやフォルダー（中のもの全部）を足す。印刷できるものが 1 つも無かったものの、名前を返す。"""
         files: List[str] = []
-        for path in paths:
-            if Path(path).is_dir():
-                files += [str(item) for item in Path(path).glob("**/*") if item.is_file()]
-            else:
-                files.append(path)
+        refused: List[str] = []
+        for path in map(Path, paths):
+            inside = [item for item in path.glob("**/*") if item.is_file()] if path.is_dir() else [path]
+            printable = [str(item) for item in inside if self._detect_file_type(str(item)) != FileType.UNKNOWN]
+            files += printable
+            if not printable:
+                refused.append(path.name or str(path))
         self.add_files(files)
-
-    def add_folder(self, folder_path: str, recursive: bool = True) -> None:
-        folder = Path(folder_path)
-        if not folder.exists() or not folder.is_dir():
-            return
-        pattern = "**/*" if recursive else "*"
-        files = [str(path) for path in folder.glob(pattern) if path.is_file()]
-        self.add_files(files)
+        return refused
 
     def move_job(self, from_index: int, to_index: int) -> None:
         if from_index < 0 or from_index >= len(self._jobs):
@@ -215,6 +210,9 @@ class JobManager(QtCore.QObject):
     @staticmethod
     def _summarize_message(message: str) -> str:
         text = message.lower()
+        missing = ("ファイルが見つかりません", "file not found", t("fail_file_missing").lower())
+        if any(word in text for word in missing):  # ファイルの場所も書いてある。その名前に、下の言葉があってもよい。
+            return t("fail_file_missing")
         needed = any(word in text for word in ("必要", "required", "필요", "需要"))
         if ("pymupdf" in text or "fitz" in text) and needed:
             return t("fail_pdf_part")
@@ -226,9 +224,6 @@ class JobManager(QtCore.QObject):
             if any(word in text for word in ("対応", "support", "지원", "支持")):
                 return t("fail_paper_unsupported")
             return t("fail_paper")
-        missing = ("ファイルが見つかりません", "file not found", t("fail_file_missing").lower())
-        if any(word in text for word in missing):
-            return t("fail_file_missing")
         if "denied" in text or "アクセスが拒否" in message or "権限" in message:
             return t("fail_permission")
         if any(word in text for word in ("プリンター", "printer", "프린터", "打印机")):

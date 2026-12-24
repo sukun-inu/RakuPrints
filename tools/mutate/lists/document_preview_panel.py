@@ -74,23 +74,22 @@ MUTS = [
     (
         "選び直しても番号が変わらない",
         P,
-        "        self._request_token += 1\n        current_token",
-        "        current_token",
+        "        self._selected_total = len(jobs)\n        self._request_token += 1\n",
+        "        self._selected_total = len(jobs)\n",
     ),
     ("前の選択の残りを全部描く", P, "            if self.isInterruptionRequested():\n                break\n", ""),
     (
         "描いている間に選んだファイルを忘れる",
         P,
-        "            self._pending_jobs = requested_jobs\n",
-        "            self._pending_jobs = None\n",
+        '        self.loading_label.setText("")\n        self._draw_cards()\n',
+        '        self.loading_label.setText("")\n',
     ),
     (
-        "外した選択が、描き終わると戻ってくる",
+        "外したファイルまで、あとから描く",
         P,
-        "        if not requested_jobs:\n            self._pending_jobs = None\n",
-        "        if not requested_jobs:\n",
+        '        self._requests.clear()\n        self._asked_edges.clear()\n        self.loading_label.setText("")\n',
+        '        self._asked_edges.clear()\n        self.loading_label.setText("")\n',
     ),
-    ("描き終わっても次を始めない", P, "        self.set_jobs(list(pending_jobs))\n", "        pass\n"),
     (
         "選び直しても前のカードが残る",
         P,
@@ -101,14 +100,14 @@ MUTS = [
     (
         "「生成中」が消えない",
         P,
-        '        self.loading_label.setText("")\n        if self._worker and not',
-        "        if self._worker and not",
+        '        self.loading_label.setText("")\n        self._draw_cards()\n',
+        "        self._draw_cards()\n",
     ),
     (
         "「生成中」と出さない",
         P,
-        '        self._pending_jobs = None\n        self.loading_label.setText(t("preview_loading"))\n',
-        "        self._pending_jobs = None\n",
+        '        self.loading_label.setText(t("preview_loading"))\n',
+        "",
     ),
     (
         "描けない種類まで描こうとする",
@@ -116,7 +115,7 @@ MUTS = [
         "            if not self._can_render_preview(job.file_type):\n                continue\n",
         "",
     ),
-    ("選んだ全部を描く", P, "shown_jobs = requested_jobs[: self._max_items]", "shown_jobs = requested_jobs"),
+    ("選んだ全部を描く", P, "for job in jobs[: self._max_items]:", "for job in jobs:"),
     (
         "件数の選択と表示が逆",
         P,
@@ -230,6 +229,56 @@ MUTS = [
         "        os.kill(pid, sigterm)\n    except KeyError:\n",
     ),
     # --- 倍率 ---
+    ("拡大しても、小さい絵を引き伸ばすだけ", P, 'if self.zoom_mode() == "fit" or ', "if True or "),
+    ("窓を広げただけで、Word を起こして描き直す", P, 'if self.zoom_mode() == "fit" or ', "if "),
+    (
+        "拡大した絵を、画面の細かさに合わせない",
+        P,
+        "self.zoom_spin.maximum() / 100 * ratio)",
+        "self.zoom_spin.maximum() / 100)",
+    ),
+    (
+        "画面が細かいと、拡大した絵が粗い",
+        P,
+        "self._resolve_icon_size().height() * ratio <=",
+        "self._resolve_icon_size().height() <=",
+    ),
+    (
+        "倍率を変えるたびに描き直す",
+        P,
+        "* self.zoom_spin.maximum() / 100 * ratio)",
+        "* self.zoom_percent() / 100 * ratio)",
+    ),
+    (
+        "描いている途中で倍率を変えると、同時に 2 つ描く",
+        P,
+        "        if self._worker is not None:\n            return  # 終わったときに",
+        "        if False:\n            return  # 終わったときに",
+    ),
+    (
+        "描けないファイルを、何度も描こうとする",
+        P,
+        "        self._asked_edges.update({request.job_id: edge for request in requests})\n",
+        "        pass\n",
+    ),
+    (
+        "見えている絵の下に「表示できません」と出す",
+        P,
+        " and job_id not in self._images_by_job:\n",
+        ":\n",
+    ),
+    (
+        "拡大した絵が 120 枚もたまる",
+        P,
+        "        if max(image.width(), image.height()) > _CARD_EDGE:\n",
+        "        if False:\n",
+    ),
+    (
+        "見たファイルに戻ったとき、大きい絵を描かない",
+        P,
+        "                self._asked_edges[job.id] = _CARD_EDGE\n",
+        "                self._asked_edges[job.id] = 9999\n",
+    ),
     (
         "倍率の範囲を守らない",
         P,
@@ -250,7 +299,7 @@ MUTS = [
     ),
     ("倍率を変えても保存されない", P, "        self.zoom_percent_changed.emit(value)\n", ""),
     ("モードを変えても保存されない", P, "        self.zoom_mode_changed.emit(mode)\n", ""),
-    ("倍率を変えてもカードが変わらない", P, "int(220 * self.zoom_percent() / 100)", "220"),
+    ("倍率を変えてもカードが変わらない", P, "int(_CARD_WIDTH * self.zoom_percent() / 100)", "_CARD_WIDTH"),
     ("窓を広げても並ぶ枚数が変わらない", P, "columns = max(1, min(6, ", "columns = max(1, min(1, "),
     ("言語を変えると倍率が戻る", P, "        current_mode = self.zoom_mode()\n", '        current_mode = "fit"\n'),
     # --- 全画面 ---
@@ -317,14 +366,14 @@ MUTS = [
     (
         "閉じたあとで順番待ちを描き始める",
         P,
-        "        self._request_token += 1\n        self._pending_jobs = None\n",
-        "        self._request_token += 1\n",
+        "        self._requests.clear()\n        self._asked_edges.clear()\n        self._image_cache.clear()\n",
+        "        self._image_cache.clear()\n",
     ),
     (
         "閉じたあとに絵が届く",
         P,
-        "        self._request_token += 1\n        self._pending_jobs = None\n",
-        "        self._pending_jobs = None\n",
+        '        self._request_token += 1\n        self.loading_label.setText("")\n        self._cancel_list_worker()\n',
+        '        self.loading_label.setText("")\n        self._cancel_list_worker()\n',
     ),
     (
         "本体を閉じても全画面が残る",
@@ -377,18 +426,23 @@ MUTS = [
     (
         "400% にしても、途中で大きくならなくなる",
         P,
-        "int(220 * self.zoom_percent() / 100)",
-        "min(520, int(220 * self.zoom_percent() / 100))",
+        "int(_CARD_WIDTH * self.zoom_percent() / 100)",
+        "min(520, int(_CARD_WIDTH * self.zoom_percent() / 100))",
     ),
-    ("25% にしても、途中で小さくならなくなる", P, "int(icon_width * 1.34)", "max(190, int(icon_width * 1.34))"),
+    (
+        "25% にしても、途中で小さくならなくなる",
+        P,
+        "int(icon_width * _CARD_SHAPE)",
+        "max(190, int(icon_width * _CARD_SHAPE))",
+    ),
     # --- 選んだシート ---
     ("シートを選んでも、ブックの 1 枚目を見せる", P, "(workbook.Worksheets(sheet) if sheet else workbook)", "workbook"),
     ("別のシートを選んでも、前のシートの絵のまま", P, ", *job.excel_sheets[:1]])", "])"),
     (
         "小さい絵だけ、選んだシートにならない",
         P,
-        '                    signature=signature,\n                    sheet=next(iter(job.excel_sheets), ""),\n',
-        "                    signature=signature,\n",
+        '                signature=signature,\n                sheet=next(iter(job.excel_sheets), ""),\n',
+        "                signature=signature,\n",
     ),
     (
         "全画面だけ、選んだシートにならない",

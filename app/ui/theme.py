@@ -168,9 +168,13 @@ def _accent_hex() -> str:
 
 
 def _text_on(background: str) -> str:
-    """その色の上で読める文字の色。明るいアクセントカラー（黄色など）に白い字は読めない。"""
-    red, green, blue, _ = QtGui.QColor(background).getRgb()
-    return "#000000" if 0.299 * red + 0.587 * green + 0.114 * blue > 150 else "#FFFFFF"
+    """その色の上の、字の色。Windows と同じく白だが、明るいアクセントカラー（黄色や黄緑）の上では読めないので、黒。"""
+    red, green, blue = (
+        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        for value in QtGui.QColor(background).getRgbF()[:3]
+    )
+    contrast_with_white = 1.05 / (0.2126 * red + 0.7152 * green + 0.0722 * blue + 0.05)  # WCAG の決めた比べ方
+    return "#FFFFFF" if contrast_with_white >= 4 else "#000000"
 
 
 def _mix(color: str, base: str, share: float) -> str:
@@ -452,12 +456,12 @@ def _style_sheet(colors: Look, accent: str, dark: bool) -> str:
             font-weight: 600;
         }}
         QHeaderView::section:hover {{ background: {c.hover}; }}
+        /* 並べ替えの矢印は、エクスプローラーと同じく、見出しの上。右に置くと、右にそろえた見出しの字に重なる。 */
         QHeaderView::up-arrow, QHeaderView::down-arrow {{
-            subcontrol-origin: padding;
-            subcontrol-position: center right;
+            subcontrol-origin: margin;
+            subcontrol-position: top center;
             width: 10px;
             height: 10px;
-            right: 4px;
         }}
         QHeaderView::up-arrow {{ {icon(f"up-{ink}")}; }}
         QHeaderView::down-arrow {{ {icon(f"down-{ink}")}; }}

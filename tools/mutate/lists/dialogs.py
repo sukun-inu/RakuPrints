@@ -15,7 +15,7 @@ MUTS = [
     (
         "印刷を止めるボタンが効かない",
         PROGRESS,
-        "        self.cancel_button.clicked.connect(self.cancel_requested)\n",
+        "        self.cancel_button.clicked.connect(self._cancel)\n",
         "",
     ),
     ("何件目かが進まない", PROGRESS, "        self.progress_bar.setValue(completed)\n", ""),
@@ -104,7 +104,7 @@ MUTS = [
     (
         "2 回押しても、プリンターが決まらない",
         PRINTER,
-        "        self.printer_list.itemDoubleClicked.connect(self.accept)\n",
+        "        self.printer_list.itemDoubleClicked.connect(lambda _item: self.ok_button.click())\n",
         "",
     ),
     # --- PDF の指定 ---
@@ -264,7 +264,7 @@ MUTS = [
     ),
     ("ログの要約が [閉じる] で閉じない", LOG, "        self.close_button.clicked.connect(self.accept)\n", ""),
     ("Enter を押すと、閉じずにログのファイルが開く", LOG, "        main_button(self.close_button)\n", ""),
-    ("動いている版が分からない", ABOUT, "Version: {__version__}", "Version: -"),
+    ("動いている版が分からない", ABOUT, "version=__version__", 'version="-"'),
     (
         "「このアプリについて」が、Esc でも × でも閉じない",
         ABOUT,
@@ -284,8 +284,21 @@ MUTS = [
     (
         "Esc を押すと、窓だけが消えて印刷が止まらない",
         PROGRESS,
-        "            self.cancel_requested.emit()\n            return\n",
+        "            self._cancel()\n            return\n",
         "            pass\n",
     ),
     ("印刷が終わっても、窓を閉じられない", PROGRESS, "        super().reject()\n", "        pass\n"),
+    (
+        "［キャンセル］を押しても、窓が何も変わらない",
+        PROGRESS,
+        '        self.status_label.setText(t("progress_cancelling"))\n',
+        "",
+    ),
+    (
+        "［キャンセル］の返事が、すぐに「印刷中」へ戻る",
+        PROGRESS,
+        "        if self._cancelling:\n            return\n",
+        "",
+    ),
+    ("印の外れたまま閉じて、空のプリンターに決まる", PRINTER, "self.ok_button.click()", "self.accept()"),
 ]

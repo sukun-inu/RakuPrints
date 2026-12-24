@@ -15,15 +15,25 @@ MUTS = [
     (
         "ダイアログで選んだファイルが並ばない",
         P,
-        "            self._job_manager.add_files(files)\n",
-        "            pass\n",
+        "        self._add(files)\n",
+        "",
+    ),
+    ("選んだフォルダーが並ばない", P, "            self._add([folder])\n", "            pass\n"),
+    ("印刷できないものを落としても、何も言わない", P, "        if refused:\n", "        if False:\n"),
+    (
+        "知らせの窓を閉じるまで、エクスプローラーが固まる",
+        P,
+        "QtCore.QTimer.singleShot(0, lambda: self._tell_refused(refused))",
+        "self._tell_refused(refused)",
     ),
     (
-        "フォルダーを足しても、下の階層のぶんが抜ける",
+        "写真を何百枚も落とすと、知らせが画面より長くなる",
         P,
-        "        if folder:\n            self._job_manager.add_folder(folder, recursive=True)",
-        "        if folder:\n            self._job_manager.add_folder(folder, recursive=False)",
+        "        shown = names[:10]\n",
+        "        shown = list(names)\n",
     ),
+    ("足さなかったものが、10 件だけに見える", P, "        if len(names) > len(shown):\n", "        if False:\n"),
+    ("何なら印刷できるのかを言わない", P, 'kinds=_PRINTABLE.replace("*", "")', 'kinds=""'),
     ("マクロ付きの Excel が選べない", P, " *.xlsm ", " "),
     # --- ボタン ---
     (
@@ -470,9 +480,10 @@ MUTS = [
     (
         "ログの要約で、要約と詳細の列が逆",
         P,
-        "            items.append((job.file_name, summary, detail))\n",
-        "            items.append((job.file_name, detail, summary))\n",
+        "            items.append((job.file_name, *self._reason(job)))\n",
+        "            items.append((job.file_name, *reversed(self._reason(job))))\n",
     ),
+    ("失敗の見出しと同じ文を、理由でもう一度言う", P, "job.message.removeprefix(summary).strip()", "job.message"),
     # --- 余白のテスト印刷 ---
     (
         "テスト印刷が、選んだプリンターから出ない",
@@ -540,7 +551,7 @@ MUTS = [
         ".boundedTo(self.screen().availableSize() - QtCore.QSize(16, 40))",
         "",
     ),
-    ("落としたフォルダーが並ばない", P, "self._job_manager.add_dropped", "self._job_manager.add_files"),
+    ("落としたフォルダーが並ばない", P, "self._job_manager.add_paths(paths)", "self._job_manager.add_files(paths)"),
     ("メニューの上を通ると、件数が消えたままになる", P, "lambda text: None if text else self._update_status()", "str"),
     (
         "既定のプリンターが変わっても、前の名前のまま",
@@ -548,7 +559,7 @@ MUTS = [
         "        self._job_manager.jobs_changed.connect(self._refresh_printer_button)\n",
         "",
     ),
-    ("ファイル選びの種類の名前が、いつも日本語で出る", P, 't("filter_printable_files")', '"印刷できるファイル"'),
+    ("ファイル選びの種類の名前が、いつも日本語で出る", P, "{t('filter_printable_files')}", "印刷できるファイル"),
     (
         "プリンターを選ばずに閉じても、「指定」のまま残る",
         P,

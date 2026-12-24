@@ -113,14 +113,11 @@ class ExcelBackend:
                     try:
                         app.ActivePrinter = job_printer
                     except Exception:
-                        resolved_name = ""
                         default_before = get_default_printer_name()
                         if set_default_printer(job_printer):
                             default_changed = True
                         else:
-                            raise RuntimeError(t("error_excel_printer"))
-            if job_printer and not resolved_name and not default_changed:
-                raise RuntimeError(t("error_excel_printer"))
+                            raise RuntimeError(t("pdf_refused_printer", printer=job_printer))
             paper_const = _excel_paper_constant(job.paper_size)
             _assert_excel_paper_matches(workbook, job.excel_sheets, paper_const)
             auto_mode = self._context.settings.excel_orientation_mode

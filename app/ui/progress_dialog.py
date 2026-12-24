@@ -33,7 +33,8 @@ class ProgressDialog(QtWidgets.QDialog):
         self.cancel_button = QtWidgets.QPushButton()
         # 印刷を始めるときに Enter を押した人の、2 度押しや押しっぱなしで、始めたばかりの印刷が止まる。
         self.cancel_button.setAutoDefault(False)
-        self.cancel_button.clicked.connect(self.cancel_requested)
+        self.cancel_button.clicked.connect(self._cancel)
+        self._cancelling = False
         layout.addWidget(self.cancel_button, 0, QtCore.Qt.AlignRight)
 
         self.retranslate()
@@ -55,6 +56,8 @@ class ProgressDialog(QtWidgets.QDialog):
 
     def update_progress(self, completed: int, total: int, current: str) -> None:
         self._show_count(completed, total)
+        if self._cancelling:
+            return
         if current:
             self.status_label.setText(t("progress_printing_fmt", current=current))
         else:
@@ -67,9 +70,15 @@ class ProgressDialog(QtWidgets.QDialog):
             self.status_label.setText(t("progress_done"))
         self.cancel_button.setEnabled(False)
 
+    def _cancel(self) -> None:
+        """止まるのは、いま送っている分のあと。画面が何も変わらないと、効いていないと思って、何度も押す。"""
+        self._cancelling = True
+        self.status_label.setText(t("progress_cancelling"))
+        self.cancel_requested.emit()
+
     def reject(self) -> None:
         """Esc と × は、[キャンセル] と同じ。窓だけが消えると、印刷を止める手段が無くなる。"""
         if self.cancel_button.isEnabled():
-            self.cancel_requested.emit()
+            self._cancel()
             return
         super().reject()

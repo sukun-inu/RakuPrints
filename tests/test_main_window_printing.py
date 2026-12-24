@@ -215,7 +215,7 @@ class FailuresTest(PrintingTestCase):
     def setUp(self):
         super().setUp()
         self.open_with("a.pdf", "b.docx", "c.pdf")
-        self.backends.failures["b.docx"] = "ファイルが見つかりません。C:/b.docx"
+        self.backends.failures["b.docx"] = "ファイルが見つかりません。\nC:/b.docx"
 
     def test_a_failure_is_shown_and_the_rest_still_prints(self):
         """1 件の失敗で残りが止まると、朝に流したものが昼まで出ない。どれが・なぜ失敗したかも要る。"""
@@ -225,7 +225,7 @@ class FailuresTest(PrintingTestCase):
         self.assertEqual(self.backends.files(), ["a.pdf", "c.pdf"])
         self.assertEqual(self.statuses(), {"a.pdf": SUCCESS, "b.docx": FAILED, "c.pdf": SUCCESS})
         [notice] = self.failure_notices
-        self.assertEqual(notice, "b.docx\nファイルが見つかりません。\n\nファイルが見つかりません。C:/b.docx")
+        self.assertEqual(notice, "b.docx\nファイルが見つかりません。\n\nC:/b.docx", "同じ文を 2 度は言わない")
         self.assertEqual(self.window.statusBar().currentMessage(), "ジョブ数: 3 | 完了: 2 | 失敗: 1")
         self.assertTrue(self.window.retry_failed_action.isEnabled())
 
@@ -291,7 +291,7 @@ class FailuresTest(PrintingTestCase):
         self.answer(QtWidgets.QMessageBox, read_while_the_rest_fails)
         self.answer(LogSummaryDialog, read_summary)
         for name in ("a.pdf", "c.pdf"):
-            self.backends.failures[name] = "プリンターに接続できません。"
+            self.backends.failures[name] = "プリンターがオフラインです。"
         self.print_all()
         self.assertEqual(most, [1])
         self.assertEqual(summaries, [["a.pdf", "b.docx", "c.pdf"]], "残りは、最後にまとめて 1 つの表で")

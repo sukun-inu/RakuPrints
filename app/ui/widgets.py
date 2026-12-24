@@ -136,6 +136,7 @@ class TextTable(KeyboardMark, QtWidgets.QTableWidget):
         self.setItemDelegate(Cell(self))
         self.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.setTabKeyNavigation(False)  # 表の既定では、Tab が升目を巡るだけで、窓のボタンへ出られない。
         self.setTextElideMode(QtCore.Qt.ElideMiddle)  # 折り返せない名前。後ろのほうが見分けに効く。
         header = self.horizontalHeader()
         header.setDefaultAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)

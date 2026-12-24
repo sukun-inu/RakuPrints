@@ -68,6 +68,18 @@ class ProgressDialogTest(DialogTestCase):
         QtTest.QTest.mouseClick(self.dialog.cancel_button, QtCore.Qt.LeftButton)
         self.assertEqual(asked, [True])
 
+    def test_pressing_cancel_is_answered_at_once(self):
+        """止まるのは、いま送っている分のあと。画面が何も変わらないと、効いていないと思って、何度も押す。"""
+        label, answer = self.dialog.status_label, "キャンセルしています...（もう送った分は印刷されます）"
+        self.dialog.update_progress(1, 5, "見積.pdf")
+        QtTest.QTest.mouseClick(self.dialog.cancel_button, QtCore.Qt.LeftButton)
+        self.assertEqual(label.text(), answer)
+        self.assertEqual(label.shown_text(), answer, "途中が「…」にならない")
+        self.dialog.update_progress(2, 5, "見積.pdf")
+        self.assertEqual((label.text(), self.dialog.count_label.text()), (answer, "2 / 5"))
+        self.dialog.set_finished(True)
+        self.assertEqual(label.text(), "キャンセルしました")
+
     def test_a_second_press_of_enter_does_not_stop_the_printing(self):
         """印刷を始めるときの Enter を、2 度押す人や、押したままの人がいる。始めたばかりの印刷が、黙って止まる。"""
         asked = []
@@ -161,6 +173,17 @@ class PrinterSelectorTest(DialogTestCase):
 
         self.answer(PrinterSelectorDialog, double_click)
         self.assertEqual(PrinterSelectorDialog.get_printer(None, DEFAULT), (SLIPS, True))
+
+    def test_a_double_click_that_unmarks_the_printer_chooses_nothing(self):
+        """Ctrl を押しながらだと、いまのプリンターから印が外れる。そのまま閉じると、空のプリンターに決まる。"""
+        dialog = self.keep(PrinterSelectorDialog(SLIPS))
+        dialog.show()
+        self.process_events()
+        rows, [item] = dialog.printer_list, dialog.printer_list.findItems(SLIPS, QtCore.Qt.MatchExactly)
+        where = rows.visualItemRect(item).center()
+        for press in (QtTest.QTest.mouseClick, QtTest.QTest.mouseDClick):
+            press(rows.viewport(), QtCore.Qt.LeftButton, QtCore.Qt.KeyboardModifier.ControlModifier, where)
+        self.assertEqual(dialog.isVisible(), not dialog.selected_printer())
 
     def test_cancel_is_reported_as_cancel(self):
         """やめたのに、選んだことにしない。押しても閉じないと、選ばずに戻る道が無くなる。"""
@@ -347,7 +370,7 @@ class HelpDialogsTest(DialogTestCase):
     def test_about_shows_the_version_that_is_running(self):
         """問い合わせで最初に聞くのが版。違う版が出ていると、直っているはずの不具合を追いかける。"""
         dialog = self.keep(AboutDialog())
-        self.assertIn(f"Version: {__version__}", dialog.informativeText())
+        self.assertIn(f"バージョン: {__version__}", dialog.informativeText())
         self.assertIn("らーく印刷", dialog.text())
 
     def test_about_closes_in_every_usual_way(self):
@@ -394,7 +417,7 @@ class HelpDialogsTest(DialogTestCase):
 class SmallScreenTest(DialogTestCase):
     def test_every_window_fits_on_a_small_notebook(self):
         """1280 x 720（フル HD を 150% で使うノート PC）から、タスクバーと窓の枠を引いた広さ。下のボタンが隠れない。"""
-        failures = [("とても長い名前の見積書" * 6 + ".pdf", "プリンターに接続できません。", "長い理由。" * 60)] * 30
+        failures = [("とても長い名前の見積書" * 6 + ".pdf", "プリンターに問題があります。", "長い理由。" * 60)] * 30
         sheets = [f"{month} 月の売上と仕入の控え" for month in range(1, 60)]
         books = [(str(number), "とても長い名前" * 9 + ".xlsx", "横向き", "表が横に長い") for number in range(40)]
         for language in ("ja", "en", "ko", "zh"):

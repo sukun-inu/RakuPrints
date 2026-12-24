@@ -258,6 +258,27 @@ class SelectingAndTickingTest(FileListTestCase):
         self.click("d.pptx", CHECK)
         self.assertEqual(self.ticked(), ["a.pdf", "b.docx", "c.xlsx"])
 
+    def test_a_hand_that_slips_on_the_box_selects_no_other_rows(self):
+        """印を押した手が、離す前に少し滑っただけで、前に押した行からそこまでが全部選ばれ、次の操作が全部に効く。"""
+        self.click("a.pdf")
+        self.drag("d.pptx", CHECK, to="b.docx")
+        self.assertEqual((self.selected(), self.ticked()), (["d.pptx"], ["a.pdf", "b.docx", "c.xlsx"]))
+        # 印を押したあとも、名前の上を引っ張れば、これまでどおり、まとめて選べる。
+        self.view.setDragEnabled(False)
+        self.view.clearSelection()
+        self.drag("a.pdf", NAME, to="c.xlsx")
+        self.assertEqual(self.selected(), ["a.pdf", "b.docx", "c.xlsx"])
+
+    def drag(self, file_name: str, column: int, to: str) -> None:
+        view, start, end = self.view.viewport(), self.where(file_name, column), self.where(to, column)
+        QtTest.QTest.mousePress(view, Left, NoKey, start)
+        for place in (start + QtCore.QPoint(0, 3 if end.y() > start.y() else -3), end):
+            where = QtCore.QPointF(place)
+            kind, none = QtCore.QEvent.MouseMove, QtCore.Qt.NoButton
+            self.app.sendEvent(view, QtGui.QMouseEvent(kind, where, view.mapToGlobal(where), none, Left, NoKey))
+            self.process_events()
+        QtTest.QTest.mouseRelease(view, Left, NoKey, end)
+
     def test_the_space_key_ticks_the_selection_together(self):
         """1 つでも外れていれば全部入れ、全部入っていれば全部外す。"""
         self.manager.set_job_enabled(self.job("a.pdf").id, False)
@@ -306,6 +327,36 @@ class SelectingAndTickingTest(FileListTestCase):
             self.press(Key.Key_Space)
             seen.append(name in self.ticked())
         self.assertEqual(seen, [False, True, False])
+
+    def test_the_space_key_ticks_the_framed_row_and_not_another_one(self):
+        """枠で囲まれた行の印を外したつもりが、前に選んだ別の行が外れると、違うファイルが印刷されずに残る。"""
+        self.click("a.pdf")
+        for _ in range(2):
+            self.press(Key.Key_Down)
+        everything = self.ticked()
+        for expected in (["a.pdf", "b.docx", "d.pptx"], everything):
+            self.press(Key.Key_Space)
+            self.assertEqual((self.ticked(), self.view.currentIndex().row()), (expected, 2))
+        self.assertEqual(self.selected(), ["a.pdf"])
+
+    def test_the_space_key_after_the_mouse_changes_the_selected_rows(self):
+        """マウスで選ぶのをやめた行にも、Qt の「いまの行」は残る。枠は出していないので、変わるのは選んである行だけ。"""
+        self.select("a.pdf", "b.docx", "c.xlsx")
+        self.click("c.xlsx")
+        self.press(Key.Key_Space)
+        self.assertEqual((self.selected(), self.ticked()), (["a.pdf", "b.docx"], ["c.xlsx", "d.pptx"]))
+
+    def test_the_tab_key_leaves_the_list(self):
+        """升目を 1 つずつ巡るだけだと、キーボードの人は、部数にも［印刷開始］にも、いつまでも着かない。"""
+        window, view, button = QtWidgets.QWidget(), FileListView(self.manager), QtWidgets.QPushButton("次")
+        self.addCleanup(self.discard, window)
+        layout = QtWidgets.QVBoxLayout(window)
+        layout.addWidget(view)
+        layout.addWidget(button)
+        window.show()
+        view.setFocus()
+        QtTest.QTest.keyClick(view, Key.Key_Tab)
+        self.assertIs(window.focusWidget(), button)
 
     def test_the_selection_survives_changes_to_the_list(self):
         """印を付け外ししたり部数を変えたりするたびに選択が消えると、何十件も選び直しになり、選び間違いが出る。"""
@@ -394,6 +445,22 @@ class OrderTest(FileListTestCase):
             orders.append(self.file_names())
         ascending = ["a.pdf", "b.docx", "c.xlsx", "d.pptx"]
         self.assertCountEqual(orders, [ascending, ascending[::-1]])
+
+    def test_the_arrow_goes_when_the_sorted_column_changes(self):
+        """ページ数を数え終える前に並べ替えると、数があとから届く。並んでいないのに矢印が残り、次に押すと逆順になる。"""
+        header, job = self.view.horizontalHeader(), self.job("a.pdf")
+        for column, change in (
+            (PAGES, lambda: self.manager._on_page_count_ready(job.id, 12, job.page_count_revision)),
+            (STATUS, lambda: self.manager.set_job_status(job.id, JobStatus.SUCCESS)),
+            (STATUS, self.manager.reset_statuses),
+            (CHECK, lambda: self.manager.set_job_enabled(job.id, False)),
+            (CHECK, lambda: self.manager.set_jobs_enabled([job.id], True)),
+        ):
+            with self.subTest(column=column):
+                self.view.sortByColumn(column, QtCore.Qt.AscendingOrder)
+                self.assertEqual(header.sortIndicatorSection(), column)
+                change()
+                self.assertEqual(header.sortIndicatorSection(), -1)
 
     def test_the_arrow_is_there_only_while_the_order_is_true(self):
         """足したり動かしたりしたあとも矢印が残ると、「名前順のはず」と思って、違う順に印刷してしまう。"""
@@ -930,6 +997,28 @@ class DrawingTest(FileListTestCase):
         self.assertEqual([modes[column] for column in (NAME, PRINTER, PLACE)], [middle, middle, left])
         self.assertEqual({modes[column] for column in (KIND, SHEETS, PAGES, STATUS)}, {right})
         self.assertFalse(self.view.wordWrap(), "折り返すと、2 行目が隠れて、「…」も出ない")
+
+    def test_the_arrow_does_not_cover_the_name_of_the_column(self):
+        """右にそろえた「ページ数」で並べ替えると、矢印が「数」に重なって、どちらも読めなかった。"""
+        self.dress()
+        header, ink = self.view.horizontalHeader(), QtGui.QColor(theme.look().text)
+        for column in (CHECK, KIND, PAGES):
+            with self.subTest(column=column):
+                self.view.setColumnWidth(column, 60)
+                self.view.sortByColumn(column, QtCore.Qt.AscendingOrder)
+                place = QtCore.QRect(header.sectionViewportPosition(column), 0, 60, header.height())
+                images = []
+                for shown in (False, True):
+                    header.setSortIndicatorShown(shown)
+                    self.process_events()
+                    images.append(header.viewport().grab(place).toImage())
+                plain, marked = images
+                self.assertNotEqual(plain, marked, "矢印は出ている")
+                points = itertools.product(range(place.width()), range(place.height()))
+                letters = [point for point in points if self.near(plain.pixelColor(*point), ink)]
+                self.assertGreater(len(letters), 20)
+                changed = [point for point in letters if plain.pixelColor(*point) != marked.pixelColor(*point)]
+                self.assertEqual(changed, [])
 
     def test_the_keyboard_shows_where_it_is(self):
         """矢印キーは、行を選ばずに位置だけを動かす。見えないと、Space で、どのファイルの印が変わるのか分からない。

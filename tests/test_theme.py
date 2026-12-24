@@ -184,7 +184,11 @@ class ApplyingTest(ApplyingTestCase):
 
     def test_selected_rows_can_be_read_with_every_accent_color(self):
         """Windows の色を黄色などの明るい色にしている人は、選んだ行の名前が白くて読めず、違う行を印刷しかねない。"""
-        for accent in (0xFF00B9FF, 0xFF0099FF, 0xFFC0780E, 0xFF231AE8, 0xFF107C10):  # 黄・橙・青・赤・緑（青緑赤の順）
+        # 黄・橙・青・赤・緑・濃い橙・青緑・黄緑（青緑赤の順）。どれも、Windows の設定に並んでいる色。
+        for accent in (
+            *(0xFF00B9FF, 0xFF0099FF, 0xFFC0780E, 0xFF231AE8),
+            *(0xFF107C10, 0xFF0C63F7, 0xFFC3B700, 0xFF6ACC00),
+        ):
             self.registry[(DWM, "AccentColor")] = accent
             for mode in ("light", "dark"):
                 with self.subTest(accent=hex(accent), mode=mode):

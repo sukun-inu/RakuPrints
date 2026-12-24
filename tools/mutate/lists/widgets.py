@@ -118,4 +118,5 @@ MUTS = [
         "min(size.width(), 6 * self.fontMetrics().height())",
         "size.width()",
     ),
+    ("Tab が表から出られず、窓のボタンに着かない", P, "        self.setTabKeyNavigation(False)", "        #"),
 ]

@@ -165,8 +165,8 @@ MUTS = [
     (
         "1 つの種類を変えると、最後の種類が変わる",
         P,
-        '                lambda _text, ext=ext, combo=combo: self.rule_printer_changed.emit(ext, str(combo.currentData() or ""))\n',
-        '                lambda _text: self.rule_printer_changed.emit(ext, str(combo.currentData() or ""))\n',
+        "lambda _text, ext=ext, combo=combo: self._on_rule_printer_chosen(",
+        "lambda _text: self._on_rule_printer_chosen(",
     ),
     (
         "プリンターを選んでも「自動」として伝わる",
@@ -183,8 +183,8 @@ MUTS = [
     (
         "「自動」の実際の出し先が読めない",
         P,
-        '                combo.setToolTip(t("rules_auto_tooltip_fmt", printer=auto_printer_label))\n',
-        "                pass\n",
+        't("rules_auto_tooltip_fmt", printer=auto_printer_label) if auto_printer_label else ""',
+        '""',
     ),
     ("点を付けずに足した種類が、効かない", P, '            ext = f".{ext}"\n', "            pass\n"),
     ("大文字で足した種類が、効かない", P, "        ext = text.strip().lower()\n", "        ext = text.strip()\n"),
@@ -214,7 +214,52 @@ MUTS = [
         "        if ok:\n            self.rule_printer_changed.emit(ext_item.text(), selected)\n",
         "        self.rule_printer_changed.emit(ext_item.text(), selected)\n",
     ),
+    (
+        "消す行を選んでいないのに、[削除] を押せる",
+        P,
+        "        self.rule_remove_button.setEnabled(False)\n",
+        "",
+    ),
+    (
+        "消す行を選んでも、[削除] を押せない",
+        P,
+        "            lambda: self.rule_remove_button.setEnabled(bool(self.rules_table.selectedItems()))\n",
+        "            lambda: None\n",
+    ),
     # --- 直したところ ---
     ("「*.pdf」と打ったルールが、効かないまま残る", P, '.replace("*", "")', ""),
     ("全角で打ったルールが、効かないまま残る", P, 'unicodedata.normalize("NFKC", text)', "text"),
+    (
+        "決めてある種類の吹き出しにまで、「自動」と出る",
+        P,
+        "combo.currentText() if combo.currentData() else auto",
+        "auto",
+    ),
+    (
+        "プリンターを選び直しても、吹き出しが前のまま",
+        P,
+        "        self._tell_rule_printer(combo, auto_printer_label)\n        self.rule",
+        "        self.rule",
+    ),
+    ("Tab が、表の中を巡って出てこない", P, "        self.rules_table.setTabKeyNavigation(False)\n", ""),
+    (
+        "Tab が、何も起きない表そのものにも止まる",
+        P,
+        "        self.rules_table.setFocusPolicy(QtCore.Qt.ClickFocus)",
+        "        #",
+    ),
+    ("種類ごとの欄に、いちばん下まで通り過ぎないと着かない", P, "            self.setTabOrder(before, combo)\n", ""),
+    ("種類ごとの欄を、下から順にたどる", P, "            before = combo\n", ""),
+    (
+        "確認しないのに、「先にダウンロードしておく」を選べる",
+        P,
+        "        self.auto_update_box.setEnabled(update_check_enabled)\n",
+        "",
+    ),
+    (
+        "確認するようにしても、「先にダウンロードしておく」を選べない",
+        P,
+        "        self.update_check_box.toggled.connect(self.auto_update_box.setEnabled)\n",
+        "",
+    ),
 ]

@@ -133,41 +133,35 @@ class AddFilesTest(JobManagerTestCase):
         (job,) = self.add("a.pdf")
         self.assertEqual(job.printer_name, "")
 
-    def test_a_folder_is_added_with_or_without_its_subfolders(self):
-        """月ごとのフォルダーをまとめて落とす使い方。サブフォルダーを見落とすと、足りないことに気づけない。"""
-        month = self.folder / "請求書" / "4月"
-        month.mkdir(parents=True)
-        for path in (month.parent / "表紙.pdf", month / "A社.xlsx", month / "メモ.txt"):
-            path.write_bytes(b"x")
-        # 名前が .pdf で終わる「フォルダー」は、印刷できない。
-        (month.parent / "古い.pdf").mkdir()
-        self.manager.add_folder(str(month.parent), recursive=False)
-        self.assertEqual(self.names(), ["表紙.pdf"])
-        self.manager.add_folder(str(month.parent))
-        self.assertCountEqual(self.names(), ["表紙.pdf", "A社.xlsx"])
-
-    def test_a_folder_that_is_gone_or_is_a_file_adds_nothing(self):
-        """外したネットワークドライブを指しても、落ちずに何もしない。"""
-        file = self.folder / "a.pdf"
-        file.write_bytes(b"x")
-        self.manager.add_folder(str(self.folder / "無い"))
-        self.manager.add_folder(str(file))
-        self.assertEqual(self.names(), [])
-
-    def test_a_dropped_folder_is_added_with_everything_below_it(self):
-        """使い方の画面は「フォルダーはドラッグでも可」と言う。落としても増えないと、足したつもりの書類が出てこない。"""
-        for name in ("書類/a.pdf", "書類/4月/b.xlsx", "2024.pdf/c.docx", "2024.pdf/下書き.pdf/メモ.txt"):
+    def put(self, *names: str) -> None:
+        for name in names:
             path = self.folder / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"x")
-        self.manager.add_dropped([str(self.folder / "書類"), str(self.folder / "2024.pdf"), "C:/d.pdf"])
-        self.assertCountEqual(self.names(), ["a.pdf", "b.xlsx", "c.docx", "d.pdf"])
+
+    def test_a_folder_is_added_with_everything_below_it(self):
+        """月ごとのフォルダーをまとめて落とす使い方。下の階層を見落とすと、足りないことに気づけない。"""
+        self.put("書類/a.pdf", "書類/4月/b.xlsx", "2024.pdf/c.docx", "2024.pdf/下書き.pdf/メモ.txt")
+        refused = self.manager.add_paths([str(self.folder / "書類"), str(self.folder / "2024.pdf"), "C:/d.pdf"])
+        self.assertCountEqual(self.names(), ["a.pdf", "b.xlsx", "c.docx", "d.pdf"])  # 「下書き.pdf」はフォルダー
+        self.assertEqual((refused, self.changes), ([], 1))
+
+    def test_what_cannot_be_printed_is_named(self):
+        """黙って捨てると、落とし方が悪いのかと、何度もやり直す。
+
+        フォルダーは、中に 1 つでも印刷できるものがあれば、混ざっていたものまでは言わない（隠しファイルなどもある）。
+        """
+        self.put("書類/a.pdf", "書類/メモ.txt", "写真/旅行.jpg")
+        (self.folder / "空").mkdir()
+        given = [str(self.folder / name) for name in ("書類", "写真", "空", "外したドライブ")]
+        refused = self.manager.add_paths([*given, "C:/書類/メモ.txt", "C:/書類/b.pdf"])
+        self.assertEqual(refused, ["写真", "空", "外したドライブ", "メモ.txt"])
+        self.assertEqual(self.names(), ["a.pdf", "b.pdf"])
 
     def test_the_lock_files_of_office_are_not_documents(self):
         """だれかが開いているブックの隣には、隠しファイル「~$見積.xlsx」がある。足すと、必ず失敗する行になる。"""
-        for name in ("見積.xlsx", "~$見積.xlsx", "~$案内.docx"):
-            (self.folder / name).write_bytes(b"x")
-        self.manager.add_folder(str(self.folder), recursive=False)
+        self.put("見積.xlsx", "~$見積.xlsx", "~$案内.docx")
+        self.manager.add_paths([str(self.folder)])
         self.assertEqual(self.names(), ["見積.xlsx"])
 
     def test_adding_many_files_redraws_the_list_only_once(self):
@@ -452,8 +446,9 @@ class StatusTest(JobManagerTestCase):
             ("paper size is not supported", "プリンターが用紙サイズに対応していません。"),
             ("Excel の用紙サイズを確認できません。", "用紙サイズに問題があります。"),
             ("File not found", "ファイルが見つかりません。"),
-            ("Failed to initialize printer", "プリンターに接続できません。"),
-            ("プリンターが見つかりません。", "プリンターに接続できません。"),
+            ("ファイルが見つかりません。\nC:/用紙サイズの見本/プリンター.pdf", "ファイルが見つかりません。"),
+            ("Failed to initialize printer", "プリンターに問題があります。"),
+            ("プリンターが見つかりません。", "プリンターに問題があります。"),
             ("Access is denied.", "権限が足りません。"),
             ("このファイルを開く権限がありません", "権限が足りません。"),
             ("PDF の読み込みに失敗しました。", "印刷に失敗しました。"),
@@ -540,7 +535,6 @@ class StatusTest(JobManagerTestCase):
             ("error_excel_paper", "fail_paper", {}),
             ("fail_file_missing", "fail_file_missing", {}),
             ("error_printer_missing", "fail_printer", {}),
-            ("error_excel_printer", "fail_printer", {}),
             ("error_office_missing", "msg_print_failed", {}),
             ("error_sheet_missing", "msg_print_failed", {"sheet": "売上"}),
             ("error_pdf_unreadable", "msg_print_failed", {}),
