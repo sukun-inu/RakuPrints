@@ -168,6 +168,12 @@ MUTS = [
         "",
     ),
     (
+        "変える直前に控え直すと、どの 1 件のものか分からなくなり、もう 1 つの窓が順番を守らない",
+        P,
+        "    _write_note(turn, _loan[0], lent)\n",
+        '    _write_note("", _loan[0], lent)\n',
+    ),
+    (
         "名前の大文字と小文字が違うと、戻らない",
         P,
         "    return one.casefold() == other.casefold()  #",

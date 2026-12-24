@@ -233,6 +233,7 @@ class LentDefaultPrinterTest(PrinterUtilsTest):
 
         def borrow() -> None:
             with self.other_window.default_printer_lent_to(printer_name):
+                self.other_window.remember_usual_printer()
                 set_default_printer(printer_name)
                 lent.set()
                 give_back.wait(10)
@@ -274,6 +275,15 @@ class LentDefaultPrinterTest(PrinterUtilsTest):
             set_default_printer(SLIPS)
             self.assertEqual(get_default_printer_name(), "カラー機")
         self.assertEqual(self.windows.default, "カラー機")
+
+    def test_the_newest_choice_wins_even_if_only_the_other_window_saw_it(self):
+        """2 つの窓が、同じプリンターを借りている。あいだに選び直されたことを、あとから借りた窓だけが知っている。"""
+        with default_printer_lent_to(SLIPS):
+            set_default_printer("カラー機")
+            with self.other_window.default_printer_lent_to(SLIPS):  # 同じスレッドからなので、順番を待たない
+                set_default_printer(SLIPS)
+                put_default_printer_back()
+                self.assertEqual(self.windows.default, "カラー機")
 
     def test_nothing_is_set_when_nothing_has_changed(self):
         """決め直すと、Windows が開いている窓の全部に知らせるので、件数の分だけ、ほかのアプリがちらつく。"""
@@ -436,7 +446,10 @@ class LentDefaultPrinterTest(PrinterUtilsTest):
         self.assertEqual(self.windows.default, USUAL)
 
     def test_it_is_put_back_even_if_the_other_window_cannot_be_asked(self):
-        """もう 1 つの窓を、管理者として開いてある。待ち合わせができないだけで、印刷は止めない。"""
+        """もう 1 つの窓を、管理者として開いてある。待ち合わせも、控えを読むこともできないが、印刷は止めない。
+
+        2 つが重なると、いつものプリンターが分からなくなることがある。それは、あきらめる（同時に使う人は、まずいない）。
+        """
         denied = "アクセスが拒否されました。"
         self.patch(win32event, "CreateMutex", side_effect=pywintypes.error(5, "CreateMutex", denied))
         self.patch(mmap, "mmap", side_effect=PermissionError(13, denied))
