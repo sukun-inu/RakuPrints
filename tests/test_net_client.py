@@ -541,14 +541,17 @@ class LoginTest(NetworkTestCase):
         """プロキシは、出先の誰かが作ったものかもしれない。読んでいるあいだは、画面も「中止」も動かない。"""
         proxy = self.proxy()
         self.use(proxy)
-        for asks in (["Basic", *["x " + "Basic " * 650] * 14], [f'Basic realm="{"x" * 3000}"']):
-            with self.subTest(asks=asks[0][:20]):
+        endless = ["Basic", *["x " + "Basic " * 650] * 14]
+        for asks in (endless, [*endless, 'Basic realm="deep"'], [f'Basic realm="{"x" * 3000}"']):
+            with self.subTest(asks=asks[-1][:20]):
                 proxy.on_connect(GITHUB, answer=html_page(407, "?", {"Proxy-Authenticate": asks}), times=1)
                 started = time.monotonic()
                 problem = self.problem()
                 self.assertLess(time.monotonic() - started, 5)
                 self.assertEqual(problem.kind, "proxy_login")
                 self.assertLess(len(problem.detail), 1000)
+                # 速いパソコンでは、全部を読んでも、上の 5 秒に間に合ってしまう。奥までは読まないことを、じかに見る。
+                self.assertNotIn("deep", problem.detail)
 
     def test_a_password_can_be_typed_even_when_the_settings_cannot_be_read(self):
         """設定が読めないだけで「原因が分かりません」と終わると、入れれば通れるパスワードを、入れる場所が無い。"""
