@@ -1,81 +1,64 @@
-# Build script for RakuPrint
-# Usage: .\scripts\build.ps1 [-SkipInstaller]
+﻿# RakuPrint のビルド。手元でも CI（.github/workflows/build.yml）でも、これだけを使う。
+#
+#   .\scripts\build.ps1                  # exe とインストーラー
+#   .\scripts\build.ps1 -SkipInstaller   # exe だけ
+#
+# できるもの:
+#   dist\RakuPrint\RakuPrint.exe
+#   installer_output\RakuPrint_Setup_<版>.exe
+#   installer_output\SHA256SUMS.txt
+#   installer_output\RakuPrint_<版>.sbom.cdx.json   （入っている部品の一覧）
+#
+# 版は app/version.py だけに書く（exe もインストーラーも、そこから決まる）。
+# 公開は GitHub Actions が行う（docs/RELEASE.ja.md）。手元で作ったものを、手でリリースに置かない。
 
 param(
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    [string]$Python = "",
+    # 手元で試し入れするときだけ使う（scripts/smoke-test.ps1 の説明）。
+    [string]$AppId = ""
 )
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$VenvPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
-$InstallerScript = Join-Path $ProjectRoot "installer.iss"
+
+# 外のコマンドは、失敗しても PowerShell では止まらない。終了コードを必ず見る。
+function Invoke-Checked([string]$What, [scriptblock]$Command) {
+    & $Command
+    if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE)" }
+}
 
 Push-Location $ProjectRoot
 try {
-    Write-Host "=== RakuPrint Build Script ===" -ForegroundColor Cyan
+    if (-not $Python) { $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe" }
+    if (-not (Get-Command $Python -ErrorAction SilentlyContinue)) { throw "Python not found: $Python" }
 
-    # Clean previous build
-    Write-Host "`n[1/3] Cleaning previous build..." -ForegroundColor Yellow
-    if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
-    if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
-
-    # Build with PyInstaller
-    Write-Host "`n[2/3] Building with PyInstaller..." -ForegroundColor Yellow
-    if (-not (Test-Path $VenvPython)) {
-        throw "Virtual environment python not found: $VenvPython"
-    }
-    & $VenvPython -m PyInstaller "RakuPrint.spec" --noconfirm
-
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "PyInstaller build failed!" -ForegroundColor Red
-        exit 1
-    }
-    Write-Host "PyInstaller build completed!" -ForegroundColor Green
-
-    # Build installer with Inno Setup
-    if (-not $SkipInstaller) {
-        Write-Host "`n[3/3] Building installer with Inno Setup..." -ForegroundColor Yellow
-        
-        $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-        if (-not (Test-Path $iscc)) {
-            $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe"
-        }
-        
-        if (Test-Path $iscc) {
-            if (-not (Test-Path $InstallerScript)) {
-                throw "Installer script not found: $InstallerScript"
-            }
-            & $iscc $InstallerScript
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "Installer build completed!" -ForegroundColor Green
-
-                # Generate SHA256SUMS.txt for integrity verification
-                $installerExe = Get-ChildItem "installer_output\*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-                if ($installerExe) {
-                    $hash = & $VenvPython -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" $installerExe.FullName
-                    "$hash  $($installerExe.Name)" | Out-File -FilePath "installer_output\SHA256SUMS.txt" -Encoding utf8 -NoNewline
-                    Write-Host "SHA256SUMS.txt generated: $hash" -ForegroundColor Green
-                }
-            } else {
-                throw "Installer build failed! (ISCC exit code: $LASTEXITCODE)"
-            }
-        } else {
-            Write-Host "Inno Setup not found. Skipping installer build." -ForegroundColor Yellow
-            Write-Host "Install from: https://jrsoftware.org/isdl.php" -ForegroundColor Gray
-        }
-    } else {
-        Write-Host "`n[3/3] Skipping installer build..." -ForegroundColor Yellow
+    Write-Host "[1/3] Cleaning the previous build" -ForegroundColor Cyan
+    foreach ($folder in "dist", "build") {
+        if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }
     }
 
-    Write-Host "`n=== Build Complete ===" -ForegroundColor Cyan
-    Write-Host "Output:" -ForegroundColor White
-    Write-Host "  dist\RakuPrint\RakuPrint.exe" -ForegroundColor Gray
-    if (-not $SkipInstaller) {
-        Write-Host "  installer_output\RakuPrint_Setup_*.exe" -ForegroundColor Gray
-        Write-Host "  installer_output\SHA256SUMS.txt" -ForegroundColor Gray
-        Write-Host "" -ForegroundColor White
-        Write-Host "Upload both files to the GitHub release." -ForegroundColor Yellow
+    Write-Host "[2/3] Building the exe with PyInstaller" -ForegroundColor Cyan
+    Invoke-Checked "PyInstaller" { & $Python -m PyInstaller "RakuPrint.spec" --noconfirm }
+
+    if ($SkipInstaller) {
+        Write-Host "[3/3] Skipping the installer (-SkipInstaller)" -ForegroundColor Yellow
+        return
     }
+
+    Write-Host "[3/3] Building the installer with Inno Setup" -ForegroundColor Cyan
+    # 使う版は scripts/ci/install-inno-setup.ps1 に書いてある。6 では作れない（installer.iss が止める）。
+    $iscc = $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs" |
+        ForEach-Object { "$_\Inno Setup 7\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    # 以前は、見つからなければ黙って飛ばしていた（インストーラーの無いまま「完了」と出る）。
+    if (-not $iscc) { throw "Inno Setup 7 not found (https://jrsoftware.org/isdl.php). Use -SkipInstaller to build only the exe." }
+    $options = @("--quiet-progress")
+    if ($AppId) { $options += "-DMyAppId=$AppId" }
+    Invoke-Checked "Inno Setup" { & $iscc @options "installer.iss" }
+
+    # チェックサムと部品の一覧は Python で書く。Windows PowerShell の Out-File は BOM を付けるので使わない
+    # （v0.3.2 で、配ったアプリの更新が止まった。app/update_assets.py の説明）。
+    Invoke-Checked "Writing the release files" { & $Python -m tools.release assets "installer_output" }
 }
 finally {
     Pop-Location

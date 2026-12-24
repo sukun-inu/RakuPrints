@@ -1,0 +1,58 @@
+name: CodeQL
+
+# コードの静的解析（GitHub の CodeQL）。見つけたものは、リポジトリの Security の Code scanning に出る（プルリクエスト
+# では、変えた行に注記が付く）。
+#
+#   python    アプリ（app/）と CI の道具（tools/）
+#   actions   GitHub Actions の workflow（権限の付けすぎ・信用できない入力の使い方）
+#
+# **Merge gate には入れていない**（ci.yml とは別の workflow）。見つけたものは人が見て決める（誤検知もある）ので、merge を
+# 止めない。main と release/** への push・プルリクエストと、毎週月曜（新しい問いで古いコードも調べ直す。watch.yml が始める。
+# ここに schedule を書かない理由は ci.yml）に回る。
+#
+# 設定（調べないところ）は .github/codeql/codeql-config.yml。
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.event.pull_request.head.label || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # 見つけたものを Code scanning に送る。
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, actions]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"

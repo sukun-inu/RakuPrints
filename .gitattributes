@@ -1,0 +1,12 @@
+# 手元は Windows で core.autocrlf=true（作業ツリーは CRLF、リポジトリの中身は LF）。ふつうのファイルはそれでよいが、
+# 中身のバイトを読む道具があるものは、どこで取り出しても LF にする。
+#
+# `* text=auto` を書いていないのは、正規化が一度に走って git blame が読めなくなるのを避けるため（いまは全部 LF で入っている）。
+
+# CRLF になると、版を読む側（uv・pyenv・Dependabot）が "3.13\r" という版を探して見つけられない。
+.python-version text eol=lf
+
+# CI（Linux）で作り直して 1 バイトずつ比べる（.github/workflows/format.yml）。手元で作り直したときに全行が
+# 変わって見えないように。
+requirements.lock text eol=lf
+tools/requirements.lock text eol=lf

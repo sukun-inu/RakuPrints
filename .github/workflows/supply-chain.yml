@@ -1,0 +1,73 @@
+name: Supply chain
+
+# 外から取ってきているものの検査。CI（ci.yml）から呼ばれる。
+#
+#   vulnerabilities   ロックに入っている依存の全部を、既知の脆弱性の一覧（OSV。CVE・GHSA・PYSEC）と突き合わせる
+#   workflows         GitHub Actions の workflow そのもの。actionlint（書き間違い）と zizmor（権限の付けすぎ・信用できない
+#                     入力・版を固定していない action）。ここが破られると、配るインストーラーをすり替えられる
+#
+# main に入ったあとで見つかる脆弱性は、毎日の見張り（watch.yml）が受け持つ。
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # 版と sha256 は一緒に書き換える（sha256 はリリースの actionlint_<版>_checksums.txt）。
+  ACTIONLINT_VERSION: "1.7.12"
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+
+jobs:
+  vulnerabilities:
+    name: known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the tools
+        run: pip install -q --require-hashes -r tools/requirements.lock
+
+      - name: Check every locked dependency
+        # 落ちたときの直し方は docs/CI.ja.md の 5.。
+        run: python -m tools.audit
+
+  workflows:
+    name: workflows (actionlint, zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the tools
+        run: |
+          pip install -q --require-hashes -r tools/requirements.lock
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+
+      - name: actionlint
+        run: '"$RUNNER_TEMP/actionlint" -color'
+
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor .github

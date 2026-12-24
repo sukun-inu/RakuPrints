@@ -1,0 +1,3 @@
+# git blame で読み飛ばす commit（整形だけで、動きは変えていないもの）。GitHub の画面では、何もしなくても効く。
+# 手元では: git config blame.ignoreRevsFile .git-blame-ignore-revs
+393d8c1c787aecda1bce848b7294f2f600b1f1af

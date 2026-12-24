@@ -4,7 +4,7 @@ import gc
 import time
 
 from app.app_context import AppContext
-from app.backend.paper_utils import is_supported_name
+from app.backend.paper_utils import is_supported_name, normalize_name
 from app.backend.printer_utils import (
     resolve_excel_printer_name,
     get_default_printer_name,
@@ -54,13 +54,20 @@ class ExcelBackend:
             if hasattr(app, "DisplayAlerts"):
                 app.DisplayAlerts = False
             workbook = app.Workbooks.Open(file_path, ReadOnly=True)
-            sheets = [sheet.Name for sheet in workbook.Worksheets]
+            # 隠したシートは出さない（-1 は xlSheetVisible）。選ぶ画面では、はじめから全部にチェックが付く。
+            sheets = [sheet.Name for sheet in workbook.Worksheets if sheet.Visible == -1]
             return sheets
         finally:
             if workbook is not None:
-                workbook.Close(False)
+                try:
+                    workbook.Close(False)
+                except Exception:
+                    pass
             if app is not None:
-                app.Quit()
+                try:
+                    app.Quit()
+                except Exception:
+                    pass
             if workbook is not None:
                 del workbook
             if app is not None:
@@ -117,16 +124,14 @@ class ExcelBackend:
                 raise RuntimeError(
                     "Excel がプリンターを指定できません。Excel の既定プリンターに切り替えると印刷できます。"
                 )
-            paper_const = _excel_paper_constant(job.paper_size, win32com.client.constants)
+            paper_const = _excel_paper_constant(job.paper_size)
             _assert_excel_paper_matches(workbook, job.excel_sheets, paper_const)
             auto_mode = self._context.settings.excel_orientation_mode
             auto_orientation = auto_mode == "auto" or (auto_mode == "ask" and job.excel_auto_orientation)
             if job.excel_sheets:
-                for name in job.excel_sheets:
-                    try:
-                        sheet = workbook.Worksheets(name)
-                    except Exception as exc:
-                        raise RuntimeError(f"シートが見つかりません: {name}") from exc
+                # 先に全部そろえる。印刷しながら探すと、無いシートに着く前の分だけ紙に出て、やり直すと二重になる。
+                sheets = [_find_sheet(workbook, name) for name in job.excel_sheets]
+                for sheet in sheets:
                     if paper_const is not None:
                         sheet.PageSetup.PaperSize = paper_const
                     if auto_orientation:
@@ -145,10 +150,17 @@ class ExcelBackend:
         finally:
             if default_changed and default_before:
                 set_default_printer(default_before)
+            # 閉じるときのエラーで、出た印刷を「失敗」にしたり、見えない Excel を残したりしない。
             if workbook is not None:
-                workbook.Close(False)
+                try:
+                    workbook.Close(False)
+                except Exception:
+                    pass
             if app is not None:
-                app.Quit()
+                try:
+                    app.Quit()
+                except Exception:
+                    pass
             if workbook is not None:
                 del workbook
             if app is not None:
@@ -165,15 +177,20 @@ def _wait_for_print_queue(app) -> None:
             time.sleep(0.1)
 
 
+def _find_sheet(workbook, name: str):
+    try:
+        return workbook.Worksheets(name)
+    except Exception as exc:
+        raise RuntimeError(f"シートが見つかりません: {name}") from exc
+
+
 def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: int | None) -> None:
     if paper_const is None:
         return
-    sheets = sheet_names or [sheet.Name for sheet in workbook.Worksheets]
+    # 隠したシートは紙に出ない。その用紙が違うと断られても、利用者には見えず、直しようがない。
+    sheets = sheet_names or [sheet.Name for sheet in workbook.Worksheets if sheet.Visible == -1]
     for name in sheets:
-        try:
-            sheet = workbook.Worksheets(name)
-        except Exception as exc:
-            raise RuntimeError(f"シートが見つかりません: {name}") from exc
+        sheet = _find_sheet(workbook, name)
         try:
             current = int(sheet.PageSetup.PaperSize)
         except Exception as exc:
@@ -182,26 +199,10 @@ def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: i
             raise RuntimeError(f"Excel の用紙サイズが選択したサイズと一致しません。 (シート: {name})")
 
 
-def _excel_paper_constant(name: str, constants) -> int | None:
-    if not name:
-        return None
-    normalized = name.replace(" ", "").replace("-", "").upper()
-    mapping = {
-        "A3": ["xlPaperA3"],
-        "A4": ["xlPaperA4"],
-        "A5": ["xlPaperA5"],
-        "B4": ["xlPaperB4"],
-        "B5": ["xlPaperB5", "xlPaperB5JIS"],
-        "LETTER": ["xlPaperLetter"],
-        "LEGAL": ["xlPaperLegal"],
-    }
-    for key, candidates in mapping.items():
-        if key in normalized:
-            for candidate in candidates:
-                value = getattr(constants, candidate, None)
-                if value is not None:
-                    return value
-    return None
+def _excel_paper_constant(name: str) -> int | None:
+    # XlPaperSize の番号。win32com.client.constants から名前（xlPaperA4 など）で引けるのは、makepy を動かした PC だけ。
+    numbers = {"A3": 8, "A4": 9, "A5": 11, "B4": 12, "B5": 13, "LETTER": 1, "LEGAL": 5}
+    return numbers.get(normalize_name(name))
 
 
 def _apply_sheet_centering(sheet) -> None:
@@ -215,8 +216,19 @@ def _apply_sheet_centering(sheet) -> None:
         pass
 
 
+def printed_range(sheet):
+    """紙に出る範囲。印刷範囲が決めてあれば、そこだけ。"""
+    try:
+        area = sheet.PageSetup.PrintArea
+        if area:
+            return sheet.Range(area)
+    except Exception:
+        pass
+    return sheet.UsedRange
+
+
 def _suggest_sheet_orientation(sheet, constants) -> int:
-    used = sheet.UsedRange
+    used = printed_range(sheet)
     width = float(used.Width)
     height = float(used.Height)
     if width > height * 1.05:

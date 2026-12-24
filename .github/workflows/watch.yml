@@ -1,0 +1,114 @@
+name: Watch
+
+# 毎日の見張り。**誰もコードを触っていない日に壊れるもの** を調べ、見つけたら Issue を立て、直ったら閉じる。
+#
+#   vulnerabilities   main と、公開中の最新の版の依存に、新しい脆弱性が見つかっていないか。Inno Setup の新しい版
+#   updates           公開中のアプリを入れて、いまも更新を最後まで取ってこられるか
+#   weekly            月曜だけ。main の CI と CodeQL を始める（runner や道具のほうが変わって、ビルドできなくなっていないか）。
+#                     その結果は、次の日からの vulnerabilities が見る
+#
+# 中身と、Issue の書き方は tools/watch.py。
+#
+# **GitHub は、60 日のあいだ動きの無い公開リポジトリの schedule を止める**（メールが来る。Actions の画面から戻せる）。
+# push で動く検査まで巻き込まれないように、schedule はここにだけ書く。止まっているあいだも、Dependabot alerts
+# （リポジトリの設定）の知らせは届く。だから両方を入れてある。
+on:
+  schedule:
+    # 毎日 7:00（日本時間。UTC の 22:00）。
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerabilities:
+    name: known vulnerabilities in main and in the latest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      # 週に 1 回の検査の結果を読む。
+      actions: read
+    steps:
+      - name: Check out (with tags, to read the lock file of the latest release)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the tools
+        run: pip install -q --require-hashes -r tools/requirements.lock
+
+      - name: Look for known vulnerabilities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m tools.watch vulnerabilities
+
+      - name: Look for a new version of Inno Setup
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m tools.watch inno-setup
+
+      - name: Look at the last weekly check of main
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m tools.watch weekly
+
+  updates:
+    name: the published app can still update itself
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the published version and let it look for updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
+        run: python -m tools.watch updates
+
+  weekly:
+    name: start CI and CodeQL for main (Mondays)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # ほかの workflow を始める。
+      actions: write
+    steps:
+      - name: Start them
+        # 手で回したときは、曜日によらず始める。公開はしない（承認の依頼が、身に覚えのない日に来ないように）。
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(TZ=Asia/Tokyo date +%u)" != 1 ]; then
+            echo "not Monday"
+            exit 0
+          fi
+          gh workflow run ci.yml --ref main -f only_check=true
+          gh workflow run codeql.yml --ref main

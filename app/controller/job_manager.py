@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import List
 
@@ -49,10 +50,12 @@ class JobManager(QtCore.QObject):
     def add_files(self, file_paths: List[str]) -> None:
         added = False
         added_jobs: List[PrintJob] = []
+        known = {os.path.normcase(job.file_path) for job in self._jobs}
         for path in file_paths:
             normalized = str(Path(path))
-            if any(job.file_path == normalized for job in self._jobs):
+            if os.path.normcase(normalized) in known:
                 continue
+            known.add(os.path.normcase(normalized))
             file_type = self._detect_file_type(normalized)
             if file_type == FileType.UNKNOWN:
                 continue
@@ -71,6 +74,16 @@ class JobManager(QtCore.QObject):
         if added:
             self.jobs_changed.emit()
             self._queue_page_counts(added_jobs)
+
+    def add_dropped(self, paths: List[str]) -> None:
+        """一覧に落とされたものを足す。フォルダーは、中のファイルにして足す。"""
+        files: List[str] = []
+        for path in paths:
+            if Path(path).is_dir():
+                files += [str(item) for item in Path(path).glob("**/*") if item.is_file()]
+            else:
+                files.append(path)
+        self.add_files(files)
 
     def add_folder(self, folder_path: str, recursive: bool = True) -> None:
         folder = Path(folder_path)
@@ -153,6 +166,13 @@ class JobManager(QtCore.QObject):
         self._jobs = [job for job in self._jobs if job.id not in ids]
         if len(self._jobs) != before:
             self.jobs_changed.emit()
+            worker = self._page_count_worker
+            if worker and worker.isRunning():
+                # 消したファイルを、裏で開き続けない。いまの数え上げは止めて、残りだけを数え直す。
+                worker.requestInterruption()
+                self._pending_page_count = []
+                waiting = [job for job in self._jobs if job.page_count is None and not job.page_count_failed]
+                self._queue_page_counts(waiting)
 
     def set_job_printer(self, job_id: str, printer_name: str) -> None:
         job = self.find_job_by_id(job_id)
@@ -167,8 +187,8 @@ class JobManager(QtCore.QObject):
         if not job:
             return
         job.excel_sheets = list(sheet_names)
-        self.job_updated.emit(job_id)
         self._queue_page_counts([job])
+        self.job_updated.emit(job_id)
 
     def list_excel_sheets(self, file_path: str) -> list[str]:
         backend = ExcelBackend(self._context)
@@ -192,37 +212,26 @@ class JobManager(QtCore.QObject):
     def get_enabled_jobs(self) -> List[PrintJob]:
         return [job for job in self._jobs if job.enabled]
 
-    def reset_failed_jobs(self) -> None:
-        updated = False
-        for job in self._jobs:
-            if job.status == JobStatus.FAILED:
-                job.status = JobStatus.WAITING
-                job.message = ""
-                job.summary = ""
-                updated = True
-        if updated:
-            self.jobs_changed.emit()
-
     @staticmethod
     def _summarize_message(message: str) -> str:
         text = message.lower()
         if ("pymupdf" in text or "fitz" in text) and ("必要" in message or "required" in text):
-            return "PDF 印刷に必要な部品が見つかりません。"
+            return t("fail_pdf_part")
         if "pywin32" in text or "win32com" in text:
-            return "Office 印刷に必要な部品が見つかりません。"
-        if "用紙サイズ" in message or "paper size" in text:
+            return t("fail_office_part")
+        if any(word in text for word in ("用紙サイズ", "paper size", "용지 크기", "纸张尺寸")):
             if "一致" in message or "match" in text:
-                return "用紙サイズが一致しません。"
-            if "対応" in message or "support" in text:
-                return "プリンターが用紙サイズに対応していません。"
-            return "用紙サイズに問題があります。"
+                return t("fail_paper_mismatch")
+            if any(word in text for word in ("対応", "support", "지원", "支持")):
+                return t("fail_paper_unsupported")
+            return t("fail_paper")
         if "ファイルが見つかりません" in message or "file not found" in text:
-            return "ファイルが見つかりません。"
-        if "printer" in text or "プリンター" in message:
-            return "プリンターに接続できません。"
-        if "access is denied" in text or "権限" in message:
-            return "権限が足りません。"
-        return "印刷に失敗しました。"
+            return t("fail_file_missing")
+        if "denied" in text or "アクセスが拒否" in message or "権限" in message:
+            return t("fail_permission")
+        if any(word in text for word in ("プリンター", "printer", "프린터", "打印机")):
+            return t("fail_printer")
+        return t("msg_print_failed")
 
     def apply_rules(self, force: bool = False) -> None:
         for job in self._jobs:
@@ -339,7 +348,6 @@ class JobManager(QtCore.QObject):
                 revision=job.page_count_revision,
             )
             self._pending_page_count.append(request)
-            self.job_updated.emit(job.id)
         self._start_page_count_worker()
 
     def _start_page_count_worker(self) -> None:
@@ -373,12 +381,19 @@ class JobManager(QtCore.QObject):
         self.job_updated.emit(job_id)
 
     def _on_page_count_finished(self) -> None:
+        # この知らせは遅れて届く。その間に次の数え上げが始まっていたら、手放してはいけない
+        # （動いているスレッドを捨てると、Qt がアプリごと落とす）。
+        worker = self._page_count_worker
+        if worker and worker.isRunning():
+            return
         self._page_count_worker = None
         if self._pending_page_count:
             self._start_page_count_worker()
 
     @staticmethod
     def _detect_file_type(file_path: str) -> FileType:
+        if Path(file_path).name.startswith("~$"):  # 開いている Office のファイルの隣にできる目印。書類ではない
+            return FileType.UNKNOWN
         ext = Path(file_path).suffix.lower()
         if ext == ".pdf":
             return FileType.PDF

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import unicodedata
 from typing import Dict
 
 from PySide6 import QtCore, QtWidgets
 
-from app.model.print_job import DuplexMode
-from app.i18n import t, language_label, LANGUAGES, current_language
+from app.backend.paper_utils import is_supported_name
+from app.i18n import t, LANGUAGES, current_language
 
 
 class SettingsPanel(QtWidgets.QWidget):
@@ -36,7 +37,7 @@ class SettingsPanel(QtWidgets.QWidget):
         # Prevent the settings panel from being compressed too small
         self.setMinimumWidth(280)
         self.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Expanding)
-        
+
         # Create scroll area for vertical scrolling
         scroll_area = QtWidgets.QScrollArea(self)
         scroll_area.setWidgetResizable(True)
@@ -44,7 +45,7 @@ class SettingsPanel(QtWidgets.QWidget):
         scroll_area.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
         scroll_area.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll_area.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        
+
         # Create content widget that will be scrollable
         content_widget = QtWidgets.QWidget()
         # Set minimum width to prevent horizontal overflow
@@ -187,16 +188,16 @@ class SettingsPanel(QtWidgets.QWidget):
         layout.addWidget(self.theme_group)
         layout.addWidget(self.update_group)
         layout.addStretch(1)
-        
+
         # Set content widget to scroll area
         scroll_area.setWidget(content_widget)
-        
+
         # Set scroll area as main layout
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         main_layout.addWidget(scroll_area)
-        
+
         # Store scroll area reference for potential future use
         self._scroll_area = scroll_area
         self._content_widget = content_widget
@@ -225,9 +226,22 @@ class SettingsPanel(QtWidgets.QWidget):
         self.rules_table.doubleClicked.connect(self._on_rule_double_clicked)
         self.rule_add_button.clicked.connect(self._on_rule_add)
         self.rule_remove_button.clicked.connect(self._on_rule_remove)
+        for box in (*self.findChildren(QtWidgets.QSpinBox), *self.findChildren(QtWidgets.QComboBox)):
+            self._leave_wheel_to_panel(box)
 
         # Don't call retranslate() here - it will be called by MainWindow._apply_language()
         # after settings are loaded to avoid layout issues on first startup
+
+    def _leave_wheel_to_panel(self, box: QtWidgets.QWidget) -> None:
+        """数や選択肢の上でホイールを回したら、値を変えず、フォーカスも移さずに、画面を送る。"""
+        box.setFocusPolicy(QtCore.Qt.StrongFocus)
+        box.installEventFilter(self)
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.Wheel:
+            event.ignore()  # 「受け取らなかった」と返すと、親（送る画面）に届く。
+            return True
+        return super().eventFilter(watched, event)
 
     def retranslate(self) -> None:
         self.printer_group.setTitle(t("settings_printer_group"))
@@ -351,18 +365,27 @@ class SettingsPanel(QtWidgets.QWidget):
         language_mode: str,
         update_check_enabled: bool,
         auto_update_enabled: bool,
+        updates_managed: bool = False,
     ) -> None:
-        with QtCore.QSignalBlocker(self.use_default_radio), QtCore.QSignalBlocker(self.select_printer_radio), \
-                QtCore.QSignalBlocker(self.copies_spin), QtCore.QSignalBlocker(self.duplex_combo), \
-                QtCore.QSignalBlocker(self.excel_orientation_combo), QtCore.QSignalBlocker(self.theme_combo), \
-                QtCore.QSignalBlocker(self.language_combo), QtCore.QSignalBlocker(self.update_check_box), \
-                QtCore.QSignalBlocker(self.auto_update_box), QtCore.QSignalBlocker(self.pdf_auto_rotate_check), \
-                QtCore.QSignalBlocker(self.pdf_center_check), QtCore.QSignalBlocker(self.pdf_warn_clip_check), \
-                QtCore.QSignalBlocker(self.pdf_scale_mode_combo):
+        with (
+            QtCore.QSignalBlocker(self.use_default_radio),
+            QtCore.QSignalBlocker(self.select_printer_radio),
+            QtCore.QSignalBlocker(self.copies_spin),
+            QtCore.QSignalBlocker(self.duplex_combo),
+            QtCore.QSignalBlocker(self.excel_orientation_combo),
+            QtCore.QSignalBlocker(self.theme_combo),
+            QtCore.QSignalBlocker(self.language_combo),
+            QtCore.QSignalBlocker(self.update_check_box),
+            QtCore.QSignalBlocker(self.auto_update_box),
+            QtCore.QSignalBlocker(self.pdf_auto_rotate_check),
+            QtCore.QSignalBlocker(self.pdf_center_check),
+            QtCore.QSignalBlocker(self.pdf_warn_clip_check),
+            QtCore.QSignalBlocker(self.pdf_scale_mode_combo),
+        ):
             self.use_default_radio.setChecked(use_default)
             self.select_printer_radio.setChecked(not use_default)
             self.select_printer_button.setEnabled(not use_default)
-            self._update_printer_button(use_default, selected_printer, default_printer)
+            self.update_printer_button(use_default, selected_printer, default_printer)
             self.copies_spin.setValue(copies)
 
             duplex_index = self.duplex_combo.findData(duplex)
@@ -391,14 +414,21 @@ class SettingsPanel(QtWidgets.QWidget):
 
             self.update_check_box.setChecked(update_check_enabled)
             self.auto_update_box.setChecked(auto_update_enabled)
+        # 会社が更新を配っているパソコンでは、ここを変えても何も起きない。
+        self.update_group.setEnabled(not updates_managed)
+        self.update_group.setToolTip(t("msg_update_managed") if updates_managed else "")
 
     def set_paper_sizes(self, sizes: list[str], current: str, enabled: bool, tooltip: str = "") -> None:
         with QtCore.QSignalBlocker(self.paper_combo):
             self.paper_combo.clear()
             self.paper_combo.addItem(t("paper_size_default"), "")
+            # 一覧を返さないプリンター（電源が切れている）でも、効いている用紙は見せる。
+            sizes = sizes or ([current] if current else [])
             for name in sizes:
                 self.paper_combo.addItem(name, name)
             index = self.paper_combo.findData(current)
+            if index < 0:  # 同じ紙でも、プリンターごとに書き方が違う（「A4」と「A4 210 x 297 mm」）
+                index = next((row for row, name in enumerate(sizes, 1) if is_supported_name(current, [name])), -1)
             if index >= 0:
                 self.paper_combo.setCurrentIndex(index)
             else:
@@ -421,13 +451,14 @@ class SettingsPanel(QtWidgets.QWidget):
         # Clear existing rows safely to avoid recursion
         while self.rules_table.rowCount() > 0:
             self.rules_table.removeRow(0)
-        
+
         for row, (ext, rule) in enumerate(sorted(rules.items())):
             self.rules_table.insertRow(row)
             ext_item = QtWidgets.QTableWidgetItem(ext)
             ext_item.setFlags(ext_item.flags() & ~QtCore.Qt.ItemIsEditable)
             self.rules_table.setItem(row, 0, ext_item)
             combo = QtWidgets.QComboBox()
+            self._leave_wheel_to_panel(combo)
             combo.addItem(t("label_auto"), "")
             for name in self._printers:
                 combo.addItem(name, name)
@@ -442,9 +473,7 @@ class SettingsPanel(QtWidgets.QWidget):
             if auto_printer_label:
                 combo.setToolTip(t("rules_auto_tooltip_fmt", printer=auto_printer_label))
             combo.currentTextChanged.connect(
-                lambda _text, ext=ext, combo=combo: self.rule_printer_changed.emit(
-                    ext, str(combo.currentData() or "")
-                )
+                lambda _text, ext=ext, combo=combo: self.rule_printer_changed.emit(ext, str(combo.currentData() or ""))
             )
             self.rules_table.setCellWidget(row, 1, combo)
 
@@ -469,7 +498,7 @@ class SettingsPanel(QtWidgets.QWidget):
         # The owner (MainWindow) will handle language change and retranslation
         self.language_changed.emit(mode)
 
-    def _update_printer_button(self, use_default: bool, selected_printer: str, default_printer: str) -> None:
+    def update_printer_button(self, use_default: bool, selected_printer: str, default_printer: str) -> None:
         if use_default:
             label = default_printer or "-"
             self.select_printer_button.setText(t("printer_button_default_fmt", label=label))
@@ -515,6 +544,8 @@ class SettingsPanel(QtWidgets.QWidget):
         )
         if not ok:
             return
+        # 「*.pdf」や全角の「ＰＤＦ」と打つ人もいる。そのまま足すと、どのファイルにも当たらないルールが黙って残る。
+        text = unicodedata.normalize("NFKC", text).replace("*", "")
         ext = text.strip().lower()
         if not ext:
             return

@@ -4,36 +4,77 @@
 
 ---
 
-## ビルド・実行方法
+## 用意するもの
+
+- Windows 10（1809 以降）か 11 の 64 ビット版
+- Python 3.13
+- PowerShell 7（pwsh）。Windows にはじめから入っている Windows PowerShell では、「スクリプトの実行が無効」と出て動かない
+- Excel・Word・PowerPoint の印刷を試すなら Microsoft Office
+- インストーラーを作るなら [Inno Setup 7](https://jrsoftware.org/isdl.php)（使う版は
+  [scripts/ci/install-inno-setup.ps1](../scripts/ci/install-inno-setup.ps1) に書いてある）
+
+---
+
+## 動かす
 
 ```powershell
-# 仮想環境作成・有効化
+# はじめの 1 回
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-
-# 依存パッケージインストール
 pip install -r requirements.txt
 
-# アプリ起動
+# アプリを起動
 python -m app.main
+```
 
-# PyInstallerでexe化
-python -m PyInstaller RakuPrint.spec --noconfirm
+## テスト
 
-# インストーラー作成（Inno Setup 6必要）
+```powershell
+python -m unittest discover -s tests -t .
+```
+
+CI と同じ検査を手元で回す方法は [CI.ja.md の 3.](CI.ja.md#3-手元で同じ検査を回す)。
+
+## exe とインストーラーを作る
+
+```powershell
 .\scripts\build.ps1
+```
+
+`dist/RakuPrint/` に exe、`installer_output/` にインストーラーができる。**配るのは、CI が作ったものだけ**
+（[RELEASE.ja.md](RELEASE.ja.md)）。
+
+作ったインストーラーを自分のパソコンで試すと、入っている本物に上書きしてしまう。並べて入れる方法は
+[scripts/smoke-test.ps1](../scripts/smoke-test.ps1) の先頭にある。
+
+アプリの中からの更新を、手元で最後まで試すとき（使い捨ての版を 2 つ作り、会社のプロキシの模型を通して更新する。窓が
+2 分ほど出る）:
+
+```powershell
+python -m e2e.trial "$env:TEMP\rakuprint-trial" --trust-unknown-ca
+$env:RAKUPRINT_TRIAL = "$env:TEMP\rakuprint-trial"
+python -m unittest e2e.test_in_app_update -v
 ```
 
 ---
 
-## 設定ファイル
-- app/config/user_settings.json：ユーザー設定（プリンター、部数、両面、テーマ、言語）
-- app/config/rules.json：拡張子ごとのプリンター自動選択ルール
-- app/logging/app.log：アプリログ
+## ファイルの置き場
+
+| | ソースから動かしたとき | インストールしたもの |
+|---|---|---|
+| 設定（プリンター、部数、両面、テーマ、言語） | `app/config/user_settings.json` | `%LOCALAPPDATA%\RakuPrint\config\user_settings.json` |
+| 拡張子ごとのプリンターの決まり | `app/config/rules.json` | `%LOCALAPPDATA%\RakuPrint\config\rules.json` |
+| 記録 | `app/logging/app.log` | `%LOCALAPPDATA%\RakuPrint\logging\app.log` |
+
+どれも、無ければアプリが作る。プリンターやファイルの名前が入るので、リポジトリには入れない（`.gitignore`）。
 
 ---
 
----
+## 次に読むもの
 
-## 開発・貢献
-Pull Request歓迎。Issueで要望・バグ報告も受付。
+| | |
+|---|---|
+| [ARCHITECTURE.ja.md](ARCHITECTURE.ja.md) | 中の作り |
+| [CI.ja.md](CI.ja.md) | 自動の検査。落ちたときにすること |
+| [RELEASE.ja.md](RELEASE.ja.md) | 新しい版の出し方。署名の鍵 |
+| [CONTRIBUTING.ja.md](../CONTRIBUTING.ja.md) | 直しを送ってくださる方へ |

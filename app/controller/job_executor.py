@@ -6,11 +6,33 @@ from PySide6 import QtCore
 
 from app.app_context import AppContext
 from app.controller.job_manager import JobManager
-from app.model.print_job import PrintJob, FileType, JobStatus
-from app.backend.pdf_backend import PdfBackend
+from app.i18n import t
+from app.model.print_job import DuplexMode, PrintJob, FileType, JobStatus
+from app.backend.pdf_backend import PdfBackend, PrintCancelled
 from app.backend.word_backend import WordBackend
 from app.backend.excel_backend import ExcelBackend
 from app.backend.ppt_backend import PptBackend
+
+
+def _unused_setting(job: PrintJob) -> str:
+    """頼まれたのに、紙に効かなかった設定。Office には両面を、PowerPoint には用紙も、頼む口が無い。"""
+    notes = []
+    if job.duplex != DuplexMode.OFF and job.file_type != FileType.PDF:
+        duplex = t("duplex_long" if job.duplex == DuplexMode.LONG_EDGE else "duplex_short")
+        notes.append(t("note_duplex_office", duplex=duplex))
+    if job.paper_size and job.file_type == FileType.PPT:
+        notes.append(t("note_paper_powerpoint", paper=job.paper_size))
+    return "\n".join(notes)
+
+
+def _error_text(exc: Exception) -> str:
+    """利用者に見せる理由。COM のエラーは、そのままだと番号とかっこの列になるので、中にある文を取り出す。"""
+    if not hasattr(exc, "hresult"):
+        return str(exc) or "予期しないエラーが発生しました。"
+    if exc.hresult in (-2147221005, -2147221164):  # CO_E_CLASSSTRING, REGDB_E_CLASSNOTREG
+        return "このファイルを印刷する Office のアプリが、この PC に入っていません。"
+    details = exc.excepinfo
+    return ((details and details[2]) or exc.strerror or str(exc)).strip()
 
 
 class JobExecutor(QtCore.QThread):
@@ -36,9 +58,11 @@ class JobExecutor(QtCore.QThread):
         self._cancel_requested = True
 
     def run(self) -> None:
-        jobs = self._jobs_override if self._jobs_override is not None else [
-            job for job in self._job_manager.jobs() if job.enabled
-        ]
+        jobs = (
+            self._jobs_override
+            if self._jobs_override is not None
+            else [job for job in self._job_manager.jobs() if job.enabled]
+        )
         total = len(jobs)
         completed = 0
         cancelled = False
@@ -63,10 +87,13 @@ class JobExecutor(QtCore.QThread):
                     self._logger.info("Paper size: %s", job.paper_size)
                 backend = self._resolve_backend(job)
                 backend.print(job)
-                self.job_status.emit(job.id, JobStatus.SUCCESS, "")
+                self.job_status.emit(job.id, JobStatus.SUCCESS, _unused_setting(job))
+            except PrintCancelled as exc:
+                cancelled = True
+                self.job_status.emit(job.id, JobStatus.CANCELLED, str(exc))
             except Exception as exc:
                 self._logger.exception("Print failed for %s", job.file_path)
-                message = str(exc) or "予期しないエラーが発生しました。"
+                message = _error_text(exc)
                 self.job_status.emit(job.id, JobStatus.FAILED, message)
                 self.job_failed.emit(job.id)
             finally:
@@ -77,7 +104,9 @@ class JobExecutor(QtCore.QThread):
 
     def _resolve_backend(self, job: PrintJob):
         if job.file_type == FileType.PDF:
-            return PdfBackend(self._context)
+            backend = PdfBackend(self._context)
+            backend.should_stop = lambda: self._cancel_requested
+            return backend
         if job.file_type == FileType.WORD:
             return WordBackend(self._context)
         if job.file_type == FileType.EXCEL:

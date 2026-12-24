@@ -23,8 +23,8 @@ installer_output/
 *.swp
 *.swo
 
-# App runtime files
-app/config/user_settings.json
+# App runtime files（ソースから動かしたときに書かれる。プリンターの名前などが入る）
+app/config/
 app/logging/*.log
 
 # OS files

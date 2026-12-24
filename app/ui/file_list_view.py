@@ -85,12 +85,8 @@ class JobTableModel(QtCore.QAbstractTableModel):
     def flags(self, index: QtCore.QModelIndex):
         if not index.isValid():
             return QtCore.Qt.ItemIsDropEnabled
-        flags = (
-            QtCore.Qt.ItemIsSelectable
-            | QtCore.Qt.ItemIsEnabled
-            | QtCore.Qt.ItemIsDragEnabled
-            | QtCore.Qt.ItemIsDropEnabled
-        )
+        # 行そのものには落とせないと答える。落とせると言うと、Qt は「どの行の前か」を教えてくれない。
+        flags = QtCore.Qt.ItemIsSelectable | QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsDragEnabled
         if index.column() == 0:
             flags |= QtCore.Qt.ItemIsUserCheckable
         return flags
@@ -100,7 +96,8 @@ class JobTableModel(QtCore.QAbstractTableModel):
             return False
         if index.column() == 0 and role == QtCore.Qt.CheckStateRole:
             job = self._job_manager.get_job(index.row())
-            enabled = value == QtCore.Qt.Checked
+            # キーボードからは、列挙型ではなく数（2）で来る。
+            enabled = value in (QtCore.Qt.Checked, QtCore.Qt.Checked.value)
             self._job_manager.set_job_enabled(job.id, enabled)
             return True
         return False
@@ -115,7 +112,7 @@ class JobTableModel(QtCore.QAbstractTableModel):
         mime_data = QtCore.QMimeData()
         rows = sorted({index.row() for index in indexes})
         if rows:
-            mime_data.setData(self.mimeTypes()[0], str(rows[0]).encode("utf-8"))
+            mime_data.setData(self.mimeTypes()[0], ",".join(map(str, rows)).encode("utf-8"))
         return mime_data
 
     def dropMimeData(
@@ -130,16 +127,26 @@ class JobTableModel(QtCore.QAbstractTableModel):
             return True
         if not data.hasFormat(self.mimeTypes()[0]):
             return False
-        source_row = int(bytes(data.data(self.mimeTypes()[0])).decode("utf-8"))
+        rows = bytes(data.data(self.mimeTypes()[0])).decode("utf-8").split(",")
+        job_ids = [self._job_manager.get_job(int(source_row)).id for source_row in rows]
         destination_row = row
         if destination_row == -1:
             destination_row = self.rowCount()
-        if destination_row > source_row:
-            destination_row -= 1
-        if destination_row == source_row:
-            return False
-        self._job_manager.move_job(source_row, destination_row)
-        return True
+        moved = False
+        # 知らせるのは、全部動かしてから 1 回。1 行ごとに表を作り直すと、100 行を動かすだけで、画面が何分も固まる。
+        with QtCore.QSignalBlocker(self._job_manager):
+            # 上の行から順に、前に入れた行のすぐ後ろへ入れる（選んだ行どうしの並びは変わらない）。
+            for job_id in job_ids:
+                source_row = [job.id for job in self._job_manager.jobs()].index(job_id)
+                if destination_row > source_row:
+                    destination_row -= 1
+                if destination_row != source_row:
+                    self._job_manager.move_job(source_row, destination_row)
+                    moved = True
+                destination_row += 1
+        if moved:
+            self._job_manager.jobs_changed.emit()
+        return moved
 
     def sort(self, column: int, order: QtCore.Qt.SortOrder = QtCore.Qt.AscendingOrder) -> None:
         descending = order == QtCore.Qt.DescendingOrder
@@ -304,15 +311,14 @@ class FileListView(QtWidgets.QTableView):
         self.setDragEnabled(True)
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QtWidgets.QAbstractItemView.DragDrop)
+        # 表の既定は「上書き」。並べ替えたあとに、Qt が元の行の中身（チェック）を消しに来る。
+        self.setDragDropOverwriteMode(False)
         self.setDefaultDropAction(QtCore.Qt.MoveAction)
         self.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.setSelectionMode(QtWidgets.QAbstractItemView.MultiSelection)
         self.setAlternatingRowColors(True)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
-        self.setEditTriggers(
-            QtWidgets.QAbstractItemView.SelectedClicked
-            | QtWidgets.QAbstractItemView.DoubleClicked
-        )
+        self.setEditTriggers(QtWidgets.QAbstractItemView.SelectedClicked | QtWidgets.QAbstractItemView.DoubleClicked)
 
         self._model = JobTableModel(job_manager)
         self.setModel(self._model)
@@ -331,6 +337,13 @@ class FileListView(QtWidgets.QTableView):
         self.customContextMenuRequested.connect(self._on_context_menu)
         header.sectionResized.connect(self._on_section_resized)
         self._job_manager.jobs_changed.connect(self._on_jobs_changed)
+        # 一覧が変わると、表は作り直され、選択が消える。選んであった行（の仕事）を、選び直しておく。
+        self._remembered_ids: list[str] = []
+        self.selectionModel().selectionChanged.connect(self._remember_selection)
+        self._model.modelReset.connect(lambda: self._restore_selection(self._remembered_ids))
+
+    def _remember_selection(self, *_args) -> None:
+        self._remembered_ids = self._selected_job_ids()
 
     def retranslate(self) -> None:
         self._model.retranslate()
@@ -351,15 +364,22 @@ class FileListView(QtWidgets.QTableView):
         finally:
             self._suppress_width_signal = False
 
+    @staticmethod
+    def _accept_files(event: QtGui.QDropEvent) -> None:
+        # 受け取るのは写しだけ。Shift を押したままだと、Windows は「移動」を勧めてくる。そう答えると、エクスプローラーは
+        # 渡し終えたものとして、元のファイルを消す。「移動」しかできないもの（ごみ箱の中のファイル）は断る。
+        event.setDropAction(QtCore.Qt.CopyAction)
+        event.setAccepted(event.dropAction() != QtCore.Qt.MoveAction)
+
     def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
-            event.acceptProposedAction()
+            self._accept_files(event)
         else:
             super().dragEnterEvent(event)
 
     def dragMoveEvent(self, event: QtGui.QDragMoveEvent) -> None:
         if event.mimeData().hasUrls():
-            event.acceptProposedAction()
+            self._accept_files(event)
         else:
             super().dragMoveEvent(event)
 
@@ -371,9 +391,11 @@ class FileListView(QtWidgets.QTableView):
                     paths.append(url.toLocalFile())
             if paths:
                 self.files_dropped.emit(paths)
-            event.acceptProposedAction()
+            self._accept_files(event)
         else:
-            super().dropEvent(event)
+            # QTableView の並べ替えは moveRows のあるモデル向けで、選んだ行のうち、もう場所の合っている行があると、
+            # 残りを動かさずに終わる。その手前の、dropMimeData に渡すほうを使う。
+            QtWidgets.QAbstractItemView.dropEvent(self, event)
 
     def _on_double_click(self, index: QtCore.QModelIndex) -> None:
         if not index.isValid():
@@ -387,6 +409,12 @@ class FileListView(QtWidgets.QTableView):
             return
         self._auto_resize_columns = False
         self._column_width_timer.start()
+
+    def flush_column_widths(self) -> None:
+        """動かしたばかりで、まだ知らせていない幅があれば、今すぐ知らせる（アプリを閉じるとき）。"""
+        if self._column_width_timer.isActive():
+            self._column_width_timer.stop()
+            self._emit_column_widths()
 
     def _emit_column_widths(self) -> None:
         widths = [self.columnWidth(i) for i in range(self._model.columnCount())]
@@ -404,6 +432,13 @@ class FileListView(QtWidgets.QTableView):
             QtCore.QTimer.singleShot(0, self._resize_columns_to_contents)
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        if event.button() == QtCore.Qt.RightButton:
+            index = self.indexAt(event.position().toPoint())
+            if index.isValid() and not self.selectionModel().isRowSelected(index.row()):
+                # 選んでいない行の上なら、その行のメニューにする（エクスプローラーと同じ）。
+                self.selectionModel().select(
+                    index, QtCore.QItemSelectionModel.ClearAndSelect | QtCore.QItemSelectionModel.Rows
+                )
         if event.button() == QtCore.Qt.LeftButton:
             pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
             index = self.indexAt(pos)
@@ -529,7 +564,7 @@ class FileListView(QtWidgets.QTableView):
             self._job_manager.move_jobs_up(ids)
         else:
             self._job_manager.move_jobs_down(ids)
-        QtCore.QTimer.singleShot(0, lambda ids=ids: self._restore_selection(ids))
+        self.scrollTo(self.currentIndex())
 
     def _restore_selection(self, job_ids: list[str]) -> None:
         if not job_ids:
@@ -538,17 +573,21 @@ class FileListView(QtWidgets.QTableView):
         model = self.selectionModel()
         if model is None:
             return
-        model.clearSelection()
         first_index = None
+        selection = QtCore.QItemSelection()
         for row in range(self._job_manager.job_count()):
             job = self._job_manager.get_job(row)
             if job.id in ids:
                 index = self._model.index(row, 0)
-                model.select(index, QtCore.QItemSelectionModel.Select | QtCore.QItemSelectionModel.Rows)
+                selection.select(index, index)
                 if first_index is None:
                     first_index = index
+        model.select(selection, QtCore.QItemSelectionModel.ClearAndSelect | QtCore.QItemSelectionModel.Rows)
         if first_index is not None:
+            # 見ているところは動かさない。選んだ行まで戻ると、続けて押した印が、別の行に付く。
+            self.setAutoScroll(False)
             model.setCurrentIndex(first_index, QtCore.QItemSelectionModel.NoUpdate)
+            self.setAutoScroll(True)
 
     def _can_move_selected(self) -> tuple[bool, bool]:
         rows = sorted({idx.row() for idx in self.selectionModel().selectedRows()})

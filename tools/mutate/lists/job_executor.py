@@ -1,0 +1,113 @@
+"""一括印刷の進め方。"""
+
+TESTS = ["tests.test_job_executor"]
+P = "app/controller/job_executor.py"
+MUTS = [
+    (
+        "チェックを外したものも印刷する",
+        P,
+        " for job in self._job_manager.jobs() if job.enabled]",
+        " for job in self._job_manager.jobs()]",
+    ),
+    (
+        "選んだものが 0 件なら、全部印刷する",
+        P,
+        "            if self._jobs_override is not None\n",
+        "            if self._jobs_override\n",
+    ),
+    (
+        "渡したあとの一覧の変化に引きずられる",
+        P,
+        "list(jobs_override) if jobs_override is not None else None",
+        "jobs_override",
+    ),
+    (
+        "逆の順に印刷する",
+        P,
+        "        for job in jobs:\n            if self._cancel_requested:",
+        "        for job in reversed(jobs):\n            if self._cancel_requested:",
+    ),
+    ("中止を見ない", P, "            if self._cancel_requested:", "            if False:"),
+    ("中止のボタンが効かない", P, "        self._cancel_requested = True", "        pass"),
+    ("中止しても、残りが「待機」のまま", P, "                self._mark_remaining_as_cancelled(job, jobs)\n", ""),
+    ("中止すると、済んだものまで「中止」になる", P, "        mark = False\n", "        mark = True\n"),
+    (
+        "中止したのに、完了と知らせる",
+        P,
+        "                cancelled = True\n                self._mark",
+        "                self._mark",
+    ),
+    (
+        "最後の 1 件の途中で中止すると、全部出たのに中止と知らせる",
+        P,
+        "self.finished_all.emit(cancelled)",
+        "self.finished_all.emit(self._cancel_requested)",
+    ),
+    ("終わりを知らせない", P, "        self.finished_all.emit(cancelled)", "        pass"),
+    (
+        "失敗したら、そこで止まる",
+        P,
+        "                self.job_failed.emit(job.id)\n",
+        "                self.job_failed.emit(job.id)\n                break\n",
+    ),
+    (
+        "失敗を「完了」にする",
+        P,
+        "self.job_status.emit(job.id, JobStatus.FAILED, message)",
+        "self.job_status.emit(job.id, JobStatus.SUCCESS, message)",
+    ),
+    ("失敗の理由を伝えない", P, "JobStatus.FAILED, message)", 'JobStatus.FAILED, "")'),
+    (
+        "言葉の無い失敗で、空の窓を出す",
+        P,
+        'return str(exc) or "予期しないエラーが発生しました。"',
+        "return str(exc)",
+    ),
+    ("失敗の窓を出さない", P, "                self.job_failed.emit(job.id)\n", ""),
+    (
+        "一覧に理由が届く前に、失敗の窓を出す",
+        P,
+        "                self.job_status.emit(job.id, JobStatus.FAILED, message)\n                self.job_failed.emit(job.id)",
+        "                self.job_failed.emit(job.id)\n                self.job_status.emit(job.id, JobStatus.FAILED, message)",
+    ),
+    ("失敗をログに残さない", P, '                self._logger.exception("Print failed for %s", job.file_path)\n', ""),
+    ("印刷せずに「完了」にする", P, "                backend.print(job)\n", ""),
+    (
+        "Word の書類を Excel に渡す",
+        P,
+        "            return WordBackend(self._context)",
+        "            return ExcelBackend(self._context)",
+    ),
+    ("進み具合が最後まで届かない", P, "                completed += 1\n", ""),
+    ("印刷中と出さない", P, '            self.job_status.emit(job.id, JobStatus.PRINTING, "")\n', ""),
+    (
+        "長い PDF は、途中でキャンセルしても止まらない",
+        P,
+        "backend.should_stop = lambda: self._cancel_requested",
+        "pass",
+    ),
+    (
+        "キャンセルしても、長い PDF が最後まで出る",
+        "app/backend/pdf_backend.py",
+        "                if self.should_stop():\n",
+        "                if False:\n",
+    ),
+    ("途中でやめた PDF を「失敗」にする", P, "except PrintCancelled as exc:", "except ZeroDivisionError as exc:"),
+    ("両面が効かなかったことを黙っている", P, "JobStatus.SUCCESS, _unused_setting(job))", 'JobStatus.SUCCESS, "")'),
+    ("両面で出た PDF にも、効かなかったと言う", P, " and job.file_type != FileType.PDF:", ":"),
+    (
+        "PowerPoint に用紙が効かなかったことを黙っている",
+        P,
+        "    if job.paper_size and job.file_type == FileType.PPT:\n",
+        "    if False:\n",
+    ),
+    ("選んだ用紙で出た Word や PDF にも、効かなかったと言う", P, " and job.file_type == FileType.PPT:", ":"),
+    (
+        "効かなかった両面の種類を、いつも長辺とじと言う",
+        P,
+        '"duplex_long" if job.duplex == DuplexMode.LONG_EDGE else "duplex_short"',
+        '"duplex_long"',
+    ),
+    ("Office のエラーを、番号の列のまま見せる", P, 'if not hasattr(exc, "hresult"):', "if True:"),
+    ("Office のくわしい理由を捨てる", P, "(details and details[2]) or exc.strerror", "exc.strerror"),
+]

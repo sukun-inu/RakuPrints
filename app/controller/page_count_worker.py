@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
+from app.backend.pdf_draw import one_at_a_time
+from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
 from app.model.print_job import FileType
 
 
@@ -26,9 +28,7 @@ class PageCountWorker(QtCore.QThread):
         self._requests = list(requests)
 
     def run(self) -> None:
-        com_needed = any(
-            req.file_type in (FileType.WORD, FileType.EXCEL, FileType.PPT) for req in self._requests
-        )
+        com_needed = any(req.file_type in (FileType.WORD, FileType.EXCEL, FileType.PPT) for req in self._requests)
         com_ready = False
         pythoncom = None
         win32 = None
@@ -54,6 +54,8 @@ class PageCountWorker(QtCore.QThread):
                 constants = win32com.client.constants
 
             for req in self._requests:
+                if self.isInterruptionRequested():
+                    break
                 try:
                     if req.file_type == FileType.PDF:
                         count = _count_pdf(req.file_path)
@@ -79,15 +81,14 @@ class PageCountWorker(QtCore.QThread):
                         if not com_ready:
                             raise RuntimeError("pywin32 is required.")
                         if ppt_app is None:
-                            ppt_app = win32.DispatchEx("PowerPoint.Application")
-                            ppt_app.Visible = False
-                            if hasattr(ppt_app, "DisplayAlerts"):
-                                ppt_app.DisplayAlerts = False
+                            ppt_app, ppt_alerts = start_powerpoint(win32)
                         count = _count_ppt(req.file_path, ppt_app)
                     else:
                         raise RuntimeError("Unsupported file type.")
                 except Exception:
                     self.page_count_failed.emit(req.job_id, req.revision)
+                    # 落ちた Office に聞き続けると、残りが全部「-」になる。次の 1 件は、起こし直して数える。
+                    word_app, excel_app, ppt_app = map(_if_alive, (word_app, excel_app, ppt_app))
                     continue
 
                 self.page_count_ready.emit(req.job_id, count, req.revision)
@@ -111,10 +112,7 @@ class PageCountWorker(QtCore.QThread):
                 except Exception:
                     pass
             if ppt_app is not None:
-                try:
-                    ppt_app.Quit()
-                except Exception:
-                    pass
+                quit_powerpoint(ppt_app, ppt_alerts)
                 try:
                     del ppt_app
                 except Exception:
@@ -127,6 +125,17 @@ class PageCountWorker(QtCore.QThread):
                     pass
 
 
+def _if_alive(app):
+    """まだ動いている Office なら、それを返す。落ちたものは、何を聞いてもエラーになる。"""
+    try:
+        if app is not None:
+            app.Visible
+    except Exception:
+        return None
+    return app
+
+
+@one_at_a_time
 def _count_pdf(file_path: str) -> int:
     try:
         import fitz  # type: ignore
@@ -173,8 +182,13 @@ def _count_excel(file_path: str, app, sheet_names: list[str]) -> int:
     workbook = None
     try:
         workbook = app.Workbooks.Open(file_path, ReadOnly=True)
-        sheets = sheet_names or [sheet.Name for sheet in workbook.Worksheets]
-        total = 0
+        if sheet_names:
+            sheets, total = sheet_names, 0
+        else:
+            # ブックまるごとの印刷で、紙に出るもの。隠したシートは出ない（-1 は xlSheetVisible）。グラフだけのシートは、
+            # Worksheets には入っていないが、1 枚ずつ出る。
+            sheets = [sheet.Name for sheet in workbook.Worksheets if sheet.Visible == -1]
+            total = int(workbook.Charts.Count)
         for name in sheets:
             sheet = workbook.Worksheets(name)
             count = _excel_sheet_pages(sheet)
@@ -217,7 +231,7 @@ def _excel_sheet_pages(sheet) -> int | None:
 def _count_ppt(file_path: str, app) -> int:
     presentation = None
     try:
-        presentation = app.Presentations.Open(file_path, WithWindow=False)
+        presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)
         count = int(presentation.Slides.Count)
     except Exception as exc:
         raise RuntimeError("Failed to read PowerPoint.") from exc

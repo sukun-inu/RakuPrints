@@ -20,6 +20,7 @@ def _require_win32print():
 
 _CACHE_TTL_SECONDS = 60 * 60
 _CACHE_FILE_NAME = "printer_paper_cache.json"
+_DC_PAPERNAMES = 16  # win32con.DC_PAPERNAMES（win32print には無い）
 
 
 def _get_cache_path() -> Path:
@@ -96,7 +97,8 @@ def list_paper_sizes(printer_name: str) -> list[str]:
 
     try:
         win32print = _require_win32print()
-        names = win32print.DeviceCapabilities(printer_name, None, win32print.DC_PAPERNAMES)
+        # ポートに None を渡すと pywin32 が断る。空なら、プリンターの名前だけで Windows が探す。
+        names = win32print.DeviceCapabilities(printer_name, "", _DC_PAPERNAMES)
         if not names:
             return cached_sizes or []
         cleaned = [name.strip() for name in names if name and str(name).strip()]

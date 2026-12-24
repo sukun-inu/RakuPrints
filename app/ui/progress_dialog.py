@@ -49,3 +49,10 @@ class ProgressDialog(QtWidgets.QDialog):
         else:
             self.status_label.setText(t("progress_done"))
         self.cancel_button.setEnabled(False)
+
+    def reject(self) -> None:
+        """Esc と × は、[キャンセル] と同じ。窓だけが消えると、印刷を止める手段が無くなる。"""
+        if self.cancel_button.isEnabled():
+            self.cancel_requested.emit()
+            return
+        super().reject()

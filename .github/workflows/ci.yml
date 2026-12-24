@@ -1,0 +1,160 @@
+name: CI
+
+# 検査の入口。push・プルリクエスト・タグのどれでも、種類ごとの workflow をここから並べて呼ぶ（手でも回せる）。
+#
+#   Version ───────────── 版・ブランチの名前・リリースノートの決まり
+#   Format                整形とロックの差分があれば、直しをブランチに積んで（Autofix）CI を回し直す
+#   Tests                 lint・テスト全部（Windows 2 種）・実行率の下限・変異テスト全部
+#   Build                 インストーラーを作り、入れて・動かして・印刷して・消す（新規と、古い版からの上書き）
+#   Supply chain          依存の既知の脆弱性・workflow 自体の検査
+#   Merge gate            上が全部通ったか。main に入れてよいかは、これ 1 つを見る
+#   Release               main とタグだけ。Merge gate のあと、まだ公開していない版なら、持ち主の承認を待って、上で
+#                         確かめたインストーラーをそのまま GitHub Release に置く（作り直さない）
+#
+# 全体の説明（何がいつ回り、落ちたら何をするか）は docs/CI.ja.md、版の出し方は docs/RELEASE.ja.md。
+#
+# ■ SYCS-Voldemort の CI との違い
+#
+# 形（入口を 1 つにして Merge gate だけを必須にする・Autofix・workflow_dispatch の合否を commit の印にする）は同じ。
+# 違うのは版の持ち方。あちらは main がそのまま本番で、main に入ったものを毎回出す。こちらは版ごとに release/vX.Y.Z を
+# 切り、版ごとのインストーラーを配る。だから、
+#
+#   - release/** への push でも回す（まとめている途中の版も、いつでもインストーラーまでできていること）
+#   - main に入っても、版（app/version.py）が変わっていなければ何も公開しない
+#   - 古い版の系列の直しは、main を通さず、タグ（vX.Y.Z）を push して出せる
+#
+# ■ paths で絞っていない
+#
+# 絞ると、触らなかった側の検査が付かない commit ができる。文書だけの変更でも全部回す。
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+    tags:
+      - "v*"
+  pull_request:
+  # 手で回せるようにしてある（gh workflow run ci.yml --ref <ブランチかタグ>）。
+  # (1) push が通ったのに GitHub が検査を始めないことがある（SYCS-Voldemort で実際に起きた）。
+  # (2) Autofix（format.yml）が、直しを積んだあとに CI を回し直す（workflow のトークンでの push では、検査は始まらないか、
+  #     人が押すのを待つ。workflow_dispatch はその例外で、すぐ始まる）。
+  # (3) 毎週月曜に、毎日の見張り（watch.yml）が main を回す。誰も触っていない間に、runner や道具のほうが変わって
+  #     ビルドできなくなっていないかを、次に急いで直しを出したい日より前に知るため。
+  #
+  # **ここに schedule を書かない。** GitHub は、60 日のあいだ動きの無いリポジトリで、schedule を持つ workflow を止める。
+  # 止まるのが定時の実行だけなのか、push での実行もなのかは、GitHub の説明からは分からない。久しぶりに push した日に
+  # 検査が始まらない、ということが無いように、分けてある。
+  workflow_dispatch:
+    inputs:
+      only_check:
+        description: Only check, never publish
+        type: boolean
+        default: false
+
+# 同じブランチで新しい run が始まったら、古い run を止める。main とタグの run は、1 つずつ別の組にして、止めないし、
+# 待たせない（公開の途中で止めない。前の run が承認を待っているあいだも、次の commit の検査は進む）。
+#
+# きっかけ（event_name）も分けてあるのは、release/** ではプルリクエストと push の 2 つの run が同じ commit に付くため。
+# 同じ組にすると片方がもう片方を止め、止められたほうの Merge gate が「失敗」として残って、main に入れられなくなる。
+concurrency:
+  group: >-
+    ci-${{ github.event_name }}-${{
+    (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id
+    || github.event.pull_request.head.label || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    # 決まりの中身と理由は tools/release.py の policy_problems。
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # 手で回したとき、そのブランチのプルリクエストを探す（situation() の説明）。
+      pull-requests: read
+    steps:
+      - name: Check out (with history, to compare with main and the release branches)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the version, the branch name and the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m tools.release check
+
+  format:
+    name: Format
+    uses: ./.github/workflows/format.yml
+    permissions:
+      # 直しを積む Autofix のため。整形とロックの道具を動かすジョブは、format.yml の中で「読むだけ」に絞ってある。
+      contents: write
+      actions: write
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yml
+
+  supply-chain:
+    name: Supply chain
+    uses: ./.github/workflows/supply-chain.yml
+
+  gate:
+    name: Merge gate
+    # 上の検査が全部通ったか。main のルールセットが求めるのもこれだけなので、ジョブを足したり割ったりしても、needs に
+    # 書いてあれば設定は変わらない（書き忘れは tests/test_workflows.py が落とす）。
+    if: always()
+    needs: [version, format, tests, build, supply-chain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # 下の「commit の印」を付けるため。
+      statuses: write
+    steps:
+      - name: Every check above must have passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+
+      - name: Report the verdict as a commit status (runs started by hand or by Autofix)
+        # 手で回す口から起動した run の検査は、通っていても、プルリクエストの検査には数えられない（GitHub の仕様）。
+        # commit の印（commit status）は commit そのものに付くので、プルリクエストからも見える。
+        if: always() && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$STATE" \
+            -f context="Merge gate" \
+            -f description="CI run $GITHUB_RUN_ID (started by workflow_dispatch): $STATE" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  release:
+    name: Release
+    # 公開するかどうか（もう出ている版か・最新にするか）は release.yml の plan が決める。
+    needs: [gate, build]
+    if: contains(fromJSON('["push", "workflow_dispatch"]'), github.event_name) && !inputs.only_check && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    uses: ./.github/workflows/release.yml
+    with:
+      # 確かめたものと同じファイルを公開すること。
+      fingerprint: ${{ needs.build.outputs.fingerprint }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    secrets:
+      # 値は environment の release にある。ここでは「渡してよい」と言うだけ（理由は release.yml の secrets）。
+      UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}

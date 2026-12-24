@@ -1,0 +1,6 @@
+# zizmor（GitHub Actions の workflow の検査。.github/workflows/supply-chain.yml が回す）の設定。
+rules:
+  self-repository:
+    # 同じリポジトリの workflow は ./.github/... の形で呼ぶ。新しい $/... の書き方は、もう 1 つの検査の actionlint
+    # （1.7.12）がまだ読めない。読めるようになったら、書き換えてこの設定を消す。
+    disable: true

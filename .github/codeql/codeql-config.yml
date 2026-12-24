@@ -1,0 +1,11 @@
+# CodeQL（.github/workflows/codeql.yml）の設定。
+name: RakuPrints CodeQL
+
+# セキュリティに関わるものを、既定より広く調べる。書き方だけの指摘（security-and-quality）は ruff が受け持つ。
+queries:
+  - uses: security-extended
+
+# テストは、偽物の Office や壊れたファイルをわざと使う。配るものには入らない。
+paths-ignore:
+  - "tests/**"
+  - "e2e/**"

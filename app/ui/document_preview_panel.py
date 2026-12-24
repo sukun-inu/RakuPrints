@@ -11,16 +11,21 @@ import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from app.backend.pdf_draw import draw_for_print, one_at_a_time
+from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
 from app.i18n import t
 from app.model.print_job import FileType, PrintJob
 
-
 _IMAGE_CACHE_LIMIT = 120
-_FULLSCREEN_CACHE_LIMIT = 48
-_SCALED_ICON_CACHE_LIMIT = 520
+# 全画面の絵は、4K の画面だと 1 枚で 35 MB ある。
+_FULLSCREEN_CACHE_LIMIT = 8
+# 一度に並ぶのは 8 件で、1 件につき、読み込み中の絵とページの絵の 2 枚。400% に拡大すると、1 枚で 17 MB になる。
+_SCALED_ICON_CACHE_LIMIT = 16
 _BLOB_CACHE_LIMIT_ITEMS = 192
 _BLOB_CACHE_LIMIT_BYTES = 160 * 1024 * 1024
 _BLOB_IMAGE_FORMAT = "PNG"
+# 閉じるときに、描きかけを待つ長さの上限。Office の書き出しは途中で止められず、Word の起動だけで何秒もかかる。
+_CLOSING_WAIT_MS = 30_000
 
 
 class _FirstPageBlobCache:
@@ -123,8 +128,7 @@ class _FirstPageBlobCache:
             self._total_bytes += len(payload)
             self._touch_unlocked(key)
             while self._order and (
-                len(self._order) > _BLOB_CACHE_LIMIT_ITEMS
-                or self._total_bytes > _BLOB_CACHE_LIMIT_BYTES
+                len(self._order) > _BLOB_CACHE_LIMIT_ITEMS or self._total_bytes > _BLOB_CACHE_LIMIT_BYTES
             ):
                 oldest = self._order.pop(0)
                 oldest_blob = self._cache.pop(oldest, None)
@@ -151,6 +155,7 @@ class PreviewRequest:
     file_path: str
     file_type: FileType
     signature: tuple[str, int, int] | None
+    sheet: str = ""
 
 
 class PdfPreviewWorker(QtCore.QThread):
@@ -196,8 +201,10 @@ class SinglePdfPreviewWorker(QtCore.QThread):
         signature: tuple[str, int, int] | None,
         target_long_edge: int,
         parent: QtCore.QObject | None = None,
+        sheet: str = "",
     ) -> None:
         super().__init__(parent)
+        self._sheet = sheet
         self._job_id = job_id
         self._file_path = file_path
         self._file_type = file_type
@@ -217,11 +224,13 @@ class SinglePdfPreviewWorker(QtCore.QThread):
             file_path=self._file_path,
             file_type=self._file_type,
             signature=self._signature,
+            sheet=self._sheet,
         )
         image = _render_request_preview(req, self._target_long_edge, fitz)
         self.image_ready.emit(self._job_id, self._signature, image)
 
 
+@one_at_a_time
 def _render_pdf_preview(file_path: str, target_long_edge: int, fitz_module) -> QtGui.QImage | None:
     doc = None
     try:
@@ -234,7 +243,7 @@ def _render_pdf_preview(file_path: str, target_long_edge: int, fitz_module) -> Q
             return None
         base = max(float(rect.width), float(rect.height))
         zoom = max(0.2, min(5.0, float(target_long_edge) / base))
-        pix = page.get_pixmap(matrix=fitz_module.Matrix(zoom, zoom), alpha=False)
+        pix = draw_for_print(fitz_module, page, fitz_module.Matrix(zoom, zoom))
 
         if pix.n == 1:
             image_format = QtGui.QImage.Format_Grayscale8
@@ -266,7 +275,7 @@ def _render_request_preview(req: PreviewRequest, target_long_edge: int, fitz_mod
     if req.file_type == FileType.PDF:
         rendered_image = _render_pdf_preview(req.file_path, target_long_edge, fitz_module)
     elif req.file_type in {FileType.WORD, FileType.EXCEL, FileType.PPT}:
-        exported_pdf = _export_office_to_pdf(req.file_path, req.file_type)
+        exported_pdf = _export_office_to_pdf(req.file_path, req.file_type, req.sheet)
         if not exported_pdf:
             return None
         try:
@@ -316,17 +325,16 @@ def _office_process_pid(app, win32process_module) -> int | None:
 def _is_process_alive(pid: int | None) -> bool:
     if not pid or pid <= 0:
         return False
+    # Windows の os.kill(pid, 0) は、生死を聞くのではなく Ctrl+C を送る。プロセスのハンドルで確かめる。
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
+        import win32api  # type: ignore
+        import win32con  # type: ignore
+        import win32event  # type: ignore
+
+        handle = win32api.OpenProcess(win32con.SYNCHRONIZE, False, pid)
     except Exception:
-        return True
-    return True
+        return False
+    return win32event.WaitForSingleObject(handle, 0) == win32event.WAIT_TIMEOUT
 
 
 def _wait_office_exit_or_terminate(pid: int | None, timeout_seconds: float = 1.5) -> None:
@@ -348,7 +356,7 @@ def _wait_office_exit_or_terminate(pid: int | None, timeout_seconds: float = 1.5
         pass
 
 
-def _export_office_to_pdf(file_path: str, file_type: FileType) -> str | None:
+def _export_office_to_pdf(file_path: str, file_type: FileType, sheet: str = "") -> str | None:
     try:
         import pythoncom  # type: ignore
         import win32com.client  # type: ignore
@@ -359,7 +367,10 @@ def _export_office_to_pdf(file_path: str, file_type: FileType) -> str | None:
     except Exception:
         win32process = None
 
-    tmp = tempfile.NamedTemporaryFile(prefix="raku_preview_", suffix=".pdf", delete=False)
+    try:
+        tmp = tempfile.NamedTemporaryFile(prefix="raku_preview_", suffix=".pdf", delete=False)
+    except OSError:
+        return None
     pdf_path = tmp.name
     tmp.close()
 
@@ -390,17 +401,14 @@ def _export_office_to_pdf(file_path: str, file_type: FileType) -> str | None:
             if hasattr(app, "DisplayAlerts"):
                 app.DisplayAlerts = False
             workbook = app.Workbooks.Open(file_path, ReadOnly=True)
-            # 0 = xlTypePDF
-            workbook.ExportAsFixedFormat(0, pdf_path)
+            # 0 = xlTypePDF。印刷するシートを選んであれば、その最初の 1 枚を見せる。
+            (workbook.Worksheets(sheet) if sheet else workbook).ExportAsFixedFormat(0, pdf_path)
             exported = True
 
         elif file_type == FileType.PPT:
-            app = win32com.client.DispatchEx("PowerPoint.Application")
+            app, alerts = start_powerpoint(win32com.client)
             app_pid = _office_process_pid(app, win32process)
-            app.Visible = False
-            if hasattr(app, "DisplayAlerts"):
-                app.DisplayAlerts = False
-            presentation = app.Presentations.Open(file_path, WithWindow=False)
+            presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)
             try:
                 # 2 = ppFixedFormatTypePDF
                 presentation.ExportAsFixedFormat(pdf_path, 2)
@@ -429,7 +437,10 @@ def _export_office_to_pdf(file_path: str, file_type: FileType) -> str | None:
         except Exception:
             pass
         try:
-            if app is not None:
+            if app is not None and file_type == FileType.PPT:
+                if not quit_powerpoint(app, alerts):
+                    app_pid = None  # 利用者が使っている PowerPoint は、下で止めてもいけない
+            elif app is not None:
                 app.Quit()
         except Exception:
             pass
@@ -577,11 +588,13 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
         area = self.preview_label.size()
         if area.width() <= 10 or area.height() <= 10:
             return
+        ratio = self.devicePixelRatioF()  # 画面の拡大率。掛けておかないと、Qt が引き伸ばして表示し、ぼやける。
         scaled = self._source_pixmap.scaled(
-            area,
+            area * ratio,
             QtCore.Qt.KeepAspectRatio,
             QtCore.Qt.SmoothTransformation,
         )
+        scaled.setDevicePixelRatio(ratio)
         self.preview_label.setPixmap(scaled)
 
     @staticmethod
@@ -593,8 +606,7 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
     def _apply_theme_style(self) -> None:
         background_color = QtGui.QColor(0, 0, 0)
         text_color = QtGui.QColor("#FFFFFF")
-        self.setStyleSheet(
-            f"""
+        self.setStyleSheet(f"""
             FullscreenPreviewDialog {{
                 background: {self._rgba(background_color, 236)};
                 color: {text_color.name()};
@@ -612,8 +624,7 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
                 color: {text_color.name()};
                 font-weight: 600;
             }}
-            """
-        )
+            """)
 
 
 class DocumentPreviewPanel(QtWidgets.QWidget):
@@ -636,6 +647,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._fullscreen_worker: SinglePdfPreviewWorker | None = None
         self._fullscreen_dialog: FullscreenPreviewDialog | None = None
         self._fullscreen_job_id = ""
+        self._fullscreen_waiting = False
 
         self._jobs_by_id: dict[str, PrintJob] = {}
         self._items_by_job: dict[str, QtWidgets.QListWidgetItem] = {}
@@ -702,7 +714,6 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self.preview_list.setWordWrap(True)
         self.preview_list.setSpacing(12)
         self.preview_list.setUniformItemSizes(True)
-        self.preview_list.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         self.preview_list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.preview_list.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.preview_list.setTextElideMode(QtCore.Qt.ElideMiddle)
@@ -770,10 +781,14 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
                 worker.requestInterruption()
         for worker in list(self._workers):
             if worker.isRunning():
-                worker.wait(1200)
-        self._workers.clear()
+                worker.wait(_CLOSING_WAIT_MS)
+        # 動いている QThread を手放すと、Qt がアプリごと落とす（0xC0000409）。終わったものだけを手放す。
+        self._workers = {worker for worker in self._workers if worker.isRunning()}
         self._worker = None
 
+        if self._fullscreen_worker is not None and self._fullscreen_worker.isRunning():
+            self._fullscreen_worker.requestInterruption()
+            self._fullscreen_worker.wait(_CLOSING_WAIT_MS)
         self._cancel_fullscreen_worker()
         if self._fullscreen_dialog is not None:
             self._fullscreen_dialog.close()
@@ -828,7 +843,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             if not self._can_render_preview(job.file_type):
                 continue
 
-            signature = self._file_signature(job.file_path)
+            signature = self._file_signature(job)
             cached_image = self._image_cache.get(signature) if signature else None
             if cached_image is not None and not cached_image.isNull():
                 self._images_by_job[job.id] = cached_image
@@ -840,6 +855,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
                     file_path=job.file_path,
                     file_type=job.file_type,
                     signature=signature,
+                    sheet=next(iter(job.excel_sheets), ""),
                 )
             )
 
@@ -920,15 +936,16 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             self._apply_job_icon(job_id)
 
     def _resolve_icon_size(self) -> QtCore.QSize:
-        viewport_width = max(260, self.preview_list.viewport().width())
+        view = self.preview_list
         if self.zoom_mode() == "fit":
-            columns = max(1, min(6, viewport_width // 250))
-            spacing = max(10, self.preview_list.spacing())
-            usable_width = max(140, viewport_width - spacing * (columns + 1))
-            icon_width = max(150, min(360, usable_width // columns))
+            # 縦のスクロールバーは、並べたあとで出てくる。出ていなくても、そのぶんを空けておく。
+            width = max(260, view.maximumViewportSize().width() - view.verticalScrollBar().sizeHint().width())
+            columns = max(1, min(6, width // 250))
+            # 1 枚ごとに、間隔と、絵の外側の余白（24）が要る。1 px でも足りないと、Qt は次の段に送る。
+            icon_width = max(150, min(360, (width - view.spacing() - 1) // columns - view.spacing() - 24))
         else:
-            icon_width = max(150, min(520, int(220 * self.zoom_percent() / 100)))
-        icon_height = max(190, int(icon_width * 1.34))
+            icon_width = int(220 * self.zoom_percent() / 100)
+        icon_height = int(icon_width * 1.34)
         return QtCore.QSize(icon_width, icon_height)
 
     def _apply_job_icon(self, job_id: str) -> None:
@@ -943,6 +960,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             source_key = int(image.cacheKey())
         else:
             source_key = hash((job.file_type.value, job.extension))
+        source_key = hash((source_key, self.devicePixelRatioF()))  # 拡大率の違う画面へ動かしたら作り直す
         cache_key = (job_id, size.width(), size.height(), source_key)
 
         icon = self._scaled_icon_cache.get(cache_key)
@@ -957,7 +975,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         image: QtGui.QImage | None,
         size: QtCore.QSize,
     ) -> QtGui.QIcon:
-        pixmap = QtGui.QPixmap(size)
+        ratio = self.devicePixelRatioF()
+        pixmap = QtGui.QPixmap(size * ratio)
+        pixmap.setDevicePixelRatio(ratio)
         pixmap.fill(QtCore.Qt.transparent)
 
         painter = QtGui.QPainter(pixmap)
@@ -982,15 +1002,17 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         if image is not None and not image.isNull():
             source = QtGui.QPixmap.fromImage(image)
             scaled = source.scaled(
-                viewport_rect.size(),
+                viewport_rect.size() * ratio,
                 QtCore.Qt.KeepAspectRatio,
                 QtCore.Qt.SmoothTransformation,
             )
+            scaled.setDevicePixelRatio(ratio)
+            shown = scaled.deviceIndependentSize().toSize()
             target = QtCore.QRect(
-                viewport_rect.x() + (viewport_rect.width() - scaled.width()) // 2,
-                viewport_rect.y() + (viewport_rect.height() - scaled.height()) // 2,
-                scaled.width(),
-                scaled.height(),
+                viewport_rect.x() + (viewport_rect.width() - shown.width()) // 2,
+                viewport_rect.y() + (viewport_rect.height() - shown.height()) // 2,
+                shown.width(),
+                shown.height(),
             )
             painter.setPen(QtGui.QPen(card_border, 1))
             painter.setBrush(QtCore.Qt.NoBrush)
@@ -1048,11 +1070,12 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         return t("label_unknown")
 
     @staticmethod
-    def _file_signature(file_path: str) -> tuple[str, int, int] | None:
+    def _file_signature(job: PrintJob) -> tuple[str, int, int] | None:
         try:
-            path = Path(file_path)
+            path = Path(job.file_path)
             stat = path.stat()
-            return (str(path), int(stat.st_mtime_ns), int(stat.st_size))
+            shown = "\n".join([str(path), *job.excel_sheets[:1]])
+            return (shown, int(stat.st_mtime_ns), int(stat.st_size))
         except Exception:
             return None
 
@@ -1080,6 +1103,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         if token != self._request_token:
             return
         if not isinstance(image, QtGui.QImage) or image.isNull():
+            item, job = self._items_by_job.get(job_id), self._jobs_by_id.get(job_id)
+            if item is not None and job is not None:
+                item.setText(f"{job.file_name}\n{t('preview_failed')}")
             return
         self._images_by_job[job_id] = image
         if isinstance(signature, tuple):
@@ -1154,7 +1180,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         dialog.activateWindow()
 
     def _start_fullscreen_render(self, job: PrintJob) -> None:
-        signature = self._file_signature(job.file_path)
+        signature = self._file_signature(job)
         if signature is not None:
             cached = self._fullscreen_cache.get(signature)
             if cached is not None and not cached.isNull():
@@ -1163,7 +1189,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
                     self._fullscreen_dialog.set_status("")
                 return
 
-        if not self._cancel_fullscreen_worker():
+        # 前の描画が終わっていなければ、終わったときに _on_fullscreen_worker_finished が始める。
+        self._fullscreen_waiting = not self._cancel_fullscreen_worker()
+        if self._fullscreen_waiting:
             return
         edge = self._fullscreen_target_edge()
         worker = SinglePdfPreviewWorker(
@@ -1173,6 +1201,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             signature=signature,
             target_long_edge=edge,
             parent=self,
+            sheet=next(iter(job.excel_sheets), ""),
         )
         worker.image_ready.connect(self._on_fullscreen_image_ready)
         worker.finished.connect(lambda w=worker: self._on_fullscreen_worker_finished(w))
@@ -1186,13 +1215,13 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             screen = QtGui.QGuiApplication.primaryScreen()
         if screen is None:
             return 1600
-        size = screen.size()
+        size = screen.size() * screen.devicePixelRatio()
         return max(1400, int(max(size.width(), size.height()) * 1.15))
 
     def _on_fullscreen_image_ready(self, job_id: str, signature, image) -> None:
         if not isinstance(image, QtGui.QImage) or image.isNull():
             if self._fullscreen_dialog and self._fullscreen_job_id == job_id:
-                self._fullscreen_dialog.set_status("")
+                self._fullscreen_dialog.set_status("" if job_id in self._images_by_job else t("preview_failed"))
             return
 
         if isinstance(signature, tuple):
@@ -1208,11 +1237,10 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         worker = self._fullscreen_worker
         self._fullscreen_worker = None
         if worker.isRunning():
+            # ここで待つと、Office の書き出しが終わるまで画面が固まる。動いている QThread は、終わるまで手放さない。
             worker.requestInterruption()
-            if not worker.wait(2000):
-                # Keep ownership until it actually finishes to avoid deleting a running QThread.
-                self._fullscreen_worker = worker
-                return False
+            self._fullscreen_worker = worker
+            return False
         try:
             worker.finished.disconnect()
         except Exception:
@@ -1228,6 +1256,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         if self._fullscreen_worker is worker:
             self._fullscreen_worker = None
         worker.deleteLater()
+        job = self._jobs_by_id.get(self._fullscreen_job_id)
+        if self._fullscreen_waiting and self._fullscreen_dialog is not None and job is not None:
+            self._start_fullscreen_render(job)
 
     def _on_fullscreen_closed(self, _result: int) -> None:
         self._fullscreen_dialog = None
@@ -1238,8 +1269,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self.setObjectName("previewPanel")
         self.empty_label.setObjectName("previewEmpty")
         self.preview_list.setObjectName("previewList")
-        self.setStyleSheet(
-            """
+        self.setStyleSheet("""
             QWidget#previewPanel {
                 border: 1px solid palette(mid);
                 border-radius: 10px;
@@ -1264,5 +1294,4 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
                 border-color: palette(highlight);
                 background: palette(alternate-base);
             }
-            """
-        )
+            """)
