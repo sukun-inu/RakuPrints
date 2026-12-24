@@ -54,7 +54,7 @@ MUTS = [
     (
         "プリンター選びをやめても、その行のプリンターが変わる",
         P,
-        "        if ok and selected:\n            self._job_manager.set_job_printer(job_id, selected)\n",
+        "        if ok:\n            self._job_manager.set_job_printer(job_id, selected)\n",
         "        if True:\n            self._job_manager.set_job_printer(job_id, selected)\n",
     ),
     (
@@ -549,12 +549,6 @@ MUTS = [
         "",
     ),
     ("ファイル選びの種類の名前が、いつも日本語で出る", P, 't("filter_printable_files")', '"印刷できるファイル"'),
-    (
-        "何も選ばずに OK を押すと、決めてあったプリンターが消える",
-        P,
-        "        if ok and selected:\n            self._context.update_setting",
-        "        if ok:\n            self._context.update_setting",
-    ),
     (
         "プリンターを選ばずに閉じても、「指定」のまま残る",
         P,

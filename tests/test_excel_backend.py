@@ -121,7 +121,7 @@ class BorrowedDefaultPrinterTest(ExcelBackendTest):
     def test_nothing_is_printed_when_the_printer_cannot_be_selected_at_all(self):
         """選べなかったのに印刷すると、違うプリンターに出る。出さずに、どうすればよいかを伝える。"""
         self.office.win32print.refused_as_default = {SLIPS}
-        with self.assertRaisesRegex(RuntimeError, "Excel がプリンターを指定できません.*既定プリンター"):
+        with self.assertRaisesRegex(RuntimeError, "切り替えられません.*「既定のプリンター」にしてから"):
             self.print(printer_name=SLIPS)
         self.assertEqual(self.printed(), [])
         self.assertEqual(self.office.win32print.default, USUAL)

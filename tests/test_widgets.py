@@ -127,6 +127,7 @@ class KeyboardMarkTest(WidgetTestCase):
                 view.setFocus(QtCore.Qt.MouseFocusReason)
                 self.assertEqual(self.framed(view), [])
                 for key, row in ((QtCore.Qt.Key_Down, 1), (QtCore.Qt.Key_Down, 2), (QtCore.Qt.Key_PageDown, 3)):
+                    view.leave_keyboard()  # どのキーも、それだけで枠を出す。
                     view.setCurrentIndex(view.model().index(row - 1, 0))
                     QtTest.QTest.keyClick(view, key)
                     self.assertEqual(self.framed(view), [row])
@@ -145,6 +146,7 @@ class KeyboardMarkTest(WidgetTestCase):
                 rows.addWidget(view)
                 rows.addWidget(button)
                 window.resize(300, 300)
+                view.setFocus()  # 開く前に決めておくと、Qt は、開いたときに「Tab で来た」と言う。
                 window.show()
                 self.process_events()
                 self.assertTrue(view.hasFocus())
@@ -198,20 +200,24 @@ class ChoiceBoxTest(WidgetTestCase):
         return self.box.grab().toImage()
 
     def test_a_name_that_is_too_long_ends_in_dots(self):
-        """途中で切れただけだと、そういう名前なのか、続きがあるのか、分からない。"""
+        """途中で切れただけだと、そういう名前なのか、続きがあるのか、分からない。
+
+        字の無いパソコンでは、どの字も同じ四角になる。幅を 1 点ずつ変えて、半端な四角が出ないことまで見る。
+        """
         self.put(self.box, 160, 30)
         self.box.setCurrentIndex(1)
-        cut = self.painted()
-        room = self.box.width() - 26 - 9
-        shown = self.box.fontMetrics().elidedText(LONG, QtCore.Qt.ElideRight, room)
-        self.assertTrue(shown.endswith("…"))
-        shorter = [shown[:-count] + "…" for count in range(1, 5)]
-        self.box.addItems([shown, *shorter])
-        same = []
-        for index in range(2, self.box.count()):
-            self.box.setCurrentIndex(index)
-            same.append(self.painted() == cut)
-        self.assertIn(True, same, "「…」で終わる、短くした名前と同じ絵になる")
+        option = QtWidgets.QStyleOptionComboBox()
+        for width in range(150, 166):
+            with self.subTest(width=width):
+                self.box.resize(width, 30)
+                self.box.setItemText(1, LONG)
+                drawn = self.painted()
+                self.box.initStyleOption(option)
+                field = self.box.style().subControlRect(Style.CC_ComboBox, option, Style.SC_ComboBoxEditField, self.box)
+                shown = self.box.fontMetrics().elidedText(LONG, QtCore.Qt.ElideRight, field.width())
+                self.assertTrue(shown.endswith("…"))
+                self.box.setItemText(1, shown)
+                self.assertEqual(drawn, self.painted(), "「…」で終わる、短くした名前と同じ絵になる")
 
     def test_a_long_name_does_not_ask_for_a_wide_window(self):
         """長い名前のプリンターが 1 台あるだけで、設定の欄が広がり、一覧が狭くなる。"""
@@ -300,6 +306,7 @@ class TextTableTest(WidgetTestCase):
         行の高さは、幅を変えるたびに Qt が数える。数え違えるのは、最後の行にちょうど 1、2 字がはみ出す幅だけ。
         """
         table = self.table()
+        self.assertGreater(table.rowHeight(1), 60)
         for width in range(400, 420, 3):
             with self.subTest(width=width):
                 table.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)

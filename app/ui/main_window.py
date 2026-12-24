@@ -418,7 +418,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not job:
             return
         selected, ok = PrinterSelectorDialog.get_printer(self, job.printer_name)
-        if ok and selected:
+        if ok:
             self._job_manager.set_job_printer(job_id, selected)
 
     def _on_excel_sheets_select(self, job_id: str) -> None:
@@ -445,7 +445,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_global_printer_select(self) -> None:
         current = self._context.settings.selected_printer
         selected, ok = PrinterSelectorDialog.get_printer(self, current)
-        if ok and selected:
+        if ok:
             self._context.update_setting(selected_printer=selected)
             if not self._context.settings.use_default_printer:
                 self._job_manager.apply_rules()
@@ -787,7 +787,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not job_ids:
             return
         selected, ok = PrinterSelectorDialog.get_printer(self, "")
-        if ok and selected:
+        if ok:
             self._job_manager.set_jobs_printer(job_ids, selected)
 
     def _on_print_selected_action(self) -> None:

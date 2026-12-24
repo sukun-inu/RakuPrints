@@ -27,13 +27,14 @@ app/
 	                    # 更新が届くかの点検（--check-update）もここから
 	app_context.py      # 設定・ルール管理
 	i18n.py             # 画面の文（4 つの言語）
+	error_text.py       # 失敗の理由を、使う人に見せる言葉にする
 	selfcheck.py        # 固めた exe が、このパソコンで動くかを自分で確かめる
 	backend/            # 印刷処理（PDF, Office, プリンター管理）
 	controller/         # ジョブ管理・実行・ルール判定・更新の段取り（update_manager.py）
 	model/              # ジョブのデータ構造
 	net/                # 更新のための通信（client.py が道の順番、winhttp.py が Windows の通信の呼び方、
 	                    # proxy_login.py がプロキシのログイン）
-	ui/                 # 画面
+	ui/                 # 画面（色・字・形は theme.py が 1 か所で決める。いくつもの窓で使う部品は widgets.py）
 	updates.py          # 更新を探し、本物だと確かめて、手元に置くまで（画面なし）
 	update_assets.py    # 更新の情報（update.json）の読み書き、版の比べ方
 	update_signature.py # その署名

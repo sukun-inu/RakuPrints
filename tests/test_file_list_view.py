@@ -1,5 +1,6 @@
 """ファイルの一覧（app/ui/file_list_view.py）: 何が並び、どう見え、クリックとキーで何が起きるか。"""
 
+import itertools
 import os
 import subprocess
 import sys
@@ -177,8 +178,9 @@ class WhatTheTableShowsTest(FileListTestCase):
                 image = self.cell("a.pdf", STATUS, QtCore.Qt.DecorationRole).pixmap(14, 14).toImage()
                 ink = self.cell("a.pdf", STATUS, QtCore.Qt.ForegroundRole)
                 self.assertEqual(ink, theme.status_color(status))
-                points = [image.pixelColor(x, y) for x in range(14) for y in range(14)]
-                shapes.add(tuple(self.near(point, ink) for point in points))
+                points = [self.near(image.pixelColor(x, y), ink) for x in range(14) for y in range(14)]
+                self.assertTrue(any(points), "印の色は、いつも字と同じ")
+                shapes.add(tuple(points))
                 colors.add((status, ink.name()))
         self.assertEqual(len(colors), 10)
         self.assertGreaterEqual(len(shapes), 5)
@@ -409,9 +411,10 @@ class OrderTest(FileListTestCase):
                 self.assertEqual(self.file_names(), sorted(self.file_names()))
                 change()
                 self.assertEqual(header.sortIndicatorSection(), NAME if stays else -1)
-        before = self.file_names()
+        before, changed = self.file_names(), []
+        self.manager.jobs_changed.connect(lambda: changed.append(True))
         self.view.model().sort(-1)
-        self.assertEqual(self.file_names(), before, "矢印を消しただけで、順番が変わらない")
+        self.assertEqual((self.file_names(), changed), (before, []), "矢印を消しただけで、並べ直さない")
 
 
 class DroppingTest(FileListTestCase):
@@ -517,6 +520,7 @@ class DroppingTest(FileListTestCase):
 
         offscreen の Qt はドラッグを始めないので、同じく窓の出ない minimal の別プロセスで、このテスト自身を回す。
         """
+        self.assertFalse(self.view.dragDropOverwriteMode(), "動かしたあとに、Qt が、元の行の中身を消しに来る")
         if self.app.platformName() != "minimal":
             command = [sys.executable, "-m", "unittest", self.id()]
             minimal = {**os.environ, "QT_QPA_PLATFORM": "minimal", "PYTHONUTF8": "1"}
@@ -935,19 +939,24 @@ class DrawingTest(FileListTestCase):
         accent = self.view.palette().color(QtGui.QPalette.Highlight)
         self.view.setFocus(QtCore.Qt.MouseFocusReason)
 
-        def framed(column: int = CHECK) -> list[int]:
-            image = self.image()
-            cells = [self.view.visualRect(self.view.model().index(row, column)) for row in range(len(self.FILES))]
-            tops = [image.pixelColor(cell.center().x(), cell.top()) for cell in cells]
-            return [row for row, color in enumerate(tops) if self.near(color, accent)]
+        def framed() -> list[tuple[int, int]]:
+            image, found = self.image(), []
+            for row, column in itertools.product(range(len(self.FILES)), (CHECK, NAME)):
+                cell = self.view.visualRect(self.view.model().index(row, column))
+                if self.near(image.pixelColor(cell.center().x(), cell.top()), accent):
+                    found.append((row, column))
+            return found
 
         self.assertEqual(framed(), [])
-        for _ in range(2):
-            self.press(Key.Key_Down)
-            self.assertEqual(framed(), [self.view.currentIndex().row()])
-        self.click("b.docx", NAME)
-        self.view.clearSelection()
-        self.assertEqual(framed(NAME), [], "マウスで押した升目には、枠を付けない")
+        for column in (CHECK, NAME):
+            for _ in range(2):
+                self.press(Key.Key_Down)
+                place = self.view.currentIndex()
+                self.assertEqual(framed(), [(place.row(), place.column())])
+            self.view.selectAll()  # 印の四角は、選んだ行の上で押したときに、「いまの升目」になる。
+            self.click("a.pdf", column)
+            self.view.clearSelection()  # 選んだ行の色と、枠の色を、取り違えないように。
+            self.assertEqual(framed(), [], "マウスに持ち替えたら、枠は消える（印の四角を押したときも）")
 
     def test_the_box_is_in_the_middle_of_its_column(self):
         """左に寄っていると、隣の「印刷」の見出しとずれて見える。"""

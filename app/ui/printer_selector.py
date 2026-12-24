@@ -55,7 +55,8 @@ class PrinterSelectorDialog(QtWidgets.QDialog):
         return next((item.text() for item in self.printer_list.selectedItems()), "")
 
     @staticmethod
-    def get_printer(parent: QtWidgets.QWidget | None = None, current_printer: str = ""):
+    def get_printer(parent: QtWidgets.QWidget | None = None, current_printer: str = "") -> tuple[str, bool]:
+        """選んだプリンターと、OK で閉じたか。OK なら、名前は空にならない。"""
         dialog = PrinterSelectorDialog(current_printer=current_printer, parent=parent)
         result = dialog.exec()
         return dialog.selected_printer(), result == QtWidgets.QDialog.Accepted
