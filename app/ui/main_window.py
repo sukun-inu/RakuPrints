@@ -435,7 +435,6 @@ class MainWindow(QtWidgets.QMainWindow):
         selected, ok = PrinterSelectorDialog.get_printer(self, job.printer_name)
         if ok:
             self._job_manager.set_job_printer(job_id, selected)
-            self.file_list.mark_handled([job_id])
 
     def _on_excel_sheets_select(self, job_id: str) -> None:
         job = self._job_manager.find_job_by_id(job_id)
@@ -456,7 +455,6 @@ class MainWindow(QtWidgets.QMainWindow):
             # 全部選んだときは「全シート」のまま（空）にする。名前で覚えると、ここに並ばない「グラフだけのシート」が
             # 印刷から抜ける。
             self._job_manager.set_job_sheets(job_id, [] if selected == sheet_names else selected)
-            self.file_list.mark_handled([job_id])
             self._refresh_preview_selection()
 
     def _on_global_printer_select(self) -> None:
@@ -618,7 +616,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 changed = True
         if changed:
             self._job_manager.jobs_changed.emit()
-            self.file_list.mark_handled(job_ids)
+            self.file_list.let_go()
 
     def _on_theme_changed(self, mode: str) -> None:
         self._context.update_setting(theme_mode=mode)
@@ -807,7 +805,7 @@ class MainWindow(QtWidgets.QMainWindow):
         selected, ok = PrinterSelectorDialog.get_printer(self, "")
         if ok:
             self._job_manager.set_jobs_printer(job_ids, selected)
-            self.file_list.mark_handled(job_ids)
+            self.file_list.let_go()
 
     def _on_print_selected_action(self) -> None:
         self._on_print_selected(self.file_list.selected_job_ids())
@@ -844,8 +842,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._start_executor(failed_jobs)
 
     def _start_executor(self, jobs) -> None:
-        # 印刷した行は、選んだままにしない。残すと、もう一度「選択印刷」を押しただけで、同じものが、もう一度出る。
-        self.file_list.clearSelection()
+        self.file_list.let_go()
         self._executor = JobExecutor(self._context, self._job_manager, jobs)
         self._executor.job_status.connect(self._job_manager.set_job_status)
         self._executor.progress.connect(self._on_progress)

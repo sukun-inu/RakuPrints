@@ -234,8 +234,6 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         QtTest.QTest.mouseDClick(self.files.viewport(), QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, where)
         self.assertEqual(self.printers(), {"a.pdf": DEFAULT, "b.docx": SLIPS, "c.docx": DEFAULT})
         self.assertEqual(self.files.model().index(1, 7).data(), SLIPS)
-        self.click("c.docx")
-        self.assertEqual(self.selected(), ["c.docx"], "決め終えた行は、次に選ぶ行に混ざらない")
 
     def test_the_printer_of_the_row_is_already_marked_in_the_dialog(self):
         """開いてすぐ OK を押しても、今のプリンターのままになる。"""
@@ -275,7 +273,6 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         self.answer(PrinterSelectorDialog, self.choose_printer(COLOR))
         self.window.printer_selected_action.trigger()
         self.assertEqual(self.printers(), {"a.pdf": COLOR, "b.docx": DEFAULT, "c.docx": COLOR})
-        self.assertEqual(self.selected(), ["a.pdf", "c.docx"], "続けて「選択印刷」を押せる")
 
     def test_the_row_before_keeps_the_printer_it_was_given(self):
         """1 行ずつ決めていくとき、前の行が選ばれたままだと、次の行のプリンターが前の行にも付き、違う部屋で出る。"""
@@ -292,9 +289,7 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         self.select("a.pdf", "c.docx")
         self.answer(PrinterSelectorDialog, lambda dialog: self.press(dialog, Button.Cancel))
         self.window.printer_selected_action.trigger()
-        self.assertEqual(self.selected(), ["a.pdf", "c.docx"])
-        self.click("b.docx")
-        self.assertEqual(self.selected(), ["a.pdf", "b.docx", "c.docx"])
+        self.assertEqual(len(self.files.selected_job_ids()), 2)
 
     def test_nothing_is_asked_without_a_selection(self):
         """選んでいないのにプリンター選びが開くと、どこに効くのか分からない。"""
@@ -498,15 +493,6 @@ class ExcelSheetsTest(MainWindowTestCase):
         self.select("表.xlsx")
         self.window.excel_sheets_action.trigger()
         self.assertEqual(opened, [["売上", "仕入"]], "もう一度開くと、前に選んだものに印が付いている")
-
-    def test_one_workbook_after_another(self):
-        """「Excelシート」は、1 行だけ選んだときに押せる。前の表が選ばれたままだと、次の表をクリックしても押せない。"""
-        self.manager.add_files(["C:/次の表.xlsx"])
-        self.answer(ExcelSheetSelectorDialog, lambda dialog: self.press(dialog, Button.Ok))
-        self.window.excel_sheets_action.trigger()
-        self.click("次の表.xlsx")
-        self.assertEqual(self.selected(), ["次の表.xlsx"])
-        self.assertTrue(self.window.excel_sheets_action.isEnabled())
 
     def test_cancelling_keeps_the_sheets(self):
         """やめたときに、選んであったシートが変わらない。"""

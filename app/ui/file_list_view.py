@@ -416,7 +416,6 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
         self._box_pressed = False
         # 一覧が変わると、表は作り直され、選択が消える。選んであった行（の仕事）を、選び直しておく。
         self._remembered_ids: list[str] = []
-        self._handled: set[str] = set()  # mark_handled
         self.selectionModel().selectionChanged.connect(self._remember_selection)
         self._model.modelReset.connect(lambda: self._restore_selection(self._remembered_ids))
         self._model.dataChanged.connect(lambda first, _last, _roles: self._on_row_changed(first.row()))
@@ -424,13 +423,10 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
     def _remember_selection(self, *_args) -> None:
         self._remembered_ids = self._selected_job_ids()
 
-    def mark_handled(self, job_ids: list[str]) -> None:
-        """この行たちには、頼まれたことをし終えた。選んだままにしておくが（続けて、別のこともできる）、次に別の行を
-        クリックしたら、選び直しにする。
-
-        クリックは、選ぶ行を足す。足していくだけだと、1 行ずつ片付けるときに、前の行まで、もう一度変わる（外したはずの
-        印がまた付き、要らないものが印刷される）。"""
-        self._handled = set(job_ids)
+    def let_go(self) -> None:
+        """頼まれたことをし終えた行は、選んだままにしない。クリックは、選ぶ行を足す。残しておくと、次の行をクリックした
+        だけで、前の行まで、もう一度変わる（外したはずの印がまた付く・刷ったものが、もう一度出る）。"""
+        self.clearSelection()
 
     def retranslate(self) -> None:
         self._model.retranslate()
@@ -482,8 +478,8 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             # QTableView の並べ替えは moveRows のあるモデル向けで、選んだ行のうち、もう場所の合っている行があると、
             # 残りを動かさずに終わる。その手前の、dropMimeData に渡すほうを使う。
             QtWidgets.QAbstractItemView.dropEvent(self, event)
-            if event.isAccepted():  # 元の場所に戻しただけ（クリックした手が滑ったときなど）なら、何もしていない。
-                self.mark_handled(self._selected_job_ids())
+            if event.isAccepted():  # 元の場所に戻しただけ（クリックした手が滑ったときなど）なら、選びかけのまま。
+                self.let_go()
 
     def _on_double_click(self, index: QtCore.QModelIndex) -> None:
         if not index.isValid():
@@ -669,20 +665,15 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
                     rows = [index.row()]
                 job_ids = [self._job_manager.get_job(row).id for row in rows]
                 self._job_manager.set_jobs_enabled(job_ids, new_state == QtCore.Qt.Checked)
-                if index.row() in rows and len(rows) > 1:
+                if len(rows) > 1:
+                    self.let_go()
                     self.selectionModel().setCurrentIndex(index, QtCore.QItemSelectionModel.NoUpdate)
                 else:
                     self.selectionModel().select(
                         index,
                         QtCore.QItemSelectionModel.ClearAndSelect | QtCore.QItemSelectionModel.Rows,
                     )
-                self.mark_handled(self._selected_job_ids())
                 return
-            if index.isValid() and not event.modifiers():  # Ctrl を押しながらなら、いつでも足す。
-                handled, self._handled = self._handled, set()
-                clicked_new = not self.selectionModel().isRowSelected(index.row())
-                if clicked_new and handled.issuperset(self._selected_job_ids()):
-                    self.clearSelection()
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
@@ -707,7 +698,7 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
                 jobs = [self._job_manager.get_job(row) for row in rows]
                 enable = not all(job.enabled for job in jobs)
                 self._job_manager.set_jobs_enabled([job.id for job in jobs], enable)
-                self.mark_handled([job.id for job in jobs])
+                self.let_go()
                 return
             if not self.by_keyboard:
                 return  # 色も枠も、どこにも付いていない。Qt に渡すと、最後に触った行の印が、気づかないうちに変わる。
@@ -767,7 +758,7 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             self.excel_sheets_requested.emit(excel_job.id)
         if action in (enable_action, disable_action):
             self._job_manager.set_jobs_enabled(selected_ids, action == enable_action)
-            self.mark_handled(selected_ids)
+            self.let_go()
         elif action == delete_action:
             self._confirm_and_remove_selected()
 
@@ -802,7 +793,6 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             self._job_manager.move_jobs_up(ids)
         else:
             self._job_manager.move_jobs_down(ids)
-        self.mark_handled(ids)
         self.scrollTo(self.currentIndex())
 
     def _restore_selection(self, job_ids: list[str]) -> None:

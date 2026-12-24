@@ -534,21 +534,25 @@ MUTS = [
         "            if not self.by_keyboard:\n                return  # 色も枠も",
         "            if False:\n                return  # 色も枠も",
     ),
-    # --- し終えた行を、次に選ぶ行に混ぜない ---
+    # --- し終えた行は、選んだままにしない ---
     (
         "Space で外した印が、次の行を Space で外したときに、また付く",
         P,
-        "                self.mark_handled([job.id for job in jobs])\n",
-        "",
+        "                self._job_manager.set_jobs_enabled([job.id for job in jobs], enable)\n                self.let_go()\n",
+        "                self._job_manager.set_jobs_enabled([job.id for job in jobs], enable)\n",
     ),
     (
-        "四角を押した行が、次に選ぶ行に混ざる",
+        "全部外してから 1 つの四角を押すと、全部の印がまた付く",
         P,
-        "                self.mark_handled(self._selected_job_ids())\n                return\n",
-        "                return\n",
+        "                    self.let_go()\n                    self.selectionModel().setCurrentIndex(",
+        "                    self.selectionModel().setCurrentIndex(",
     ),
-    ("右クリックで印を外した行が、次に選ぶ行に混ざる", P, "            self.mark_handled(selected_ids)\n", ""),
-    ("「下へ」で動かした行が、次に選ぶ行に混ざる", P, "        self.mark_handled(ids)\n", ""),
+    (
+        "右クリックで印を外した行が、次に選ぶ行に混ざる",
+        P,
+        "action == enable_action)\n            self.let_go()\n",
+        "action == enable_action)\n",
+    ),
     (
         "ドラッグで動かした行が、次の行を動かすときに付いてくる",
         P,
@@ -560,36 +564,6 @@ MUTS = [
         P,
         "            if event.isAccepted():  # 元の場所",
         "            if True:  # 元の場所",
-    ),
-    (
-        "選びかけの行まで、次のクリックで外れる",
-        P,
-        "                if clicked_new and handled.issuperset(self._selected_job_ids()):\n",
-        "                if clicked_new and handled:\n",
-    ),
-    (
-        "クリックするたびに、選び直しになる",
-        P,
-        "                if clicked_new and handled.issuperset(self._selected_job_ids()):\n",
-        "                if clicked_new:\n",
-    ),
-    (
-        "し終えた行を 1 つ外すと、ほかの行まで外れる",
-        P,
-        "                clicked_new = not self.selectionModel().isRowSelected(index.row())\n",
-        "                clicked_new = True\n",
-    ),
-    (
-        "し終えた行から 1 つ外して別の行を足すと、選び直しになる",
-        P,
-        "                handled, self._handled = self._handled, set()\n",
-        "                handled = self._handled\n",
-    ),
-    (
-        "Ctrl を押しながらクリックしても、足せない",
-        P,
-        "            if index.isValid() and not event.modifiers():",
-        "            if index.isValid():",
     ),
     # --- 並べ替えの矢印 ---
     (

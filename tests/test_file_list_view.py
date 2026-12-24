@@ -68,8 +68,8 @@ class FileListTestCase(UiTestCase):
         self.view.scrollTo(index)
         return self.view.visualRect(index).center()
 
-    def click(self, file_name: str, column: int = NAME, keys=NoKey) -> None:
-        QtTest.QTest.mouseClick(self.view.viewport(), Left, keys, self.where(file_name, column))
+    def click(self, file_name: str, column: int = NAME) -> None:
+        QtTest.QTest.mouseClick(self.view.viewport(), Left, NoKey, self.where(file_name, column))
 
     def select(self, *file_names: str) -> None:
         self.view.clearSelection()
@@ -353,7 +353,7 @@ class SelectingAndTickingTest(FileListTestCase):
         self.select("a.pdf", "b.docx", "c.xlsx")
         self.click("c.xlsx")
         self.press(Key.Key_Space)
-        self.assertEqual((self.selected(), self.ticked()), (["a.pdf", "b.docx"], ["c.xlsx", "d.pptx"]))
+        self.assertEqual(self.ticked(), ["c.xlsx", "d.pptx"])
 
     def test_the_space_key_changes_nothing_that_is_not_marked(self):
         """選ぶのをやめても、Qt は最後に触った行を覚えている。色も枠も無いのに、その 1 件の印が外れて、印刷されない。"""
@@ -369,48 +369,26 @@ class SelectingAndTickingTest(FileListTestCase):
             self.press(Key.Key_Space)
         self.assertEqual(self.ticked(), ["c.xlsx", "d.pptx"])
 
-    def test_the_click_after_a_change_starts_a_new_selection(self):
-        """し終えた行は選んだまま（続けて、別のこともできる）。次の行をクリックしたら、もう混ぜない。そのあとは、また足す。"""
-        for what, change in (
-            ("スペース", lambda: self.press(Key.Key_Space)),
-            ("四角", lambda: self.click("b.docx", CHECK)),
-            ("順番", lambda: self.press(Key.Key_Down, Alt)),
+    def test_a_few_of_many_files_can_be_ticked(self):
+        """全部外してから、要る分だけ付ける。選ばれたままだと、1 つ付けただけで全部がまた付き、全部が印刷される。"""
+        everything = [job.id for job in self.manager.jobs()]
+        down, space = (lambda: self.press(Key.Key_Down)), (lambda: self.press(Key.Key_Space))
+        for (start, untick_all), (way, steps) in itertools.product(
+            (("スペース", space), ("四角", lambda: self.click("a.pdf", CHECK))),
+            (
+                ("四角", (lambda: self.click("b.docx", CHECK), lambda: self.click("d.pptx", CHECK))),
+                ("クリックとスペース", (lambda: self.click("b.docx"), space, lambda: self.click("d.pptx"), space)),
+                ("矢印とスペース", (down, space, down, down, space)),
+            ),
         ):
-            with self.subTest(what):
-                self.select("a.pdf", "b.docx")
-                change()
-                self.assertEqual(self.selected(), ["a.pdf", "b.docx"])
-                self.click("d.pptx")
-                self.assertEqual(self.selected(), ["d.pptx"])
-                self.click("c.xlsx")
-                self.assertEqual(self.selected(), ["c.xlsx", "d.pptx"])
-
-    def test_a_selection_can_be_corrected_after_a_change(self):
-        """し終えた行から 1 つ外して、別の行を足す人と、Ctrl を押しながら足す人は、選び直しにしない。"""
-        self.select("a.pdf", "b.docx")
-        self.press(Key.Key_Space)
-        self.click("b.docx")
-        self.assertEqual(self.selected(), ["a.pdf"])
-        self.click("c.xlsx")
-        self.assertEqual(self.selected(), ["a.pdf", "c.xlsx"])
-        self.press(Key.Key_Space)
-        self.click("d.pptx", keys=Ctrl)
-        self.assertEqual(self.selected(), ["a.pdf", "c.xlsx", "d.pptx"])
-
-    def test_rows_still_waiting_are_not_lost_when_one_of_them_is_done(self):
-        """選びかけの途中で、1 行だけプリンターを変えた（ダブルクリック）。ほかの行は、まだ何もされていない。"""
-        self.select("a.pdf", "b.docx")
-        self.view.mark_handled([self.job("b.docx").id])
-        self.click("c.xlsx")
-        self.assertEqual(self.selected(), ["a.pdf", "b.docx", "c.xlsx"])
-
-    def test_a_change_to_every_row_does_not_start_a_new_selection(self):
-        """部数を変えたり、ファイルを足したりしただけ。選びかけの行は、まだ何もされていない。"""
-        self.select("a.pdf")
-        self.manager.apply_settings_to_jobs()
-        self.manager.add_files(["C:/書類/e.pdf"])
-        self.click("b.docx")
-        self.assertEqual(self.selected(), ["a.pdf", "b.docx"])
+            with self.subTest(untick_all=start, tick=way):
+                self.manager.set_jobs_enabled(everything, True)
+                self.press(Key.Key_A, Ctrl)
+                untick_all()
+                self.assertEqual((self.selected(), self.ticked()), ([], []))
+                for step in steps:
+                    step()
+                self.assertEqual(self.ticked(), ["b.docx", "d.pptx"])
 
     def test_the_tab_key_leaves_the_list(self):
         """升目を 1 つずつ巡るだけだと、キーボードの人は、部数にも［印刷開始］にも、いつまでも着かない。"""
@@ -425,12 +403,10 @@ class SelectingAndTickingTest(FileListTestCase):
         self.assertIs(window.focusWidget(), button)
 
     def test_the_selection_survives_changes_to_the_list(self):
-        """印を付け外ししたり部数を変えたりするたびに選択が消えると、何十件も選び直しになり、選び間違いが出る。"""
+        """部数を変えたり、ファイルを足したりするたびに選択が消えると、何十件も選び直しになり、選び間違いが出る。"""
         for what, change in (
-            ("スペース", lambda: self.press(Key.Key_Space)),
-            ("チェック", lambda: self.click("b.docx", CHECK)),
             ("部数など", self.manager.apply_settings_to_jobs),
-            ("プリンター", lambda: self.manager.set_jobs_printer([self.job("a.pdf").id], SLIPS)),
+            ("ルール", self.manager.apply_rules),
             ("並び順", lambda: self.manager.move_jobs_down([self.job("b.docx").id])),
             ("追加", lambda: self.manager.add_files(["C:/書類/e.pdf"])),
             ("ほかの行の削除", lambda: self.manager.remove_jobs([self.job("d.pptx").id])),
@@ -683,8 +659,7 @@ class DroppingTest(FileListTestCase):
         self.assertEqual(self.file_names(), ["d.pptx", "b.docx", "a.pdf", "c.xlsx"], "前に動かした行は、付いてこない")
         self.select("a.pdf", "b.docx")
         self.drag("a.pdf", "c.xlsx", lower_half=False)
-        self.click("c.xlsx")
-        self.assertEqual(self.selected(), ["a.pdf", "b.docx", "c.xlsx"], "元の場所に戻しただけなら、選びかけのまま")
+        self.assertEqual(self.selected(), ["a.pdf", "b.docx"], "元の場所に戻しただけなら、選びかけのまま")
 
 
 class DeletingTest(FileListTestCase):
@@ -776,9 +751,7 @@ class ContextMenuTest(FileListTestCase):
         self.assertEqual(self.file_names(), ["a.pdf", "b.docx", "c.xlsx", "d.pptx"])
         self.select("b.docx")
         self.choose("チェックを外す")
-        self.assertEqual(self.ticked(), ["a.pdf", "c.xlsx", "d.pptx"])
-        self.click("d.pptx")
-        self.assertEqual(self.selected(), ["d.pptx"], "次の行をクリックしたら、選び直し")
+        self.assertEqual((self.selected(), self.ticked()), ([], ["a.pdf", "c.xlsx", "d.pptx"]))
         self.select("b.docx")
         self.choose("チェックを付ける")
         self.assertEqual(len(self.ticked()), 4)

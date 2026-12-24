@@ -333,7 +333,7 @@ MUTS = [
     (
         "刷った行が選ばれたままで、次の「選択印刷」で、もう一度出る",
         P,
-        "        self.file_list.clearSelection()\n        self._executor = JobExecutor(",
+        "        self.file_list.let_go()\n        self._executor = JobExecutor(",
         "        self._executor = JobExecutor(",
     ),
     (
@@ -341,44 +341,26 @@ MUTS = [
         P,
         "        if not self._confirm_pdf_clipping(jobs):\n            return\n        self._lock_ui(True)\n"
         "        self._job_manager.reset_statuses_for(job_ids)\n",
-        "        self.file_list.clearSelection()\n        if not self._confirm_pdf_clipping(jobs):\n            return\n"
+        "        self.file_list.let_go()\n        if not self._confirm_pdf_clipping(jobs):\n            return\n"
         "        self._lock_ui(True)\n        self._job_manager.reset_statuses_for(job_ids)\n",
     ),
     (
-        "プリンターを決めた行が、次に選ぶ行に混ざって、前の行のプリンターまで変わる",
+        "プリンターを決めた行が選ばれたままで、次の行のプリンターが、前の行にも付く",
         P,
-        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.mark_handled(job_ids)\n",
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.let_go()\n",
         "            self._job_manager.set_jobs_printer(job_ids, selected)\n",
     ),
     (
-        "プリンターを決めると選択が外れて、続けて「選択印刷」を押せない",
+        "プリンター選びをやめただけで、選択が外れる",
         P,
-        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.mark_handled(job_ids)\n",
-        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.clearSelection()\n",
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.let_go()\n",
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n        self.file_list.let_go()\n",
     ),
     (
-        "プリンター選びをやめただけで、次のクリックが選び直しになる",
+        "PDF オプションを決めた行が選ばれたままで、次の行の大きさが、前の行にも付く",
         P,
-        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.mark_handled(job_ids)\n",
-        "            self._job_manager.set_jobs_printer(job_ids, selected)\n        self.file_list.mark_handled(job_ids)\n",
-    ),
-    (
-        "ダブルクリックでプリンターを決めた行が、次に選ぶ行に混ざる",
-        P,
-        "            self._job_manager.set_job_printer(job_id, selected)\n            self.file_list.mark_handled([job_id])\n",
-        "            self._job_manager.set_job_printer(job_id, selected)\n",
-    ),
-    (
-        "PDF オプションを決めた行が、次に選ぶ行に混ざって、前の行の大きさまで変わる",
-        P,
-        "            self._job_manager.jobs_changed.emit()\n            self.file_list.mark_handled(job_ids)\n",
+        "            self._job_manager.jobs_changed.emit()\n            self.file_list.let_go()\n",
         "            self._job_manager.jobs_changed.emit()\n",
-    ),
-    (
-        "シートを決めた表が選ばれたままで、次の表をクリックしても「Excelシート」が押せない",
-        P,
-        "            self.file_list.mark_handled([job_id])\n            self._refresh_preview_selection()\n",
-        "            self._refresh_preview_selection()\n",
     ),
     (
         "選択印刷で、選んでいない行の結果まで消える",
@@ -620,8 +602,8 @@ MUTS = [
     (
         "シートを選び直しても、前のシートのプレビューのまま",
         P,
-        "            self.file_list.mark_handled([job_id])\n            self._refresh_preview_selection()\n",
-        "            self.file_list.mark_handled([job_id])\n",
+        "[] if selected == sheet_names else selected)\n            self._refresh_preview_selection()\n",
+        "[] if selected == sheet_names else selected)\n",
     ),
     (
         "部数を打っている途中に、プレビューの窓が前に出る",

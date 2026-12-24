@@ -316,9 +316,6 @@ class MainWindowTestCase(UiTestCase):
             self.files.viewport(), QtCore.Qt.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, where
         )
 
-    def selected(self) -> list[str]:
-        return sorted(job.file_name for job in self.files.selected_jobs())
-
     @staticmethod
     def pick(combo: QtWidgets.QComboBox, value: str) -> None:
         """ドロップダウンから、その値の行を選ぶ。"""
