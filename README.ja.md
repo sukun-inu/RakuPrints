@@ -7,7 +7,7 @@
 PDF・Excel・Word・PowerPoint が混ざっていても、1つずつ開いて印刷する必要はありません。
 ファイルをまとめてドラッグ＆ドロップすれば、あとは印刷開始を押すだけです。
 
-ファイルの種類ごとに**使うプリンターや両面印刷の設定を自動で切り替え**、Excel は
+ファイルの種類ごとに**使うプリンターを自動で切り替え**、Excel は
 用紙の向き（縦・横）も中身を見て判断します。印刷する前に仕上がりを確認できるので、
 設定を間違えたまま大量に刷ってしまう事故も防げます。
 
@@ -19,7 +19,7 @@ English: [README.md](README.md)
 ## できること
 
 - PDF・Excel・Word・PowerPoint の一括印刷
-- ファイル種別ごとのプリンター自動切替、両面印刷などの設定
+- ファイル種別ごとのプリンター自動切替、部数・用紙・両面印刷（PDF）の設定
 - Excel の用紙向き（縦・横）の自動判定
 - 印刷前プレビューによる刷り間違いの防止
 - 印刷の進捗・結果の表示、エラーのログ出力
@@ -36,15 +36,27 @@ English: [README.md](README.md)
 4. 「印刷開始」を押す
 
 **Excel・Word・PowerPoint の印刷には Microsoft Office が必要です。**
-PDF だけなら Office は要りません。
+PDF だけなら Office は要りません。Windows 10（1809 以降）か 11 の 64 ビット版で動きます。
+
+ダウンロードのときに「発行元不明」や「WindowsによってPCが保護されました」と出ることがあります。
+個人で作っていて、発行元の証明書を付けていないためです。上のページから落としたものなら、
+「詳細情報」→「実行」で進めます。
+
+**新しい版が出ると、アプリが知らせます。** 会社のプロキシの中からも、Windows の設定のまま更新できます。
+会社のパソコンやネットワークを見ている方は、[docs/COMPANY.ja.md](docs/COMPANY.ja.md) をご覧ください。
 
 ## ドキュメント
 
 | | |
 |---|---|
 | [docs/USAGE.ja.md](docs/USAGE.ja.md) | 操作例、FAQ |
-| [docs/ARCHITECTURE.ja.md](docs/ARCHITECTURE.ja.md) | 機能概要、アーキテクチャ、データフロー |
-| [docs/DEVELOPMENT.ja.md](docs/DEVELOPMENT.ja.md) | ビルド・実行方法、設定ファイル、開発・貢献 |
+| [docs/COMPANY.ja.md](docs/COMPANY.ja.md) | 会社で使うとき（許可する通信、プロキシ、まとめて入れる方法） |
+| [docs/ARCHITECTURE.ja.md](docs/ARCHITECTURE.ja.md) | 機能概要、アーキテクチャ、更新のしくみ |
+| [docs/DEVELOPMENT.ja.md](docs/DEVELOPMENT.ja.md) | ビルド・実行方法、設定ファイル |
+| [docs/CI.ja.md](docs/CI.ja.md) | 自動の検査。落ちたときにすること |
+| [docs/RELEASE.ja.md](docs/RELEASE.ja.md) | 新しい版の出し方、署名の鍵 |
+| [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md) | 不具合の報告、直しの送り方 |
+| [SECURITY.md](SECURITY.md) | 脆弱性の報告 |
 
 ## ライセンス
 

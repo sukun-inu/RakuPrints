@@ -7,7 +7,7 @@ A Windows app for printing a lot of files at once.
 A folder with PDFs, Excel sheets, Word documents and PowerPoint decks mixed together
 does not have to be opened one file at a time. Drag the whole lot in and press print.
 
-It **switches printer and duplex settings automatically per file type**, and works out
+It **switches printers automatically per file type**, and works out
 page orientation for Excel sheets by looking at the content. A preview step before
 anything reaches paper keeps a wrong setting from becoming a hundred wasted pages.
 
@@ -20,7 +20,7 @@ anything reaches paper keeps a wrong setting from becoming a hundred wasted page
 ## What it does
 
 - Batch printing across PDF, Excel, Word and PowerPoint
-- Automatic printer selection and per-file-type settings, including duplex
+- Automatic printer selection per file type; copies, paper size and duplex (PDF)
 - Automatic page-orientation detection for Excel sheets
 - Pre-print preview, to catch a wrong setting before paper is used
 - Progress and result display, with error logging
@@ -37,15 +37,28 @@ Download `RakuPrint_Setup_x.x.x.exe` from
 4. Press print
 
 **Microsoft Office is required to print Excel, Word and PowerPoint files.** PDF-only use
-does not need it.
+does not need it. It runs on 64-bit Windows 10 (1809 or later) and 11.
+
+Windows may say "unknown publisher" or "Windows protected your PC", because this one-person
+project has no code-signing certificate. If the file came from the page above, choose
+"More info" and then "Run anyway".
+
+**The app tells you when there is a new version**, and can update itself from behind a company
+proxy with the settings Windows already has. If you look after the PCs or the network of a
+company, see [docs/COMPANY.ja.md](docs/COMPANY.ja.md).
 
 ## Documentation
 
 | | |
 |---|---|
 | [docs/USAGE.ja.md](docs/USAGE.ja.md) | Worked examples and FAQ |
-| [docs/ARCHITECTURE.ja.md](docs/ARCHITECTURE.ja.md) | Feature overview, architecture, data flow |
-| [docs/DEVELOPMENT.ja.md](docs/DEVELOPMENT.ja.md) | Building and running, config files, contributing |
+| [docs/COMPANY.ja.md](docs/COMPANY.ja.md) | Use at a company: what to allow, proxies, installing on many PCs |
+| [docs/ARCHITECTURE.ja.md](docs/ARCHITECTURE.ja.md) | Feature overview, architecture, how updates work |
+| [docs/DEVELOPMENT.ja.md](docs/DEVELOPMENT.ja.md) | Building and running, config files |
+| [docs/CI.ja.md](docs/CI.ja.md) | The automatic checks, and what to do when one fails |
+| [docs/RELEASE.ja.md](docs/RELEASE.ja.md) | Publishing a version, the signing keys |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Reporting bugs, sending fixes |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
 
 Detailed documentation is Japanese-only for now.
 

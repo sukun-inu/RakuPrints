@@ -22,16 +22,42 @@ python -m app.main
 # Build executable with PyInstaller
 python -m PyInstaller RakuPrint.spec --noconfirm
 
-# Build with installer (requires Inno Setup 6)
+# Build with installer (requires Inno Setup 7)
 .\scripts\build.ps1
 ```
 
 The built executable outputs to `dist/RakuPrint/`.
 
+## Checks
+
+```powershell
+pip install -r requirements.txt -r tools/requirements.txt
+
+python -m unittest discover -s tests -t .   # every test (no window, no printing, no Office, no internet)
+python -m black .                           # format
+python -m ruff check .                      # lint
+python -m tools.mutate.run rules_engine     # break one module on purpose; the tests must notice
+```
+
+- Tests use `unittest` only. A fix comes with a test that fails when the fix is broken, and with an entry in
+  `tools/mutate/lists/` that breaks it.
+- CI (`.github/workflows/ci.yml`) runs all of this, builds the installer, installs it, prints and updates with it.
+  `Merge gate` is the one result that counts. See `docs/CI.ja.md`.
+- After changing `requirements.txt`, run `python tools/lock.py`.
+
+## Versions and releases
+
+- The version is written in `app/version.py` only. Only a branch `release/vX.Y.Z` may change it
+  (`python -m tools.release prepare X.Y.Z`), together with `RELEASE_NOTES/vX.Y.Z.md`.
+- Merging a release branch into `main` publishes that version after the owner approved it. Nothing is built or uploaded
+  by hand. See `docs/RELEASE.ja.md`.
+- Versions up to v0.3.3 are installed at companies and cannot be changed. `tools/old_apps.py` holds how they read a
+  release; do not break that.
+
 ## Architecture
 
 ### Entry Points
-- `app/main.py` - Main entry point. Also handles `--pdf-worker` subprocess mode for PDF printing and `--apply-update` for self-updates.
+- `app/main.py` - Main entry point. Also handles `--pdf-worker` (subprocess that prints a PDF), `--self-check` (does the packaged exe work on this PC) and `--check-update` (can this PC reach the updates; for the IT staff of a company).
 
 ### Core Layers
 
@@ -43,12 +69,20 @@ The built executable outputs to `dist/RakuPrint/`.
 - `job_executor.py` - `JobExecutor` (QThread) iterates through enabled jobs and dispatches to appropriate backend. Emits progress/status signals.
 - `rules_engine.py` - Resolves which printer to use based on file extension rules defined in `app/config/rules.json`.
 - `excel_orientation_analyzer.py` - Background analyzer that checks Excel sheet dimensions to recommend portrait/landscape orientation.
+- `update_manager.py` - When to look for updates, what to ask, and when to install.
+
+**Updates (`app/updates.py`, `app/update_*.py`, `app/net/`)**
+- `updates.py` - Finds an update, checks its signature, downloads and checks the installer. No UI.
+- `update_setup.py` - Starts the installer and says when the app may close. The names it shares with `installer.iss` are compared by a test.
+- `net/client.py` - HTTPS through company proxies (Windows settings, PAC, WPAD, environment, login), on top of `net/winhttp.py`.
+- Never ask "continue anyway?" when something cannot be verified, and never ask for administrator rights in the app itself (Windows does that).
 
 **Backend (`app/backend/`)**
 - `pdf_backend.py` - Spawns a subprocess (`--pdf-worker`) to render PDF pages via PyMuPDF and send to printer via GDI.
 - `excel_backend.py` - Uses COM automation (`win32com.client`) to open Excel and call `PrintOut()`. Handles sheet selection and auto-orientation.
 - `word_backend.py` - COM automation for Word documents.
 - `ppt_backend.py` - COM automation for PowerPoint files.
+- `pdf_draw.py` - How a PDF page is drawn, and how a damaged PDF is recognised. Used by the worker and the preview.
 - `printer_utils.py` - Windows printer enumeration and management via `win32print`.
 
 **UI (`app/ui/`)**
@@ -81,8 +115,16 @@ The built executable outputs to `dist/RakuPrint/`.
 - `app/config/rules.json` - Per-extension printer rules (e.g., `.pdf` → specific printer)
 - `app/logging/app.log` - Application log file
 
+In the packaged app these live under `%LOCALAPPDATA%\RakuPrint\` (`config\`, `logging\`).
+
 ## Language Support
 
 All UI strings use `t("key")` from `app/i18n.py`. When adding new UI text:
 1. Add the key to all language dictionaries in `TRANSLATIONS`
 2. Use `t("key")` or `t("key", param=value)` for interpolation
+
+The texts Qt brings itself (Yes, No, Cancel) follow through `app/ui/qt_texts.py`.
+
+## Writing
+
+Comments, docstrings and documents are in short, plain Japanese and say *why*. Texts in CI logs are English.
