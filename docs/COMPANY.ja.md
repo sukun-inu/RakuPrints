@@ -55,16 +55,28 @@ Edge や Chrome にだけプロキシを設定しているときは、アプリ�
 インストーラーは [Releases](https://github.com/sukun-inu/RakuPrints/releases) にあります。Windows 10（1809 以降）と
 Windows 11 の 64 ビット版で動きます。
 
+**使う人が、自分で入れたものがあるパソコンでは、先に、下のどちらかをしてください。** 手で入れたものは、ふつう、その人だけの
+ところ（`%LOCALAPPDATA%\Programs\RakuPrint`）にあります。会社が `/ALLUSERS` で入れても、それは残り、今までのアイコンからは、
+古い版が開き続けます。
+
+- その人が、新しいインストーラーをダブルクリックして、画面のとおりに進める。同じところに上書きされるので、会社が入れ直さなくても
+  かまいません（管理者の権限は要りません）
+- らーく印刷を閉じて、**使っている人のまま** 次を実行して消す（設定は残ります）。そのあと、会社がまとめて入れる
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\RakuPrint\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+```
+
 たくさんのパソコンに、画面を出さずに入れるとき（管理者で実行します）:
 
 ```powershell
-# 終わるまで待って、終了コードを出す
-$options = '/ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log"'
-(Start-Process .\RakuPrint_Setup_0.4.0.exe $options -Wait -PassThru).ExitCode
+# うしろの | Out-Null は、入れ終わるまで待つため。次の行で、終了コードが出る
+.\RakuPrint_Setup_0.4.0.exe /ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log" | Out-Null
+$LASTEXITCODE
 ```
 
 - 終了コードが 0 なら、入りました。それ以外は、`/LOG` のファイルのおわりに理由があります
-- 配布ソフトには、`RakuPrint_Setup_0.4.0.exe` のうしろに、上の `/ALLUSERS` から先を付けて書きます
+- 配布ソフトには、`| Out-Null` の手前までを書きます
 - `/ALLUSERS` は、このパソコンを使う全員のため。付けずに実行すると、その人だけのところに入ります
 - 入る場所は `C:\Program Files (x86)\RakuPrint`。上書きしても、設定はそのまま残ります
 - アプリが開いていると、閉じてから入れます。並べてある一覧は消え、入れ終わっても、アプリはひとりでには開きません。印刷の
@@ -134,13 +146,8 @@ reg add "HKLM\Software\Policies\RakuPrint" /v UpdateCheck /t REG_DWORD /d 0 /f /
 | 社内の置き場から | 外へ出られない、同じものを何台も落としたくない | `UpdateSource` を決めて、新しい版が出たら 2 つのファイルを入れ替える |
 | 会社が配る | 使う人に管理者の権限が無い、入れるものを会社で決めている | `UpdateCheck` を `0` にして、3. の方法で配る |
 
-**会社が配る前に、使う人が自分で入れたものを消してください。** 手で入れたものは、ふつう、その人だけのところ（下の 7. の「自分
-用」）にあります。`/ALLUSERS` で入れても、それは残り、今までのアイコンからは、そちらが開きます。`UpdateCheck` が `0` なら、
-古い版のまま、何も知らせません。らーく印刷を閉じてから、**使っている人のまま** 次を実行すると、消えます（設定は残ります）。
-
-```powershell
-& "$env:LOCALAPPDATA\Programs\RakuPrint\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
-```
+**会社が配るときは、使う人が自分で入れたものを、先に消してください**（上の 3.）。残っていると、今までのアイコンからは、そちらが
+開きます。`UpdateCheck` が `0` なので、古い版のまま、何も知らせません。
 
 **社内の置き場** には、[Releases](https://github.com/sukun-inu/RakuPrints/releases) にある次の 2 つを、名前を変えずに並べて
 置きます。

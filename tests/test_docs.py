@@ -74,6 +74,11 @@ class DocsTest(unittest.TestCase):
         for line in silent:
             self.assertIn("/SUPPRESSMSGBOXES", line)
 
+    def test_the_install_command_waits_before_it_shows_the_result(self):
+        """PowerShell は、窓のあるプログラムを待たない。待たせないと、前に動かしたものの番号（0）が出る。"""
+        page = text(ROOT / "docs/COMPANY.ja.md")
+        self.assertRegex(page, r"(?m)^\.\\RakuPrint_Setup_\S+ /ALLUSERS .*\| Out-Null\n\$LASTEXITCODE$")
+
 
 if __name__ == "__main__":
     unittest.main()
