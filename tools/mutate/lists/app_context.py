@@ -74,6 +74,22 @@ MUTS = [
         "                setattr(self.settings, key, value)\n        self.save_settings()",
         "                setattr(self.settings, key, value)",
     ),
+    # --- 窓を 2 つ開けているとき ---
+    (
+        "前から開いたままの窓が、あとの窓で決めた設定を、前に戻す",
+        FILE,
+        "            data = {**UserSettings.from_dict(_read_json(self.settings_path)).to_dict(), **changed}\n",
+        "",
+    ),
+    ("前に保存した変更を、あとの窓の変更の上に、また書く", FILE, "            self._saved = now\n", ""),
+    (
+        "書けなかった変更を、次の保存で書かない",
+        FILE,
+        "        try:\n            _replace_file(self.settings_path, json.dumps(data, indent=2))\n            self._saved = now\n",
+        "        self._saved = now\n        try:\n            _replace_file(self.settings_path, json.dumps(data, indent=2))\n",
+    ),
+    ("プリンターごとの倍率を変えても、保存されない", FILE, "dict(self.pdf_printer_scale),", "self.pdf_printer_scale,"),
+    ("列の幅を変えても、保存されない", FILE, "list(self.file_list_column_widths),", "self.file_list_column_widths,"),
     ("設定が変わったことを知らせない", FILE, "self.settings_changed.emit()", "pass"),
     ("ルールが変わったことを知らせない", FILE, "self.rules_changed.emit()", "pass"),
     ("足したルールを保存しない", FILE, '= {"printer": printer}\n        self.save_rules()', '= {"printer": printer}'),

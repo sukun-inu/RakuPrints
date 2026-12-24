@@ -117,10 +117,10 @@ MUTS = [
         "self.pdf_warn_clip_check.setChecked(not pdf_warn_clip)",
     ),
     (
-        "知らない用紙の名前で、空欄になる",
+        "このプリンターに無い用紙が効いているのに、「既定」と見せる",
         P,
-        "                self.paper_combo.setCurrentIndex(0)\n",
-        "                self.paper_combo.setCurrentIndex(-1)\n",
+        "                self.paper_combo.addItem(current, current)\n                index = self.paper_combo.count() - 1\n",
+        "                index = 0\n",
     ),
     (
         "今のプリンターの名前が違う",

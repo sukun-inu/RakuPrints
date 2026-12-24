@@ -105,7 +105,8 @@ class SmallRepositoryTest(unittest.TestCase):
     """本当にテストを動かす。"""
 
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # 時間切れで止めたテストが、フォルダーを一瞬つかんでいることがある（venv の python は、もう 1 段はさんで動く）。
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
         for name, text in {**SMALL, **{f"{folder}/x": "x" for folder in HEAVY}}.items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_bytes(text.encode("utf-8"))

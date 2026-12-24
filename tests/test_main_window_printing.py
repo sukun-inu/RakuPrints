@@ -215,6 +215,13 @@ class WhilePrintingTest(PrintingTestCase):
         self.finish()
         self.assertTrue(self.may_close(), "いつまでも断ると、更新も入らず、パソコンも切れない")
 
+    def test_after_cancel_the_pc_can_be_switched_off(self):
+        """見えない Word がパスワードを聞いて止まると、［キャンセル］を押しても終わらない。断り続けると、帰れない。"""
+        self.start_and_stop_at_b()
+        QtTest.QTest.mouseClick(self.progress().cancel_button, QtCore.Qt.LeftButton)
+        self.assertTrue(self.may_close())
+        self.finish()
+
     def test_nothing_can_be_changed_or_started_twice(self):
         """印刷中に一覧や設定を触れると、途中から違う設定で出る。二重に始まれば、二重に出る。"""
         self.start_and_stop_at_b()

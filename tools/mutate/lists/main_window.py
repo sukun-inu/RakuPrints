@@ -83,14 +83,14 @@ MUTS = [
     (
         "指定するプリンターを変えても、並んでいるものは前のプリンターへ出る",
         P,
-        "            if not self._context.settings.use_default_printer:\n                self._job_manager.apply_rules()\n",
-        "",
+        "                self._job_manager.apply_rules()\n                self._drop_paper_the_printer_lacks()\n",
+        "                self._drop_paper_the_printer_lacks()\n",
     ),
     (
         "既定のプリンターに戻しても、並んでいるものは前のプリンターへ出る",
         P,
-        "        self._job_manager.apply_rules()\n        self._refresh_paper_sizes()\n",
-        "        self._refresh_paper_sizes()\n",
+        "        self._job_manager.apply_rules()\n        self._drop_paper_the_printer_lacks()\n",
+        "        self._drop_paper_the_printer_lacks()\n",
     ),
     (
         "「プリンターを指定」にしても、どれかを聞かない",
@@ -287,11 +287,19 @@ MUTS = [
         "        if current and not is_supported_name(current, sizes):\n",
     ),
     (
+        "Windows の既定のプリンターが、ほかのアプリで変わっただけで、用紙の設定が消える",
+        P,
+        "        current = self._context.settings.paper_size\n",
+        "        self._drop_paper_the_printer_lacks()\n        current = self._context.settings.paper_size\n",
+    ),
+    (
         "指定したプリンターではなく、既定のプリンターの用紙が並ぶ",
         P,
-        "        printer_name = self._get_default_printer_name() if settings.use_default_printer else settings.selected_printer\n",
-        "        printer_name = self._get_default_printer_name()\n",
+        "for name in list_paper_sizes(self._current_printer_name())",
+        "for name in list_paper_sizes(self._get_default_printer_name())",
     ),
+    ("用紙を答えないプリンターで、決めた用紙をやめられない", P, "bool(sizes or current)", "bool(sizes)"),
+    ("選ぶものが無い用紙の欄を、押せるように見せる", P, "bool(sizes or current)", "True"),
     (
         "言葉を変えても、画面が前の言葉のまま",
         P,
@@ -638,8 +646,8 @@ MUTS = [
     (
         "「はがき」など、指定しても効かない用紙まで並ぶ",
         P,
-        "        sizes = [name for name in sizes if normalize_name(name)]\n",
-        "",
+        "        sizes = [name for name in list_paper_sizes(self._current_printer_name()) if normalize_name(name)]\n",
+        "        sizes = list_paper_sizes(self._current_printer_name())\n",
     ),
     ("閉じる直前に変えた列の幅を覚えない", P, "        self.file_list.flush_column_widths()\n", ""),
     ("閉じたあと、固まった窓が何秒も残る", P, "        self.hide()\n", ""),
@@ -741,20 +749,26 @@ MUTS = [
     (
         "印刷していないときも断り、更新が入らず、パソコンも切れない",
         P,
-        "        if self._pending_jobs or self._is_printing() or self._telling_failure:\n",
+        "        if self._pending_jobs or printing or self._telling_failure:\n",
         "        if True:\n",
     ),
     (
         "［印刷開始］を押したのに、向きを調べている途中で、窓ごと消える",
         P,
-        "        if self._pending_jobs or self._is_printing() or self._telling_failure:\n",
-        "        if self._is_printing() or self._telling_failure:\n",
+        "        if self._pending_jobs or printing or self._telling_failure:\n",
+        "        if printing or self._telling_failure:\n",
     ),
     (
         "失敗の知らせが、だれも読まないうちに、更新で消える",
         P,
-        "        if self._pending_jobs or self._is_printing() or self._telling_failure:\n",
-        "        if self._pending_jobs or self._is_printing():\n",
+        "        if self._pending_jobs or printing or self._telling_failure:\n",
+        "        if self._pending_jobs or printing:\n",
+    ),
+    (
+        "［キャンセル］を押しても終わらない印刷が、パソコンを切らせない",
+        P,
+        "        printing = self._is_printing() and not self._executor.cancel_requested\n",
+        "        printing = self._is_printing()\n",
     ),
     # --- 右の設定のうち、窓に並べないと確かめられないもの ---
     (
@@ -778,8 +792,8 @@ MUTS = [
     (
         "プリンターの電源が切れていると、決めた用紙が見えない",
         SETTINGS,
-        "sizes = sizes or ([current] if current else [])",
-        "pass",
+        "                self.paper_combo.addItem(current, current)\n                index = self.paper_combo.count() - 1\n",
+        "                index = 0\n",
     ),
     (
         "書き方の違う同じ紙で、「既定」と見せる",

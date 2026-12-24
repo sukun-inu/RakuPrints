@@ -669,6 +669,7 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
                     self.let_go()
                     self.selectionModel().setCurrentIndex(index, QtCore.QItemSelectionModel.NoUpdate)
                 else:
+                    # 1 行だけなら、選んだままにする。いま触った書類が、プレビューに出る。
                     self.selectionModel().select(
                         index,
                         QtCore.QItemSelectionModel.ClearAndSelect | QtCore.QItemSelectionModel.Rows,

@@ -199,16 +199,37 @@ class PaperSizeTest(SettingsTestCase):
         self.context.settings.paper_size = "A3"
         self.win32print.papers = {}
         self.open_window()
-        self.assertFalse(self.panel.paper_combo.isEnabled())
         self.assertEqual(self.panel.paper_combo.toolTip(), "このプリンターから用紙サイズを取得できません。")
+        self.answer(PrinterSelectorDialog, self.choose_printer(SLIPS))
+        self.panel.select_printer_radio.click()
         self.assertEqual(self.context.settings.paper_size, "A3")
 
-    def test_the_paper_in_effect_is_shown_while_the_printer_is_off(self):
-        """電源の切れたプリンターは、用紙を答えない。「プリンターの既定」と見せて A4 で出すと、確かめようがない。"""
+    def test_a_default_printer_that_changes_by_itself_does_not_take_the_paper_with_it(self):
+        """Windows の既定は、ほかのアプリで伝票を 1 枚出しただけで変わる。A3 と決めた図面が、翌日から A4 で出る。"""
+        self.context.update_setting(paper_size="A3")
+        self.manager.add_files(["C:/図面.pdf"])
+        self.win32print.default = SLIPS  # A5 しか無い
+        self.open_window()
+        self.assertEqual(self.panel.paper_combo.currentText(), "A3", "効いている用紙は、いつも見せる")
+        self.panel.copies_spin.setValue(2)
+        self.assertEqual((self.saved()["paper_size"], self.job("図面.pdf").paper_size), ("A3", "A3"))
+        self.win32print.default = DEFAULT
+        self.reopen()
+        self.assertEqual(self.offered(), ["プリンターの既定", "A3", "A4", "B5"])
+        self.assertEqual(self.panel.paper_combo.currentText(), "A3")
+
+    def test_the_paper_in_effect_is_shown_and_can_be_given_up_while_the_printer_is_off(self):
+        """電源の切れたプリンターは、用紙を答えない。「プリンターの既定」と見せて A4 で出すと、確かめようがない。
+
+        欄が灰色だと、A4 でない書類が「用紙サイズが違う」と断られても、直しようがない。
+        """
         self.context.settings.paper_size = "A4"
         self.win32print.papers[DEFAULT] = []
         self.open_window()
-        self.assertEqual(self.panel.paper_combo.currentText(), "A4")
+        self.assertEqual((self.offered(), self.panel.paper_combo.currentText()), (["プリンターの既定", "A4"], "A4"))
+        self.assertTrue(self.panel.paper_combo.isEnabled())
+        self.pick(self.panel.paper_combo, "")
+        self.assertEqual((self.saved()["paper_size"], self.offered()), ("", ["プリンターの既定"]))
         self.assertFalse(self.panel.paper_combo.isEnabled())
 
     def test_only_the_sizes_that_can_really_be_used_are_offered(self):

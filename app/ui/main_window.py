@@ -465,7 +465,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._context.update_setting(selected_printer=selected)
             if not self._context.settings.use_default_printer:
                 self._job_manager.apply_rules()
-            self._refresh_paper_sizes()
+                self._drop_paper_the_printer_lacks()
 
     def _on_use_default_changed(self, use_default: bool) -> None:
         self._context.update_setting(use_default_printer=use_default)
@@ -474,8 +474,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if not self._context.settings.selected_printer:
                 # 選ばずに閉じた。出し先が無いままだと、断りなく既定のプリンターから出る。元の「既定」に戻す。
                 self._context.update_setting(use_default_printer=True)
+                return
         self._job_manager.apply_rules()
-        self._refresh_paper_sizes()
+        self._drop_paper_the_printer_lacks()
 
     def _on_copies_changed(self, value: int) -> None:
         self._context.update_setting(copies=value)
@@ -976,24 +977,23 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             self._printers = []
 
-    def _refresh_paper_sizes(self) -> None:
-        settings = self._context.settings
-        printer_name = self._get_default_printer_name() if settings.use_default_printer else settings.selected_printer
-        sizes = list_paper_sizes(printer_name) if printer_name else []
-        current = settings.paper_size
+    def _drop_paper_the_printer_lacks(self) -> None:
+        """プリンターを、この画面で替えたとき。そこに無い用紙のままだと、全部が「用紙サイズが違う」で失敗する。
+
+        Windows の既定が変わっただけのときは、消さない。ほかのアプリで印刷しただけで変わり、また戻る。戻ったときに、
+        決めてあった用紙が、何も言わずに消えている。
+        """
+        sizes, current = list_paper_sizes(self._current_printer_name()), self._context.settings.paper_size
         if sizes and current and not is_supported_name(current, sizes):
-            with QtCore.QSignalBlocker(self._context):
-                self._context.update_setting(paper_size="")
+            self._context.update_setting(paper_size="")
             self._job_manager.apply_settings_to_jobs()
-            current = ""
+
+    def _refresh_paper_sizes(self) -> None:
+        current = self._context.settings.paper_size
         # 印刷するときに指定できる用紙だけを出す。ほかを選んでも、何も言わずに違う紙に出てしまう。
-        sizes = [name for name in sizes if normalize_name(name)]
-        if sizes:
-            enabled = True
-            tooltip = ""
-        else:
-            enabled = False
-            tooltip = t("paper_size_unavailable")
+        sizes = [name for name in list_paper_sizes(self._current_printer_name()) if normalize_name(name)]
+        # 1 つも無いプリンターでも、用紙を決めてあれば、「プリンターの既定」には戻せるようにしておく。
+        enabled, tooltip = bool(sizes or current), "" if sizes else t("paper_size_unavailable")
         self.settings_panel.set_paper_sizes(sizes, current, enabled, tooltip)
         self._refresh_pdf_scale()
 
@@ -1113,8 +1113,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         断らないと、Qt は、開いている窓を手前から閉じる。［印刷中］の窓を閉じるのは ［キャンセル］ と同じなので、残りの
         紙が出ない。失敗の知らせも、だれも読まないうちに消えて、出ていない書類があることに気づけない。
+
+        ［キャンセル］を押したあとは、守る残りが無い。見えない Word や Excel が何かを聞いて止まっていると、いつまでも
+        「印刷中」なので、断っていると、パソコンを切るたびに止められる。
         """
-        if self._pending_jobs or self._is_printing() or self._telling_failure:
+        printing = self._is_printing() and not self._executor.cancel_requested
+        if self._pending_jobs or printing or self._telling_failure:
             session.cancel()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:

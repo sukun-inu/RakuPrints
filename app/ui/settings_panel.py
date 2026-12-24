@@ -377,17 +377,16 @@ class SettingsPanel(QtWidgets.QWidget):
         with QtCore.QSignalBlocker(self.paper_combo):
             self.paper_combo.clear()
             self.paper_combo.addItem(t("paper_size_default"), "")
-            # 一覧を返さないプリンター（電源が切れている）でも、効いている用紙は見せる。
-            sizes = sizes or ([current] if current else [])
             for name in sizes:
                 self.paper_combo.addItem(name, name)
             index = self.paper_combo.findData(current)
             if index < 0:  # 同じ紙でも、プリンターごとに書き方が違う（「A4」と「A4 210 x 297 mm」）
                 index = next((row for row, name in enumerate(sizes, 1) if is_supported_name(current, [name])), -1)
-            if index >= 0:
-                self.paper_combo.setCurrentIndex(index)
-            else:
-                self.paper_combo.setCurrentIndex(0)
+            if index < 0:
+                # 用紙を答えないプリンター（電源が切れている）や、その用紙が無いプリンターでも、効いている用紙は見せる。
+                self.paper_combo.addItem(current, current)
+                index = self.paper_combo.count() - 1
+            self.paper_combo.setCurrentIndex(index)
         self.paper_combo.setEnabled(enabled)
         self.paper_combo.setToolTip(tooltip)
 
