@@ -23,6 +23,24 @@ MUTS = [
     ),
     ("いつものプリンターを戻さない", P, "        with default_printer_lent_to(job.printer_name):", "        if True:"),
     (
+        "Excel が起きるあいだに選び直した既定のプリンターが、元に戻ってしまう",
+        P,
+        "                remember_usual_printer()\n",
+        "",
+    ),
+    (
+        "Excel に断られたことが、ログに残らない",
+        P,
+        "                _LOG.warning(",
+        "                _LOG.debug(",
+    ),
+    (
+        "自分のプリンターを答えない Excel では、印刷できない",
+        P,
+        "            with contextlib.suppress(Exception):\n                chosen_before = ",
+        "            with contextlib.nullcontext():\n                chosen_before = ",
+    ),
+    (
         "閉じるところで Excel が止まると、いつものプリンターが戻らない",
         P,
         "            put_default_printer_back()  #",

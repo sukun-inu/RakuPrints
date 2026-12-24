@@ -1,20 +1,29 @@
 """プリンターの一覧・用紙の一覧・いつものプリンター（app/backend/printer_utils.py）。win32print は偽物。"""
 
+import contextlib
 import importlib.util
 import json
 import mmap
 import os
+import random
 import subprocess
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import pywintypes
 import win32event
 
 from app.backend import printer_utils
-from app.backend.printer_utils import default_printer_lent_to, put_default_printer_back, set_default_printer
+from app.backend.printer_utils import (
+    default_printer_lent_to,
+    get_default_printer_name,
+    put_default_printer_back,
+    remember_usual_printer,
+    set_default_printer,
+)
 from tests.fake_office import SLIPS, USUAL, ComError, OfficeTestCase
 
 # 土台（AppTestCase）が一時フォルダーに差し替える前の、本物の置き場の決め方。
@@ -254,7 +263,16 @@ class LentDefaultPrinterTest(PrinterUtilsTest):
         """印刷している間に、利用者が Windows で選び直した。前のものに戻すと、選んだことが、何も言わずに消える。"""
         with default_printer_lent_to(SLIPS):
             set_default_printer("カラー機")
-            self.assertEqual(printer_utils.get_default_printer_name(), "カラー機")
+            self.assertEqual(get_default_printer_name(), "カラー機")
+        self.assertEqual(self.windows.default, "カラー機")
+
+    def test_a_printer_that_somebody_chose_before_it_was_lent_is_the_one_that_comes_back(self):
+        """Word が起きるのを待つ数秒のあいだに、利用者が選び直した。そのあと Word が変えても、戻すのは、新しいほう。"""
+        with default_printer_lent_to(SLIPS):
+            set_default_printer("カラー機")
+            remember_usual_printer()
+            set_default_printer(SLIPS)
+            self.assertEqual(get_default_printer_name(), "カラー機")
         self.assertEqual(self.windows.default, "カラー機")
 
     def test_nothing_is_set_when_nothing_has_changed(self):
@@ -278,7 +296,9 @@ class LentDefaultPrinterTest(PrinterUtilsTest):
             for window in (printer_utils, self.other_window):
                 self.assertEqual(window.get_default_printer_name(), USUAL)
         set_default_printer(SLIPS)  # こんどは、利用者が選んだ
-        self.assertEqual(printer_utils.get_default_printer_name(), SLIPS)
+        self.assertEqual(get_default_printer_name(), SLIPS)
+        put_default_printer_back()  # 借り終わっていれば、何もしない
+        self.assertEqual(self.windows.default, SLIPS)
 
     def test_it_can_be_put_back_before_the_file_is_done(self):
         """パソコンが切れるのに、見えない Word が、まだ印刷している。終わるのを待たずに戻す。"""
@@ -306,7 +326,7 @@ class LentDefaultPrinterTest(PrinterUtilsTest):
 
         待たずに借りたときも、戻すのは、止まっている窓が借りたものではなく、利用者のいつものプリンター。
         """
-        self.patch(printer_utils, "_wait_ms", 50)
+        self.patch(printer_utils, "_LENT_WAIT_MS", 50)
         lent, give_back, _ = self.lent_elsewhere(SLIPS)
         self.assertTrue(lent.wait(10))
         with default_printer_lent_to("カラー機"):
@@ -314,21 +334,106 @@ class LentDefaultPrinterTest(PrinterUtilsTest):
         self.assertEqual(self.windows.default, USUAL)
         self.assertFalse(give_back.is_set(), "返るまで待ってしまった")
 
-    def test_a_window_that_hangs_is_waited_for_only_once(self):
-        """1 件ごとに 1 分ずつ待つと、残りの 100 件に、2 時間近くかかる。動き出したら、また順番を守る。"""
+    def waits_of_this_window(self) -> list[int]:
+        """この窓が、順番を待つたびに、何ミリ秒まで待つつもりだったか。"""
+        waits, real = [], win32event.WaitForSingleObject
+        watched = SimpleNamespace(**vars(win32event))
+        watched.WaitForSingleObject = lambda turn, ms: waits.append(ms) or real(turn, ms)
+        self.patch(printer_utils, "win32event", watched)
+        self.patch(printer_utils, "_LENT_WAIT_MS", 50)
+        return waits
+
+    def test_a_file_that_hangs_is_waited_for_only_once(self):
+        """1 件ごとに 1 分ずつ待つと、残りの 100 件に、2 時間近くかかる。
+
+        ただ遅いだけの窓は、そのうち次の 1 件へ進む。それは、また待つ。待たないと、そのあとずっと、同時に印刷する。
+        """
+        waits = self.waits_of_this_window()
+        for _ in range(2):
+            lent, give_back, thread = self.lent_elsewhere(SLIPS)
+            self.assertTrue(lent.wait(10))
+            for _ in range(3):
+                with default_printer_lent_to(USUAL):
+                    pass
+            give_back.set()
+            thread.join(10)
+        self.assertEqual(waits, [50, 0, 0] * 2)
+
+    def test_a_window_that_has_only_just_begun_is_waited_for(self):
+        """2 つの窓が代わる代わる印刷していると、相手が控えを書く前に、聞きに来ることがある。止まっているのとは違う。"""
+        waits = self.waits_of_this_window()
+        with default_printer_lent_to(USUAL):
+            pass
+        self.patch(self.other_window, "_write_note")
+        self.assertTrue(self.lent_elsewhere(SLIPS)[0].wait(10))
+        with default_printer_lent_to(USUAL):
+            pass
+        self.assertEqual(waits, [50, 50])
+
+    def test_the_usual_printer_is_not_forgotten_beside_a_slow_window(self):
+        """もう 1 つの窓の長い書類を待ち切れず、2 件を続けて印刷した。その 2 件目の途中で、もう 1 つの窓が返す。
+
+        借りたものを「いつもの」と覚え直していると、返ったあとで、そちらへ戻す。気づかないまま、ずっと、そちらへ出る。
+        """
+        self.patch(printer_utils, "_LENT_WAIT_MS", 50)
         lent, give_back, thread = self.lent_elsewhere(SLIPS)
         self.assertTrue(lent.wait(10))
-        waits, wait = [], win32event.WaitForSingleObject
-        self.patch(win32event, "WaitForSingleObject", lambda turn, ms: waits.append(ms) or wait(turn, ms))
-        self.patch(printer_utils, "_LENT_WAIT_MS", 50)
-        self.patch(printer_utils, "_wait_ms", 50)
-        for borrowed in range(5):
-            if borrowed == 3:
-                give_back.set()
-                thread.join(10)
-            with default_printer_lent_to(USUAL):
-                pass
-        self.assertEqual(waits, [50, 0, 0, 0, 50])
+        with default_printer_lent_to(USUAL):
+            pass
+        for window in (printer_utils, self.other_window):
+            self.assertEqual(window.get_default_printer_name(), USUAL)
+        with default_printer_lent_to(USUAL):
+            give_back.set()
+            thread.join(10)
+        self.assertEqual(self.windows.default, USUAL)
+
+    def test_the_usual_printer_survives_any_order(self):
+        """2 つの窓が、順番を待ち切れないまま、印刷を重ねていく。利用者も、ときどき既定を選び直す。
+
+        どの窓に聞いても、いつものプリンターを答え、全部が終わると、そこへ戻っていること。
+        """
+        loans = {}
+        for window in (printer_utils, self.other_window):  # 順番は、先に来た窓のもの。もう 1 つは、待ち切れずに進む
+            self.patch(window, "_my_turn", lambda: contextlib.nullcontext(not loans))
+        for seed in range(150):
+            with self.subTest(seed=seed):
+                self.any_order(random.Random(seed), loans)
+
+    def any_order(self, rng: random.Random, loans: dict) -> None:
+        usual = self.windows.default = USUAL
+        windows, story = (printer_utils, self.other_window), []
+        try:
+            for _ in range(30):
+                window = rng.choice(windows)
+                step = rng.choice(["借りる", "変える", "変える", "早めに戻す", "返す", "利用者が選ぶ"])
+                printer = rng.choice([USUAL, SLIPS, "カラー機"])
+                if step == "借りる" and window not in loans:
+                    loan = contextlib.ExitStack()
+                    loan.enter_context(window.default_printer_lent_to(printer))
+                    loans[window] = loan, printer
+                elif step == "変える" and window in loans:
+                    window.remember_usual_printer()
+                    window.set_default_printer(loans[window][1])
+                elif step == "早めに戻す" and window in loans:
+                    window.put_default_printer_back()
+                elif step == "返す" and window in loans:
+                    loans.pop(window)[0].close()
+                elif step == "利用者が選ぶ" and printer not in [lent for _, lent in loans.values()]:
+                    usual = self.windows.default = printer  # 借りているものを選ばれると、見分けられない
+                story.append((windows.index(window), step, printer, self.windows.default))
+                self.assertEqual([window.get_default_printer_name() for window in windows], [usual] * 2, story)
+        finally:
+            for window in list(loans):
+                loans.pop(window)[0].close()
+        self.assertEqual(self.windows.default, usual, story)
+
+    def test_a_note_that_does_not_fit_does_not_stop_the_file(self):
+        """控えは、もう 1 つの窓のためのもの。書けなくても、この窓の印刷と、元に戻すことはできる。"""
+        long_name = "とても長い名前のプリンター" * 100
+        self.windows.ports[long_name] = "USB003"
+        with default_printer_lent_to(long_name):
+            set_default_printer(long_name)
+        self.assertEqual(self.windows.default, USUAL)
 
     def test_it_is_put_back_even_if_the_other_window_cannot_be_asked(self):
         """もう 1 つの窓を、管理者として開いてある。待ち合わせができないだけで、印刷は止めない。"""

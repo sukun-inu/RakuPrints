@@ -85,6 +85,18 @@ class PrintingTest(WordBackendTest):
         self.print(printer_name=SLIPS)
         self.assertEqual(windows.default, "カラー機")
 
+    def test_a_usual_printer_that_somebody_chose_while_word_started_is_kept(self):
+        """Word が起きて文書を開くまで、数秒かかる。そのあいだに選び直すと、1 件が終わったところで、元に戻っていた。"""
+        windows = self.office.win32print
+        windows.ports["カラー機"] = "USB002"
+        self.office.while_opening[LETTER] = lambda: setattr(windows, "default", "カラー機")
+        for printer in (SLIPS, USUAL):
+            with self.subTest(printer=printer):
+                windows.default = USUAL
+                self.print(printer_name=printer)
+                self.assertEqual(self.printed()[-1], ("案内状.docx", 1, printer))
+                self.assertEqual(windows.default, "カラー機")
+
     def test_a_printer_that_word_refuses_stops_the_job(self):
         """選べなかったまま続けると、いつものプリンターに出てしまう。"""
         self.office.refused_printers = {SLIPS}

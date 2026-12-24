@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import logging
 import time
 
 from app.app_context import AppContext
@@ -13,10 +14,13 @@ from app.backend.printer_utils import (
     get_default_printer_name,
     list_paper_sizes,
     put_default_printer_back,
+    remember_usual_printer,
     set_default_printer,
 )
 from app.i18n import t
 from app.model.print_job import PrintJob
+
+_LOG = logging.getLogger(__name__)
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
@@ -104,6 +108,8 @@ class ExcelBackend:
                 chosen_before = app.ActivePrinter
             if job.printer_name and not _choose_printer(app, job.printer_name, chosen_before):
                 # どう書いても断られた。名指ししないで印刷すると、Windows の既定のプリンターへ出る。
+                _LOG.warning("Excel refused the printer %s (its own is %r)", job.printer_name, chosen_before)
+                remember_usual_printer()
                 if not set_default_printer(job.printer_name):
                     raise RuntimeError(t("pdf_refused_printer", printer=job.printer_name))
             paper_const = _excel_paper_constant(job.paper_size)

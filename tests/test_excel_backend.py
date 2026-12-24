@@ -2,11 +2,12 @@
 
 import itertools
 import unittest
+from unittest import mock
 
 from app.backend import excel_backend, printer_utils
 from app.backend.excel_backend import ExcelBackend
 from app.model.print_job import FileType, PrintJob
-from tests.fake_office import EXCEL_CONSTANTS, SLIPS, USUAL, ComError, OfficeTestCase, Sheet, Workbook
+from tests.fake_office import EXCEL_CONSTANTS, SLIPS, USUAL, ComError, ExcelApp, OfficeTestCase, Sheet, Workbook
 
 BOOK = "C:/帳票/売上.xlsx"
 PORTRAIT, LANDSCAPE = 1, 2
@@ -82,7 +83,8 @@ class PrinterAndCopiesTest(ExcelBackendTest):
 
     def test_excel_is_told_the_printer_the_way_excel_writes_it(self):
         """これで通れば、Windows の既定のプリンターを変えずに済む。"""
-        self.print(printer_name=SLIPS)
+        with self.assertNoLogs(excel_backend.__name__):
+            self.print(printer_name=SLIPS)
         told = [line for line in self.office.log if "Printer" in line]
         self.assertEqual(told, [f"ActivePrinter {SLIPS} on Ne01:"], "選ぶのは、1 度だけ")
 
@@ -98,6 +100,17 @@ class PrinterAndCopiesTest(ExcelBackendTest):
                 self.assertEqual(told, [f"ActivePrinter {ways[refused]}"])
         self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
 
+    def test_an_excel_that_does_not_tell_its_own_printer_still_prints(self):
+        """いま選んであるプリンターを聞いても、エラーを返す Excel がある。答えが無くても、名指しはできる。"""
+        silent = property(
+            mock.Mock(side_effect=ComError("ActivePrinter プロパティを取得できません。")), ExcelApp.choose
+        )
+        self.patch(ExcelApp, "ActivePrinter", silent)
+        self.put(Sheet("売上"))
+        self.print(printer_name=SLIPS)
+        self.print()
+        self.assertEqual(self.printed(), [("売上", 1, SLIPS), ("売上", 1, USUAL)])
+
     def test_another_window_waits_until_this_file_is_done(self):
         """起きたばかりの Excel は、そのときの既定のプリンターを選んでいる。もう 1 つの窓が借りたものでは、困る。"""
         self.log_the_turns()
@@ -112,6 +125,7 @@ class BorrowedDefaultPrinterTest(ExcelBackendTest):
         super().setUp()
         for name in (USUAL, SLIPS):
             self.office.refused_printers |= {name, *printer_utils.excel_printer_names(name)}
+        self.logged = self.enterContext(self.assertLogs(excel_backend.__name__, "WARNING"))
 
     def test_the_usual_printer_is_swapped_only_while_printing(self):
         """戻し忘れると、その日からほかのソフトの印刷が全部、伝票プリンターに出る。閉じるのを待つあいだも、同じ。"""
@@ -119,6 +133,21 @@ class BorrowedDefaultPrinterTest(ExcelBackendTest):
         self.assertEqual(self.printed(), [("売上", 2, SLIPS), ("経費", 2, SLIPS), ("メモ", 2, SLIPS)])
         self.assert_order(f"SetDefaultPrinter {SLIPS}", "PrintOut メモ", f"SetDefaultPrinter {USUAL}", "Close")
         self.assertEqual(self.office.win32print.default, USUAL)
+
+    def test_the_log_tells_that_excel_refused_and_how_excel_writes_a_printer(self):
+        """「印刷のあいだ、既定のプリンターが変わる」と言われたときに、ここを通ったのかと、直し方の手がかりが分かる。"""
+        self.print(printer_name=SLIPS)
+        self.assertEqual(len(self.logged.output), 1)
+        self.assertIn(f"refused the printer {SLIPS} (its own is '{USUAL} on Ne00:')", self.logged.output[0])
+
+    def test_a_usual_printer_that_somebody_chose_while_excel_started_is_kept(self):
+        """起きてブックを開くまで、数秒かかる。そのあいだに選び直すと、1 件が終わったところで、元に戻っていた。"""
+        windows = self.office.win32print
+        windows.ports["カラー機"] = "USB002"
+        self.office.while_opening[BOOK] = lambda: setattr(windows, "default", "カラー機")
+        self.print(printer_name=SLIPS)
+        self.assertEqual({printer for _, _, printer in self.printed()}, {SLIPS})
+        self.assertEqual(windows.default, "カラー機")
 
     def test_the_usual_printer_is_put_back_even_when_printing_fails(self):
         """紙切れや断線で失敗したときこそ、戻し忘れに気づけない。"""

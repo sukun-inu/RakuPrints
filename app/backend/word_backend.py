@@ -11,6 +11,7 @@ from app.backend.printer_utils import (
     get_default_printer_name,
     list_paper_sizes,
     put_default_printer_back,
+    remember_usual_printer,
 )
 from app.i18n import t
 from app.model.print_job import PrintJob
@@ -65,6 +66,7 @@ class WordBackend:
             printer_name = _resolve_printer_name(job)
             _assert_printer_paper_supported(printer_name, job.paper_size)
             if job.printer_name:
+                remember_usual_printer()
                 app.ActivePrinter = job.printer_name
             paper_const = _word_paper_constant(job.paper_size)
             if paper_const is not None:

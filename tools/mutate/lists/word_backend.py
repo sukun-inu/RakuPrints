@@ -10,6 +10,12 @@ MUTS = [
         "",
     ),
     (
+        "Word が起きるあいだに選び直した既定のプリンターが、元に戻ってしまう",
+        P,
+        "                remember_usual_printer()\n",
+        "",
+    ),
+    (
         "Word がプリンターを断っても、そのまま印刷する",
         P,
         "                app.ActivePrinter = job.printer_name\n",

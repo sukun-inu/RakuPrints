@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import uuid
 
 import pywintypes
 import win32api
@@ -35,7 +36,7 @@ _LENT_MUTEX = "RakuPrintDefaultPrinter"  # 順番。らーく印刷を 2 つ開�
 _LENT_NOTE = "RakuPrintDefaultPrinterNote"  # もう 1 つの窓からも見える控え。借りた窓が消えれば、これも消える
 _LENT_NOTE_BYTES = 4096
 _LENT_WAIT_MS = 60_000  # もう 1 つの窓が、1 件を終えるのを待つ長さ。止まった Word を、いつまでも待たない
-_wait_ms = _LENT_WAIT_MS
+_given_up = None  # 待ち切れなかった 1 件の印
 _loan = ("", "")  # この窓が借りているあいだの、（元のプリンター, 選んだプリンター）
 
 
@@ -80,9 +81,9 @@ def list_printers() -> List[str]:
 
 def get_default_printer_name() -> str:
     """利用者の、いつものプリンター。らーく印刷が借りているあいだは、いまの既定ではなく、元のもの。"""
-    usual, chosen = _read_note()  # 先に読む。借りるときは、控えを書いてから変え、戻してから消す
+    _, usual, lent = _read_note()  # 先に読む。借りるときは、控えを書いてから変え、戻してから消す
     now = _windows_default_printer()
-    return usual if _is_same(now, chosen) else now
+    return usual if any(_is_same(now, name) for name in lent) else now
 
 
 def _windows_default_printer() -> str:
@@ -180,48 +181,72 @@ def default_printer_lent_to(printer_name: str) -> Iterator[None]:
     """
     global _loan
     with contextlib.ExitStack() as held:
-        held.enter_context(_my_turn())
-        _loan = get_default_printer_name(), printer_name
+        mine = held.enter_context(_my_turn())
         with contextlib.suppress(OSError):
-            note = held.enter_context(mmap.mmap(-1, _LENT_NOTE_BYTES, _LENT_NOTE))
-            note.write("\n".join(_loan).encode() + b"\0")
+            held.enter_context(mmap.mmap(-1, _LENT_NOTE_BYTES, _LENT_NOTE))  # 開いているあいだだけ、控えが残る
+        turn, _, lent = _read_note()
+        _loan = get_default_printer_name(), printer_name
+        _write_note(uuid.uuid4().hex if mine else turn, _loan[0], [*lent, printer_name])
         try:
             yield
         finally:
             put_default_printer_back()
             _loan = ("", "")
+            turn, usual, lent = _read_note()  # 待ち切れずに借りたときは、もう 1 つの窓が、まだ使っている
+            with contextlib.suppress(ValueError):
+                lent.remove(printer_name)
+            _write_note(turn, usual, lent)
+
+
+def remember_usual_printer() -> None:
+    """借りたまま、変える直前にも呼ぶ。Word が起きるのを待つあいだに、利用者が、既定を選び直していることがある。"""
+    global _loan
+    turn, _, lent = _read_note()
+    _loan = get_default_printer_name(), _loan[1]
+    _write_note(turn, _loan[0], lent)
 
 
 def put_default_printer_back() -> None:
     """借りていたら、元のものへ戻す。別のものになっていたら、だれかが決めたので、触らない。"""
     usual, chosen = _loan
     if _is_same(_windows_default_printer(), chosen):
-        set_default_printer(usual)
+        set_default_printer(_read_note()[1] or usual)  # もう 1 つの窓のほうが、新しいことを知っている
 
 
 def _is_same(one: str, other: str) -> bool:
     return one.casefold() == other.casefold()  # Windows は、名前の大文字と小文字を区別しない
 
 
-def _read_note() -> tuple[str, str]:
-    """もう 1 つの窓が借りていても分かるように、控えから読む。だれも借りていなければ、どちらも空。"""
-    with contextlib.suppress(OSError), mmap.mmap(-1, _LENT_NOTE_BYTES, _LENT_NOTE) as note:
-        usual, _, chosen = note[:].partition(b"\0")[0].decode(errors="replace").partition("\n")
-        return usual, chosen
-    return "", ""
+def _read_note() -> tuple[str, str, list[str]]:
+    """（順番を持っている 1 件の印, 元のプリンター, いま借りているもの）。だれも借りていなければ、空。"""
+    with contextlib.suppress(OSError, ValueError), mmap.mmap(-1, _LENT_NOTE_BYTES, _LENT_NOTE) as note:
+        turn, usual, lent = json.loads(note[:].partition(b"\0")[0])
+        return turn, usual, lent
+    return "", "", []
+
+
+def _write_note(turn: str, usual: str, lent: list[str]) -> None:
+    # もう 1 つの窓が管理者の権限で動いていたり（OSError）、書ききれなかったり（ValueError）しても、印刷は止めない。
+    with contextlib.suppress(OSError, ValueError), mmap.mmap(-1, _LENT_NOTE_BYTES, _LENT_NOTE) as note:
+        note.write(json.dumps([turn, usual, lent]).encode() + b"\0")
 
 
 @contextlib.contextmanager
-def _my_turn() -> Iterator[None]:
-    """もう 1 つの窓の 1 件が終わるのを待つ。同時に借りると、どちらの書類も、あとから選んだプリンターへ出かねない。"""
-    global _wait_ms
+def _my_turn() -> Iterator[bool]:
+    """もう 1 つの窓の 1 件が終わるのを待つ。同時に借りると、どちらの書類も、あとから選んだプリンターへ出かねない。
+
+    待ち切れなければ、順番が来ないまま（False）で進む。止まっているのかもしれない同じ 1 件を、2 度は待たない。
+    """
+    global _given_up
     mine = False
     with contextlib.suppress(pywintypes.error):  # 相手が管理者の権限で動いていると、触らせてもらえない
         turn = win32event.CreateMutex(None, False, _LENT_MUTEX)
-        mine = win32event.WaitForSingleObject(turn, _wait_ms) != win32event.WAIT_TIMEOUT
-        _wait_ms = _LENT_WAIT_MS if mine else 0  # 止まった窓を、1 件ごとに待ち直さない
+        holder = _read_note()[0]
+        wait_ms = 0 if holder == _given_up else _LENT_WAIT_MS
+        mine = win32event.WaitForSingleObject(turn, wait_ms) != win32event.WAIT_TIMEOUT
+        _given_up = None if mine else holder
     try:
-        yield
+        yield mine
     finally:
         if mine:
             win32event.ReleaseMutex(turn)

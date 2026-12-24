@@ -46,7 +46,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from types import ModuleType, SimpleNamespace
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 import win32event
 
@@ -392,6 +392,7 @@ class FakeApp:
             raise found
         found.app, found.path, found.is_open, found.read_only = self, path, True, read_only
         office.opened.append(found)
+        office.while_opening.get(path, lambda: None)()
         if path in office.opened_by_the_user:
             self.guests.append(office.opened_by_the_user[path])
             self.Visible = True
@@ -566,6 +567,7 @@ class FakeOffice:
         self.users_powerpoint = False  # 資料は無くても、利用者の PowerPoint の窓が出ている
         self.other_presentations = 0  # このアプリの別の仕事が、窓を出さずに開いている資料の数
         self.opened_by_the_user: dict[str, str] = {}  # このファイルを開いている間に、利用者が開いたもの
+        self.while_opening: dict[str, Callable[[], None]] = {}  # このファイルを開いている間に、ほかで起きること
         self.quit_error: Exception | None = None  # 終わりはするが、エラーも返す
         self.background: Iterator[int] = iter(())  # Word の「裏で印刷中の数」。尽きたら 0
         self.waited = 0.0  # 断られて、聞き直すまでに待った秒数
@@ -649,7 +651,7 @@ class OfficeTestCase(AppTestCase):
         # 同じ PC で並んで動くほかのテストや、本物のらーく印刷と、順番を待ち合わない。
         self.patch(printer_utils, "_LENT_MUTEX", f"RakuPrintTest-{os.getpid()}")
         self.patch(printer_utils, "_LENT_NOTE", f"RakuPrintTestNote-{os.getpid()}")
-        self.patch(printer_utils, "_wait_ms", printer_utils._LENT_WAIT_MS)
+        self.patch(printer_utils, "_given_up", None)
 
     def tearDown(self) -> None:
         self.assertEqual(self.office.leftovers(), [])
