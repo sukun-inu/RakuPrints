@@ -4,6 +4,7 @@
 """
 
 import json
+import os
 import re
 import unittest
 from pathlib import Path
@@ -92,7 +93,7 @@ class AddingFilesTest(MainWindowTestCase):
                 self.assertEqual(self.messages, [])
                 self.process_events()
                 kinds = ".pdf .doc .docx .xls .xlsx .xlsm .ppt .pptx"
-                text = f"印刷できないので、一覧に足しませんでした:\n\n{told}\n\n印刷できるファイルの種類: {kinds}"
+                text = f"印刷できないので、一覧に足しませんでした:\n\n{told}\n\n印刷できるファイルの種類:\n{kinds}"
                 self.assertEqual(self.messages, [("information", text)])
         self.assertEqual(self.file_names(), ["a.pdf"])
 
@@ -186,6 +187,22 @@ class SelectionActionsTest(MainWindowTestCase):
                 self.assertEqual(window.size().toTuple(), expected)
                 window.resize(100, 100)
                 self.assertEqual(window.size().toTuple(), expected)
+
+    def test_every_button_fits_in_the_smallest_window(self):
+        """いちばん長い英語でも、どのボタンも「»」の中に隠れない。文を少し長くしただけで隠れても、作った人は気付かない。"""
+        # 画面を出さないテストには字が無く、幅が本物とまるで違う。どの Windows にもある英語の字だけ、読み込む。
+        font = QtGui.QFontDatabase.addApplicationFont(str(Path(os.environ["SystemRoot"], "Fonts", "segoeui.ttf")))
+        self.addCleanup(QtGui.QFontDatabase.removeApplicationFont, font)
+        self.assertEqual(QtGui.QFontDatabase.applicationFontFamilies(font), ["Segoe UI"])
+        set_language("en")
+        self.dress()
+        screen = self.patch(MainWindow, "screen").return_value
+        screen.availableSize.return_value = QtCore.QSize(1920, 1032)
+        window = self.open_window()
+        self.process_events()
+        self.assertEqual(window.width(), 1366)
+        bar = window.command_bar
+        self.assertEqual([action.text() for action in bar.actions() if not bar.widgetForAction(action).isVisible()], [])
 
     def test_the_counts_stay_after_using_a_menu(self):
         """メニューを開いただけで「完了・失敗」の数が消えると、失敗があったのかどうか、次に何か変わるまで分からない。"""

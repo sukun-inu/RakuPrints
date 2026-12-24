@@ -174,4 +174,16 @@ MUTS = [
         "for I := 1 to 120 do",
         "for I := 1 to 60 do",
     ),
+    (
+        "韓国語の Windows で、インストーラーが英語になる",
+        "installer.iss",
+        'Name: "korean"; MessagesFile: "compiler:Languages\\Korean.isl"\n',
+        "",
+    ),
+    (
+        "古い版を入れようとしたときの問いに、中国語が無い",
+        "installer.iss",
+        "chinese.NewerInstalled=",
+        "; ",
+    ),
 ]

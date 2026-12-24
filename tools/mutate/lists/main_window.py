@@ -717,4 +717,10 @@ MUTS = [
         "            if index < 0:  # 同じ紙でも",
         "            if False:  # 同じ紙でも",
     ),
+    (
+        "英語にすると、右端のボタンが、せまい画面で「»」の中に隠れる",
+        "app/ui/theme.py",
+        "QToolBar QToolButton {{ padding: 4px 11px; }}",
+        "QToolBar QToolButton {{ padding: 4px 14px; }}",
+    ),
 ]
