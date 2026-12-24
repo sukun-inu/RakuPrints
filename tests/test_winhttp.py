@@ -139,10 +139,13 @@ class EncryptionTest(WinHttpTestCase):
         self.assertEqual(self.offered(), {TLS_1_2})
 
     def test_every_windows_that_has_the_newest_encryption_uses_it(self):
-        """Server 2022（ちょうど 20348）は、リモート デスクトップで、大勢がいっしょに使っている。"""
-        for build, has_it in ((19045, False), (20347, False), (20348, True), (22000, True)):
+        """Server 2022（ちょうど 20348）は、リモート デスクトップで、大勢がいっしょに使っている。
+
+        頼む値そのものも見る。古い版を混ぜても、それを自分で切っている Windows（GitHub の runner）の挨拶には出てこない。
+        """
+        for build, versions in ((19045, 0x0800), (20347, 0x0800), (20348, 0x2800), (22000, 0x2800)):
             with self.subTest(build=build):
-                self.assertEqual(bool(winhttp._tls_versions(build) & 0x2000), has_it)
+                self.assertEqual(winhttp._tls_versions(build), versions)
 
 
 def versions_in(hello: bytes) -> set[int]:
@@ -169,6 +172,14 @@ class SendingTest(WinHttpTestCase):
         self.assertEqual(request.headers("x-login"), ["NTLM", "Basic"])
         self.assertEqual(request.header("X-Login"), "NTLM")
         self.assertEqual((request.headers("X-Nothing"), request.header("X-Nothing")), ([], ""))
+
+    def test_a_very_long_line_of_a_header_is_read(self):
+        """転送の行き先には、長い署名が付いてくる。読めないと、インストーラーが届かない。"""
+        place = "https://example.com/?" + "x" * 20_000
+        self.github.answer("127.0.0.1", "/", Answer(302, {"Location": place}, b""))
+        request = self.request()
+        self.assertEqual(request.send(20, 20), 302)
+        self.assertEqual(request.header("Location"), place)
 
     def test_a_header_that_cannot_be_read_is_not_taken_for_a_missing_one(self):
         """「無い」とみなすと、転送の行き先が空になり、「転送が多すぎます」という、見当違いの説明になる。"""

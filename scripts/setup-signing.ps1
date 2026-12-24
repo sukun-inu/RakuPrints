@@ -49,11 +49,14 @@ function Read-Spare([string]$Path, [string]$Passphrase) {
 # --- 何も変えないうちに、全部確かめる ---
 
 $NewSpare = Resolve-Full $NewSpare
-if ($NewSpare.StartsWith($ProjectRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "the spare key must not be inside the repository (it could be committed): $NewSpare"
-}
 if (Test-Path -LiteralPath $NewSpare) { throw "$NewSpare already exists; choose another name" }
 if (-not (Test-Path -LiteralPath (Split-Path -Parent $NewSpare))) { throw "there is no such folder for $NewSpare" }
+# 場所の文字を見比べない。同じ場所でも、書き方がいくつもある（TARO~1 のような短い名前など）。
+for ($folder = Split-Path -Parent $NewSpare; $folder; $folder = Split-Path -Parent $folder) {
+    if (Test-Path -LiteralPath (Join-Path $folder ".git")) {
+        throw "the spare key must not be inside a git repository (it could be committed): $NewSpare"
+    }
+}
 
 $source = [IO.File]::ReadAllText($KeysFile)
 # いつもの鍵、予備の鍵の順。

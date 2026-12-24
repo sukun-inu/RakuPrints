@@ -241,10 +241,13 @@ class SigningKeyTest(SetupTestCase):
         self.state["refuse_secret"] = True
         self.assert_refused("could not be stored on GitHub")
 
-    def test_the_spare_key_cannot_end_up_in_the_repository(self):
-        shown = self.run_script(f"./scripts/setup-signing.ps1 -NewSpare '{self.root / 'spare.pem'}'")
-        self.assertIn("must not be inside the repository", shown)
-        self.assertFalse((self.root / "spare.pem").exists())
+    def test_the_spare_key_cannot_end_up_in_a_repository(self):
+        """GitHub の runner では、一時フォルダーが短い名前（C:\\Users\\RUNNER~1\\…）で来る。それでも見分けること。"""
+        (self.root / ".git").mkdir()
+        for place in (self.root / "spare.pem", self.root / "scripts" / "spare.pem"):
+            shown = self.run_script(f"./scripts/setup-signing.ps1 -NewSpare '{place}'")
+            self.assertIn("must not be inside a git repository", shown)
+            self.assertFalse(place.exists())
 
 
 if __name__ == "__main__":

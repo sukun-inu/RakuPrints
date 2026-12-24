@@ -104,12 +104,11 @@ class TrialTestCase(unittest.TestCase):
         if (self.folder / "unins000.exe").exists():
             run_to_end(self.folder / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 
-    @staticmethod
-    def wait(condition: Callable[[], object], what: str, seconds: float = 60) -> object:
+    def wait(self, condition: Callable[[], object], what: str, seconds: float = 60) -> object:
         deadline = time.monotonic() + seconds
         while not (result := condition()):
             if time.monotonic() > deadline:
-                raise AssertionError(f"timed out while waiting for {what}")
+                raise AssertionError(f"timed out while waiting for {what}\n{self.scene()}")
             time.sleep(0.2)
         return result
 
@@ -124,10 +123,15 @@ class TrialTestCase(unittest.TestCase):
         except FileNotFoundError:
             return None
 
-    def logs(self) -> str:
-        """落ちたときに読む、アプリとインストーラーの記録。"""
-        paths = sorted(self.data.rglob("*.log"))
-        return "\n".join(f"-- {path.name}\n{path.read_text('utf-8', 'replace')[-3000:]}" for path in paths)
+    def scene(self) -> str:
+        """落ちたときに読む、いまの画面と、アプリとインストーラーの記録。CI では、これしか手がかりが無い。"""
+        shown = []
+        for process in self.running():
+            with contextlib.suppress(AssertionError, subprocess.TimeoutExpired):
+                shown.append(f"-- the windows of {process.pid} say:\n{self.texts(process.pid)}")
+        for path in sorted(self.data.rglob("*.log")):
+            shown.append(f"-- {path.name}\n{path.read_text('utf-8', 'replace')[-3000:]}")
+        return "\n".join(shown)
 
     def running(self) -> list[Running]:
         """動いている、このテストのアプリ（このパソコンに入っている本物は、数えない）。"""
@@ -145,7 +149,8 @@ class TrialTestCase(unittest.TestCase):
         done = subprocess.run([str(item) for item in (*command, *arguments)], capture_output=True, timeout=120)
         output, errors = done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
         if done.returncode:
-            raise AssertionError(f"{errors}\nthe window says:\n{self.texts(pid)}\n{self.logs()}")
+            # 読めなかったときに、もう一度読みに行かない（終わらなくなる）。
+            raise AssertionError(f"{errors}\n{self.scene() if arguments else ''}")
         return output
 
     def texts(self, pid: int) -> str:
@@ -157,21 +162,26 @@ class TrialTestCase(unittest.TestCase):
     def add_file(self, pid: int, path: Path) -> None:
         """「ファイル追加」を押して、Windows の「開く」の窓で選ぶ。"""
 
-        def choose() -> bool:
+        def dialog() -> int:
+            if pressed.done():
+                pressed.result()
+            return next((window for window in self.windows(pid) if win32gui.GetClassName(window) == "#32770"), 0)
+
+        def chosen() -> bool:
             # 窓は、見つけたあとで閉じることがある。
             with contextlib.suppress(pywintypes.error):
-                for window in self.windows(pid):
-                    if win32gui.GetClassName(window) == "#32770":
-                        # 名前を入れるところの番号は、Windows の言葉によらない。
-                        win32gui.SendMessage(win32gui.GetDlgItem(window, 1148), win32con.WM_SETTEXT, 0, str(path))
-                        win32gui.PostMessage(window, win32con.WM_COMMAND, win32con.IDOK, 0)
-            return pressed.done()
+                if not (window := dialog()):
+                    return True
+                # 名前を入れるところの番号は、Windows の言葉によらない。
+                win32gui.SendMessage(win32gui.GetDlgItem(window, 1148), win32con.WM_SETTEXT, 0, str(path))
+                win32gui.PostMessage(window, win32con.WM_COMMAND, win32con.IDOK, 0)
+            return False
 
+        # 押したほうがいつ戻ってくるかは、決まっていない。「開く」の窓が出る前のことも、選び終わったあとのこともある。
         with ThreadPoolExecutor() as pool:
-            # 押したほうは、選び終わるまで戻ってこない。
             pressed = pool.submit(self.press, pid, "ファイル追加")
-            self.wait(choose, "the file to be chosen")
-            pressed.result()
+            self.wait(dialog, "the window to choose a file")
+            self.wait(chosen, "the file to be chosen")
 
     def wait_for_text(self, pid: int, text: str) -> None:
         self.wait(lambda: text in self.texts(pid), f"{text!r} in the window")
@@ -362,7 +372,7 @@ class WindowsSettingsTest(TrialTestCase):
         with windows_proxy(server=proxy.address):
             result = self.check()
             self.assertEqual((result["ok"], result["problem"]), (False, "proxy_login"), result)
-            name = re.search(r"\(proxy=([^,)]+)", result["detail"]).group(1)
+            name = re.search(r"\bproxy=([^,)]+)", result["detail"]).group(1)
             proxy_login.remember(name, login, True)
             proxy_login.accept(name, f"Basic {REALM}", login)
             self.addCleanup(proxy_login.refuse, name, f"Basic {REALM}", login)
