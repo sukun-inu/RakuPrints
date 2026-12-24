@@ -331,6 +331,38 @@ MUTS = [
         "        jobs = self._job_manager.jobs()\n",
     ),
     (
+        "刷った行が選ばれたままで、次の「選択印刷」で、もう一度出る",
+        P,
+        "        self._drop_selection()\n        self._executor = JobExecutor(",
+        "        self._executor = JobExecutor(",
+    ),
+    (
+        "見切れの確認で「いいえ」にしただけで、選択が外れる",
+        P,
+        "        if not self._confirm_pdf_clipping(jobs):\n            return\n        self._lock_ui(True)\n"
+        "        self._job_manager.reset_statuses_for(job_ids)\n",
+        "        self._drop_selection()\n        if not self._confirm_pdf_clipping(jobs):\n            return\n"
+        "        self._lock_ui(True)\n        self._job_manager.reset_statuses_for(job_ids)\n",
+    ),
+    (
+        "プリンターを決めた行が選ばれたままで、次の行のプリンターが、前の行にも付く",
+        P,
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self._drop_selection()\n",
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n",
+    ),
+    (
+        "プリンター選びをやめただけで、選択が外れる",
+        P,
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self._drop_selection()\n",
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n        self._drop_selection()\n",
+    ),
+    (
+        "PDF オプションを決めた行が選ばれたままで、次の行の大きさが、前の行にも付く",
+        P,
+        "            self._job_manager.jobs_changed.emit()\n            self._drop_selection()\n",
+        "            self._job_manager.jobs_changed.emit()\n",
+    ),
+    (
         "選択印刷で、選んでいない行の結果まで消える",
         P,
         "        self._job_manager.reset_statuses_for(job_ids)\n",

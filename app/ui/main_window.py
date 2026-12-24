@@ -616,6 +616,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 changed = True
         if changed:
             self._job_manager.jobs_changed.emit()
+            self._drop_selection()
 
     def _on_theme_changed(self, mode: str) -> None:
         self._context.update_setting(theme_mode=mode)
@@ -804,6 +805,7 @@ class MainWindow(QtWidgets.QMainWindow):
         selected, ok = PrinterSelectorDialog.get_printer(self, "")
         if ok:
             self._job_manager.set_jobs_printer(job_ids, selected)
+            self._drop_selection()
 
     def _on_print_selected_action(self) -> None:
         self._on_print_selected(self.file_list.selected_job_ids())
@@ -839,7 +841,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._job_manager.reset_statuses_for([job.id for job in failed_jobs])
         self._start_executor(failed_jobs)
 
+    def _drop_selection(self) -> None:
+        """ボタンで何かをし終えた行は、選んだままにしない。クリックは、選ぶ行を足す。残すと、次の行をクリックして
+        「選択印刷」を押しただけで、前の行まで、もう一度出る（「プリンター指定」なら、前の行のプリンターまで変わる）。"""
+        self.file_list.clearSelection()
+
     def _start_executor(self, jobs) -> None:
+        self._drop_selection()
         self._executor = JobExecutor(self._context, self._job_manager, jobs)
         self._executor.job_status.connect(self._job_manager.set_job_status)
         self._executor.progress.connect(self._on_progress)

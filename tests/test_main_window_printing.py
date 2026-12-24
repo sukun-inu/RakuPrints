@@ -143,6 +143,25 @@ class PrintingTheSelectionTest(PrintingTestCase):
         self.assertEqual(self.backends.files(), ["b.pdf", "c.pdf"], "出てくる順は一覧の順")
         self.assertEqual(self.statuses()["a.pdf"], SUCCESS, "選んでいない行の結果は、そのまま")
 
+    def test_what_was_printed_does_not_come_out_again_with_the_next_row(self):
+        """刷った行が選ばれたままだと、次の行をクリックして押しただけで、前の請求書の 2 枚目が出る。"""
+        self.open_with("a.pdf", "b.pdf", "c.pdf")
+        for name in ("a.pdf", "c.pdf"):
+            self.click(name)
+            self.window.print_selected_action.trigger()
+            self.wait_for_printing()
+        self.assertEqual(self.backends.files(), ["a.pdf", "c.pdf"])
+
+    def test_a_row_picked_before_printing_everything_does_not_come_out_again(self):
+        """プレビューのために選んであった行も同じ。全部を刷ったあとの「選択印刷」に、混ざって出る。"""
+        self.open_with("a.pdf", "b.pdf")
+        self.click("a.pdf")
+        self.print_all()
+        self.click("b.pdf")
+        self.window.print_selected_action.trigger()
+        self.wait_for_printing()
+        self.assertEqual(self.backends.files(), ["a.pdf", "b.pdf", "b.pdf"])
+
     def test_an_empty_selection_is_explained(self):
         """選び忘れたときに、全部を印刷したり黙ったりしない。"""
         self.open_with("a.pdf")
@@ -376,6 +395,15 @@ class ClippingWarningTest(PrintingTestCase):
         self.assertEqual(self.executors, [])
         self.assertTrue(self.files.isEnabled())
         self.assertTrue(self.panel.isEnabled())
+
+    def test_no_keeps_the_rows_selected(self):
+        """「いいえ」のあとは、大きさを直して、同じ行を刷る。何十件も選び直しにしない。"""
+        self.open_with("a.pdf", "b.pdf")
+        self.reply = No
+        self.click("a.pdf")
+        self.window.print_selected_action.trigger()
+        self.assertEqual((self.messages, self.executors), ([self.WARNING], []))
+        self.assertEqual(self.files.selected_job_ids(), [self.job("a.pdf").id])
 
     def test_yes_prints_as_asked(self):
         """承知のうえなら、原寸のまま出す。聞くのは 1 回だけ。"""
