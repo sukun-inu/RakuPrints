@@ -131,6 +131,15 @@ class ApplyingTest(ApplyingTestCase):
                 ):
                     self.assertGreater(self.contrast(palette.color(text), palette.color(back)), 7)
 
+    def test_the_title_bar_of_every_window_fits_the_theme(self):
+        """明るい Windows で「ダーク」にすると、窓の上の帯だけが白く残る（帯は Windows が塗る）。"""
+        told = self.patch(QtGui.QStyleHints, "setColorScheme")
+        self.registry[(PERSONALIZE, "AppsUseLightTheme")] = 0
+        for mode in ("dark", "light", "system"):
+            theme.apply_theme(self.app, mode)
+        dark, light = QtCore.Qt.ColorScheme.Dark, QtCore.Qt.ColorScheme.Light
+        self.assertEqual([call.args for call in told.call_args_list], [(dark,), (light,), (dark,)])
+
     def test_the_style_sheet_uses_the_same_colors_as_the_palette(self):
         """パレットは暗いのに、表やボタンだけ白く残る、を防ぐ。"""
         for mode in ("light", "dark"):

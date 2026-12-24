@@ -521,6 +521,9 @@ def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
     accent = _accent_hex()
     font = app_font()
     QtCore.QDir.setSearchPaths(_ICONS, [str(ICONS_FOLDER)])
+    # 窓の上の帯は Windows が塗る。伝えないと、明るい Windows で「ダーク」にした人の窓は、帯だけ白く残る。
+    scheme = QtCore.Qt.ColorScheme.Dark if dark else QtCore.Qt.ColorScheme.Light
+    QtGui.QGuiApplication.styleHints().setColorScheme(scheme)
     app.setStyle("Fusion")
     app.setFont(font)
     app.setPalette(_palette(colors, accent))

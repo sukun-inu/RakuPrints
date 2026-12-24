@@ -48,6 +48,18 @@ MUTS = [
     ),
     ("パレットを当てない", P, "    app.setPalette(_palette(colors, accent))\n", ""),
     (
+        "暗い画面でも、窓の上の帯だけ白い",
+        P,
+        "    QtGui.QGuiApplication.styleHints().setColorScheme(scheme)\n",
+        "",
+    ),
+    (
+        "窓の上の帯が、画面と逆の明るさになる",
+        P,
+        "ColorScheme.Dark if dark else QtCore.Qt.ColorScheme.Light",
+        "ColorScheme.Light if dark else QtCore.Qt.ColorScheme.Dark",
+    ),
+    (
         "一覧が、パレットと違う色になる",
         P,
         "            gridline-color: {c.line};\n            background: {c.base};\n",
