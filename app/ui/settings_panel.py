@@ -7,7 +7,7 @@ from PySide6 import QtCore, QtWidgets
 
 from app.backend.paper_utils import is_supported_name
 from app.i18n import t, LANGUAGES
-from app.ui.widgets import ChoiceBox, NameLabel, tip
+from app.ui.widgets import ChoiceBox, NameLabel, RadioChoice, TickBox, tip
 
 
 class SettingsPanel(QtWidgets.QWidget):
@@ -43,8 +43,8 @@ class SettingsPanel(QtWidgets.QWidget):
         layout.setSpacing(8)
 
         self.printer_group, printer_layout = self._add_group(layout)
-        self.use_default_radio = QtWidgets.QRadioButton()
-        self.select_printer_radio = QtWidgets.QRadioButton()
+        self.use_default_radio = RadioChoice()
+        self.select_printer_radio = RadioChoice()
         self.printer_label = NameLabel()
         self.printer_label.setObjectName("softText")
         self.select_printer_button = QtWidgets.QPushButton()
@@ -94,9 +94,9 @@ class SettingsPanel(QtWidgets.QWidget):
             (self.pdf_scale_mode_label, self.pdf_scale_mode_combo),
             (self.pdf_scale_label, scale_row),
         )
-        self.pdf_auto_rotate_check = QtWidgets.QCheckBox()
-        self.pdf_center_check = QtWidgets.QCheckBox()
-        self.pdf_warn_clip_check = QtWidgets.QCheckBox()
+        self.pdf_auto_rotate_check = TickBox()
+        self.pdf_center_check = TickBox()
+        self.pdf_warn_clip_check = TickBox()
         self.pdf_test_button = QtWidgets.QPushButton()
         pdf_layout.addWidget(self.pdf_auto_rotate_check)
         pdf_layout.addWidget(self.pdf_center_check)
@@ -135,8 +135,8 @@ class SettingsPanel(QtWidgets.QWidget):
         self._add_rows(theme_layout, (self.theme_label, self.theme_combo), (self.language_label, self.language_combo))
 
         self.update_group, update_layout = self._add_group(layout)
-        self.update_check_box = QtWidgets.QCheckBox()
-        self.auto_update_box = QtWidgets.QCheckBox()
+        self.update_check_box = TickBox()
+        self.auto_update_box = TickBox()
         update_layout.addWidget(self.update_check_box)
         update_layout.addWidget(self.auto_update_box)
         layout.addStretch(1)

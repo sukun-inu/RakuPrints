@@ -6,7 +6,17 @@ from unittest import mock
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.ui import widgets
-from app.ui.widgets import CheckColumn, ChoiceBox, ListBox, NameLabel, TextTable, button_row, main_button
+from app.ui.widgets import (
+    CheckColumn,
+    ChoiceBox,
+    ListBox,
+    NameLabel,
+    RadioChoice,
+    TextTable,
+    TickBox,
+    button_row,
+    main_button,
+)
 from tests.test_main_window_fixtures import UiTestCase
 
 LONG = "複合機（本社 3 階 総務部 カラー 両面 ホチキス止め 用）2 号機"
@@ -97,6 +107,39 @@ class ButtonsTest(WidgetTestCase):
         for left, right in (pair, (box.button(roles.Ok), box.button(roles.Cancel))):
             gaps.append(right.mapTo(window, QtCore.QPoint()).x() - left.mapTo(window, left.rect().topRight()).x())
         self.assertEqual(gaps[0], gaps[1])
+
+
+class FramedWordsTest(WidgetTestCase):
+    def test_a_box_is_framed_only_when_the_tab_key_was_used(self):
+        """Tab で設定を進む人が、いまどこにいるのか分からない（ボタンや欄は、枠の色が変わる）。"""
+        accent = self.app.palette().color(QtGui.QPalette.Highlight)
+        for kind in (TickBox, RadioChoice):
+            with self.subTest(kind=kind.__name__):
+                button, box = QtWidgets.QPushButton("前"), kind("自動回転")
+                window = self.put(QtWidgets.QWidget(), 300, 100)
+                rows = QtWidgets.QVBoxLayout(window)
+                rows.addWidget(button)
+                rows.addWidget(box)
+
+                def frame(box=box) -> list[QtCore.QPoint]:
+                    self.process_events()
+                    image = box.grab().toImage()
+                    points = [QtCore.QPoint(x, y) for x in range(18, image.width()) for y in range(image.height())]
+                    return [point for point in points if image.pixelColor(point) == accent]
+
+                box.setFocus(QtCore.Qt.MouseFocusReason)
+                self.assertEqual(frame(), [], "マウスで押しただけの人には、何も付けない")
+                button.setFocus()
+                QtTest.QTest.keyClick(button, QtCore.Qt.Key_Tab)
+                self.assertTrue(box.hasFocus())
+                around = QtGui.QPolygon(frame()).boundingRect()
+                words = box.fontMetrics().horizontalAdvance(box.text())
+                self.assertEqual((around.top(), around.bottom()), (0, box.height() - 1))
+                self.assertLess(around.left(), 24, "字の左")
+                self.assertGreater(around.right(), 24 + words, "字の右")
+                QtTest.QTest.keyClick(box, QtCore.Qt.Key_Backtab)
+                self.assertTrue(button.hasFocus())
+                self.assertEqual(frame(), [], "ほかへ移ったあと")
 
 
 class KeyboardMarkTest(WidgetTestCase):

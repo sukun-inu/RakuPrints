@@ -279,6 +279,7 @@ def _style_sheet(colors: Look, accent: str, dark: bool) -> str:
             border: 1px solid {c.edge};
             border-radius: 6px;
             background: {c.button};
+            outline: 0; /* Tab で来ると、Qt は、ボタンの中にもう 1 つ箱を描く */
         }}
         QPushButton:hover, QToolButton:hover {{ background: {c.hover}; }}
         QPushButton:pressed, QToolButton:pressed, QPushButton:checked {{ background: {c.pressed}; }}
@@ -385,7 +386,7 @@ def _style_sheet(colors: Look, accent: str, dark: bool) -> str:
         QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off {{ {icon("down-off")}; }}
 
         /* チェックと丸 */
-        QCheckBox, QRadioButton {{ spacing: 8px; min-height: 22px; background: transparent; }}
+        QCheckBox, QRadioButton {{ spacing: 8px; min-height: 22px; background: transparent; outline: 0; }}
         QCheckBox::indicator, QAbstractItemView::indicator, QMenu::indicator {{
             width: 14px;
             height: 14px;
@@ -422,7 +423,6 @@ def _style_sheet(colors: Look, accent: str, dark: bool) -> str:
         }}
         QRadioButton::indicator:disabled {{ border-color: {c.edge}; background: {c.off_base}; }}
         QRadioButton::indicator:checked:disabled {{ border-color: {c.off_text}; }}
-        QCheckBox:focus, QRadioButton:focus {{ color: {c.text}; }}
 
         /* 表と一覧 */
         QTableView, QListView, QTextEdit, QPlainTextEdit {{

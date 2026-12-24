@@ -44,6 +44,24 @@ MUTS = [
         "        if came_by_tab:\n",
     ),
     ("マウスに持ち替えても、枠が残る", P, "        self.leave_keyboard()\n", "        pass\n"),
+    (
+        "チェックに Tab で来ても、どこにいるのか見えない",
+        P,
+        "            painter.drawRect(20, 1, self.fontMetrics().horizontalAdvance(self.text()) + 8, self.height() - 2)\n",
+        "",
+    ),
+    (
+        "チェックをマウスで押しただけで、枠が付く",
+        P,
+        "        if self.hasFocus() and self.window().testAttribute(QtCore.Qt.WA_KeyboardFocusChange):\n",
+        "        if self.hasFocus():\n",
+    ),
+    (
+        "ほかへ移っても、チェックの枠が残る",
+        P,
+        "        if self.hasFocus() and self.window().testAttribute(QtCore.Qt.WA_KeyboardFocusChange):\n",
+        "        if self.window().testAttribute(QtCore.Qt.WA_KeyboardFocusChange):\n",
+    ),
     # --- 表 ---
     (
         "長い理由が、途中で切れる",

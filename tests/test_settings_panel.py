@@ -7,7 +7,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 from app.i18n import set_language, t
 from app.ui.printer_selector import PrinterSelectorDialog
 from app.ui.settings_panel import SettingsPanel
-from app.ui.widgets import tip
+from app.ui.widgets import RadioChoice, TickBox, tip
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, UiTestCase
 
 SETTINGS = {
@@ -283,6 +283,15 @@ class SettingsPanelTest(SettingsPanelTestCase):
             self.assertEqual(self.panel.pdf_scale_reset_button.isEnabled(), expected)
             self.assertEqual(self.panel.pdf_scale_spin.isEnabled(), enabled)
             self.assertEqual(self.panel.pdf_scale_spin.toolTip(), "適用先: 複合機")
+
+
+class KeyboardTest(SettingsPanelTestCase):
+    def test_every_box_shows_when_the_keyboard_is_there(self):
+        """Qt のままのチェックと丸は、暗い画面で Tab を押しても、いまどこにいるのか見えない。"""
+        kinds = ((QtWidgets.QRadioButton, RadioChoice, 2), (QtWidgets.QCheckBox, TickBox, 5))
+        for plain, ours, count in kinds:
+            boxes = self.panel.findChildren(plain)
+            self.assertEqual([type(box) for box in boxes], [ours] * count)
 
 
 class RulesTableTest(SettingsPanelTestCase):

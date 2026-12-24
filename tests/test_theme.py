@@ -7,7 +7,7 @@ import unittest
 import winreg
 from pathlib import Path
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.i18n import set_language
 from app.model.print_job import JobStatus
@@ -343,6 +343,27 @@ class DrawingTest(ApplyingTestCase):
                     box.setChecked(True)
                     inside, back = mark.adjusted(4, 4, -4, -4), palette.color(Palette.Highlight)
                     self.assertGreater(self.visible(box, inside, back), 6, "印")
+
+    def test_the_old_frames_of_qt_do_not_appear(self):
+        """Tab で来ると、Qt は、ボタンの中にもう 1 つ箱を描き、チェックの字に色を敷く。崩れて見える。"""
+        kinds = (QtWidgets.QPushButton, QtWidgets.QCheckBox, QtWidgets.QRadioButton)
+        for mode, kind in itertools.product(("light", "dark"), kinds):
+            with self.subTest(mode=mode, kind=kind.__name__):
+                theme.apply_theme(self.app, mode)
+                window, other, widget = QtWidgets.QWidget(), QtWidgets.QPushButton(), kind("余白テスト印刷")
+                self.addCleanup(window.close)
+                rows = QtWidgets.QVBoxLayout(window)
+                rows.addWidget(other)
+                rows.addWidget(widget)
+                window.show()
+                widget.setFocus(QtCore.Qt.MouseFocusReason)
+                self.app.processEvents()
+                by_mouse = widget.grab().toImage()
+                other.setFocus()
+                QtTest.QTest.keyClick(other, QtCore.Qt.Key_Tab)
+                self.app.processEvents()
+                self.assertTrue(widget.hasFocus())
+                self.assertEqual(widget.grab().toImage(), by_mouse)
 
     def test_what_cannot_be_used_now_has_no_bright_marks(self):
         """印刷中は、設定も一覧も触れない。印だけが青いままだと、押せるはずなのに動かない、と見える。"""

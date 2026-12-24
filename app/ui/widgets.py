@@ -169,6 +169,26 @@ class ListBox(KeyboardMark, QtWidgets.QListWidget):
         self.ensurePolished()
 
 
+class _FramedWords:
+    """Tab で来たときだけ、字を囲む。Qt の囲みは、暗い画面ではほとんど見えない。マウスだけの人には、何も出さない。"""
+
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self.hasFocus() and self.window().testAttribute(QtCore.Qt.WA_KeyboardFocusChange):
+            painter = QtGui.QPainter(self)
+            painter.setPen(QtGui.QPen(QtWidgets.QApplication.palette().color(QtGui.QPalette.Highlight), 2))
+            # 字の前には、印（16）とすき間（8）がある（theme.py）。
+            painter.drawRect(20, 1, self.fontMetrics().horizontalAdvance(self.text()) + 8, self.height() - 2)
+
+
+class TickBox(_FramedWords, QtWidgets.QCheckBox):
+    pass
+
+
+class RadioChoice(_FramedWords, QtWidgets.QRadioButton):
+    pass
+
+
 class ChoiceBox(QtWidgets.QComboBox):
     """選ぶ欄。欄が狭くても文字は「…」で終わり、開いた一覧は、いちばん長い名前まで広がる。"""
 

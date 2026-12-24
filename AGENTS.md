@@ -93,7 +93,7 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 - `file_list_view.py` - Table view showing print jobs with drag-drop support.
 - `settings_panel.py` - Right panel for printer settings, rules, theme, and language.
 - `theme.py` - Colours, fonts and shapes (light/dark, Windows accent colour), all in one Qt stylesheet. Its pictures are in `icons/`.
-- `widgets.py` - Parts the windows share (lists, tables, choice boxes, name labels, button rows). Use these instead of the bare Qt ones: they shorten long names with "…", show the full text in a tooltip and frame the row the keyboard is on.
+- `widgets.py` - Parts the windows share (lists, tables, choice boxes, tick boxes, name labels, button rows). Use these instead of the bare Qt ones: they shorten long names with "…", show the full text in a tooltip and frame the row the keyboard is on.
 
 **Application State (`app/app_context.py`)**
 - `AppContext` - Singleton holding `UserSettings` and extension-to-printer rules. Persists to `app/config/user_settings.json` and `app/config/rules.json`. Emits signals when settings change.

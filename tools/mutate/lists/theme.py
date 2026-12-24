@@ -54,6 +54,18 @@ MUTS = [
         "",
     ),
     (
+        "Tab で来ると、ボタンの中に、もう 1 つ箱が出る",
+        P,
+        "            outline: 0; /* Tab で来ると、Qt は、ボタンの中にもう 1 つ箱を描く */\n",
+        "",
+    ),
+    (
+        "Tab で来ると、チェックの字に、Qt の色が敷かれる",
+        P,
+        "min-height: 22px; background: transparent; outline: 0; }}",
+        "min-height: 22px; background: transparent; }}",
+    ),
+    (
         "窓の上の帯が、画面と逆の明るさになる",
         P,
         "ColorScheme.Dark if dark else QtCore.Qt.ColorScheme.Light",
