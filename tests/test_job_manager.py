@@ -262,6 +262,12 @@ class QueueOrderTest(JobManagerTestCase):
         self.manager.sort_jobs(6, descending=True)
         self.assertEqual(self.names(), ["B.pdf", "a.xlsx", "c.docx"])
 
+    def test_sorting_by_the_place_keeps_the_files_of_a_folder_together(self):
+        """見えているのはフォルダーの名前。下のフォルダーのファイルが途中に割り込むと、紙も 2 つに分かれて出る。"""
+        self.manager.add_files(["C:/仕事/b.pdf", "C:/仕事/a/x.pdf", "C:/仕事/A.pdf", "C:/あ/z.pdf"])
+        self.manager.sort_jobs(2)
+        self.assertEqual(self.names(), ["z.pdf", "A.pdf", "b.pdf", "x.pdf"])
+
     def test_sorting_by_the_kind_keeps_old_and_new_formats_together(self):
         """同じ「Word文書」のうち .doc だけ離れて並ぶと、まとめて選んで印刷したつもりで、そこだけ漏れる。"""
         self.add(
@@ -522,6 +528,32 @@ class StatusTest(JobManagerTestCase):
                     message = t(reason, printer="複合機", paper="B5", page=3)
                     self.manager.set_job_status(job.id, JobStatus.FAILED, message)
                     self.assertEqual(job.summary, t(summary))
+
+    def test_every_reason_has_the_right_headline_in_every_language(self):
+        """理由の文も、画面の言語で出る。言葉を見て見出しを決めているので、どの言語でも同じ見出しになること。"""
+        (job,) = self.add("a.pdf")
+        for reason, headline, values in (
+            ("error_needs_part", "fail_pdf_part", {"app": "PDF", "part": "PyMuPDF"}),
+            ("error_needs_part", "fail_office_part", {"app": "Excel", "part": "pywin32"}),
+            ("error_paper_unsupported", "fail_paper_unsupported", {}),
+            ("error_paper_mismatch", "fail_paper_mismatch", {"app": "Word"}),
+            ("error_excel_paper", "fail_paper", {}),
+            ("fail_file_missing", "fail_file_missing", {}),
+            ("error_printer_missing", "fail_printer", {}),
+            ("error_excel_printer", "fail_printer", {}),
+            ("error_office_missing", "msg_print_failed", {}),
+            ("error_sheet_missing", "msg_print_failed", {"sheet": "売上"}),
+            ("error_pdf_unreadable", "msg_print_failed", {}),
+            ("error_pdf_empty", "msg_print_failed", {}),
+            ("error_pdf_timeout", "msg_print_failed", {}),
+            ("error_pdf_silent", "msg_print_failed", {"code": "C0000005"}),
+            ("error_unexpected", "msg_print_failed", {}),
+        ):
+            for language in TRANSLATIONS:
+                with self.subTest(reason=reason, language=language, **values):
+                    set_language(language)
+                    self.manager.set_job_status(job.id, JobStatus.FAILED, t(reason, **values))
+                    self.assertEqual(job.summary, t(headline))
 
     def test_the_summary_is_in_the_language_of_the_screen(self):
         """英語の画面で「Failed: 用紙サイズが一致しません。」と出ても、何を直せばいいのか読めない。"""

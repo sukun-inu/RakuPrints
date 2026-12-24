@@ -47,11 +47,11 @@ MUTS = [
     ("失敗を見ない", P, "        if result.returncode != 0:", "        if False:"),
     ("失敗の理由を伝えない", P, "result.stderr.strip() or result.stdout.strip() or silent", "silent"),
     ("いつまでも待つ", P, "                timeout=300,\n", "                timeout=None,\n"),
-    ("時間切れを、分かる言葉にしない", P, 'raise RuntimeError("PDF 印刷がタイムアウトしました。") from exc', "raise"),
+    ("時間切れを、分かる言葉にしない", P, 'raise RuntimeError(t("error_pdf_timeout")) from exc', "raise"),
     ("インストールした版で python を呼ぼうとする", P, 'if getattr(sys, "frozen", False):', "if False:"),
     ("本物のワーカーの名前と違う", P, '"app.backend.pdf_worker"', '"app.backend.worker"'),
     ("1 ページ目しか用紙を確かめない", P, "for page_index in range(doc.page_count):", "for page_index in range(1):"),
-    ("ページの番号が 1 つずれる", P, "(ページ {page_index + 1}:", "(ページ {page_index}:"),
+    ("ページの番号が 1 つずれる", P, "page=page_index + 1,", "page=page_index,"),
     ("半端な大きさのページを断る", P, "if page_key and page_key != target_key:", "if page_key != target_key:"),
     ("プリンターに無い用紙でも送る", P, "    if sizes and not is_supported_name(paper_size, sizes):", "    if False:"),
     (

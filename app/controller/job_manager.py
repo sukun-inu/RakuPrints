@@ -215,17 +215,19 @@ class JobManager(QtCore.QObject):
     @staticmethod
     def _summarize_message(message: str) -> str:
         text = message.lower()
-        if ("pymupdf" in text or "fitz" in text) and ("必要" in message or "required" in text):
+        needed = any(word in text for word in ("必要", "required", "필요", "需要"))
+        if ("pymupdf" in text or "fitz" in text) and needed:
             return t("fail_pdf_part")
         if "pywin32" in text or "win32com" in text:
             return t("fail_office_part")
         if any(word in text for word in ("用紙サイズ", "paper size", "용지 크기", "纸张尺寸")):
-            if "一致" in message or "match" in text:
+            if any(word in text for word in ("一致", "match", "일치")):
                 return t("fail_paper_mismatch")
             if any(word in text for word in ("対応", "support", "지원", "支持")):
                 return t("fail_paper_unsupported")
             return t("fail_paper")
-        if "ファイルが見つかりません" in message or "file not found" in text:
+        missing = ("ファイルが見つかりません", "file not found", t("fail_file_missing").lower())
+        if any(word in text for word in missing):
             return t("fail_file_missing")
         if "denied" in text or "アクセスが拒否" in message or "権限" in message:
             return t("fail_permission")
@@ -274,7 +276,8 @@ class JobManager(QtCore.QObject):
             if column == 1:
                 return job.file_name.lower()
             if column == 2:
-                return job.file_path.lower()
+                # 名前まで続けて比べると、同じフォルダーのファイルの間に、下のフォルダーのものが割り込む。
+                return os.path.dirname(job.file_path).lower(), job.file_name.lower()
             if column == 3:
                 return job.file_type.value.lower()
             if column == 4:

@@ -7,10 +7,23 @@ import unittest
 
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from app.i18n import set_language
+from app.app_context import AppContext
+from app.i18n import set_language, t
 from app.model.print_job import JobStatus
-from app.ui import file_list_view
-from app.ui.file_list_view import FileListView, JobTableModel
+from app.ui import file_list_view, theme
+from app.ui.file_list_view import (
+    CHECK,
+    KIND,
+    LABEL,
+    NAME,
+    PAGES,
+    PLACE,
+    PRINTER,
+    SHEETS,
+    STATUS,
+    FileListView,
+    JobTableModel,
+)
 from tests.support import wait_until
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, No, UiTestCase, Yes, drop, file_urls
 
@@ -19,8 +32,6 @@ Alt = QtCore.Qt.AltModifier
 Ctrl = QtCore.Qt.ControlModifier
 NoKey = QtCore.Qt.NoModifier
 Left = QtCore.Qt.LeftButton
-
-CHECK, NAME, PLACE, KIND, LABEL, SHEETS, PAGES, PRINTER, STATUS = range(9)
 
 
 class FileListTestCase(UiTestCase):
@@ -37,6 +48,19 @@ class FileListTestCase(UiTestCase):
 
     def cell(self, file_name: str, column: int, role=QtCore.Qt.DisplayRole):
         return self.view.model().index(self.file_names().index(file_name), column).data(role)
+
+    def tip(self, file_name: str, column: int) -> str | None:
+        """吹き出しを、目に見える文にして返す。出ないなら None。"""
+        shown = self.cell(file_name, column, QtCore.Qt.ToolTipRole)
+        if shown is None:
+            return None
+        self.assertTrue(QtGui.Qt.mightBeRichText(shown), "ただの文字だと、長い文が画面の外まで伸びる")
+        return QtGui.QTextDocumentFragment.fromHtml(shown).toPlainText()
+
+    @staticmethod
+    def near(one: QtGui.QColor, other: QtGui.QColor) -> bool:
+        """同じ色に見えるか（透けているところは、違う色）。"""
+        return one.alpha() > 128 and all(abs(a - b) < 40 for a, b in zip(one.getRgb()[:3], other.getRgb()[:3]))
 
     def where(self, file_name: str, column: int = NAME) -> QtCore.QPoint:
         index = self.view.model().index(self.file_names().index(file_name), column)
@@ -68,7 +92,7 @@ class WhatTheTableShowsTest(FileListTestCase):
         self.manager.set_job_printer(self.job("b.docx").id, SLIPS)
         rows = [[self.cell(name, column) for column in range(NAME, STATUS + 1)] for name in self.file_names()]
         self.assertEqual([row[0] for row in rows], ["a.pdf", "b.docx", "c.xlsx", "d.pptx"])
-        self.assertEqual(rows[0][1], self.job("a.pdf").file_path)
+        self.assertEqual([row[1] for row in rows], [r"C:\書類"] * 4)
         self.assertEqual([row[2] for row in rows], ["PDF", "Word", "Excel", "PowerPoint"])
         self.assertEqual([row[3] for row in rows], ["PDF資料", "Word文書", "Excel表", "PowerPoint資料"])
         self.assertEqual([row[4] for row in rows], ["", "", "全シート", ""])
@@ -104,7 +128,21 @@ class WhatTheTableShowsTest(FileListTestCase):
         names = [f"{month}月の売上" for month in range(1, 13)]
         self.manager.set_job_sheets(self.job("c.xlsx").id, names)
         self.assertEqual(self.cell("c.xlsx", SHEETS), "1月の売上, 2月の売上, 3月の...")
-        self.assertEqual(self.cell("c.xlsx", SHEETS, QtCore.Qt.ToolTipRole), "\n".join(names))
+        self.assertEqual(self.tip("c.xlsx", SHEETS), "\n".join(names))
+
+    def test_what_a_narrow_column_hides_can_be_read_in_the_tip(self):
+        """場所の列に出るのは、フォルダーだけ。同じ名前のファイルや、似た名前のプリンターを、見分けられる。"""
+        self.assertEqual(self.tip("a.pdf", NAME), r"C:\書類\a.pdf")
+        self.assertEqual(self.tip("a.pdf", PLACE), r"C:\書類\a.pdf")
+        self.assertEqual(self.tip("a.pdf", PRINTER), DEFAULT)
+        self.assertIsNone(self.tip("a.pdf", KIND))
+        self.manager.set_job_printer(self.job("a.pdf").id, "")
+        self.assertIsNone(self.tip("a.pdf", PRINTER), "「自動」としか言えないなら、出さない")
+
+    def test_the_label_column_is_out_of_the_way(self):
+        """「Word」の隣にもう一度「Word文書」と並べても、場所を取るだけ。"""
+        shown = [column for column in range(9) if not self.view.isColumnHidden(column)]
+        self.assertEqual(shown, [CHECK, NAME, PLACE, KIND, SHEETS, PAGES, PRINTER, STATUS])
 
     def test_the_status_says_what_happened(self):
         """失敗だけは、理由まで一覧に出す。色と印でも見分けがつく。"""
@@ -119,8 +157,31 @@ class WhatTheTableShowsTest(FileListTestCase):
         self.assertEqual(len(colors), 5, "キャンセルとスキップだけが同じ色")
         self.manager.set_job_status(job.id, JobStatus.FAILED, "ファイルが見つかりません。C:/a.pdf")
         self.assertEqual(self.cell("a.pdf", STATUS), "失敗: ファイルが見つかりません。")
-        self.assertEqual(self.cell("a.pdf", STATUS, QtCore.Qt.ToolTipRole), "ファイルが見つかりません。C:/a.pdf")
-        self.assertIsNone(self.cell("b.docx", STATUS, QtCore.Qt.ToolTipRole))
+        self.assertEqual(self.tip("a.pdf", STATUS), "ファイルが見つかりません。C:/a.pdf")
+        self.assertIsNone(self.tip("b.docx", STATUS))
+
+    def test_the_marks_differ_in_shape_and_follow_the_theme(self):
+        """色の見分けにくい人にも分かるように、印の形も変える。暗い画面に替えたら、色も明るいほうになる。"""
+        self.addCleanup(self.app.setPalette, QtGui.QPalette(self.app.palette()))
+        shapes, colors = set(), set()
+        for window in ("white", "black"):
+            self.app.setPalette(QtGui.QPalette(QtGui.QColor(window)))
+            for status in (
+                JobStatus.WAITING,
+                JobStatus.PRINTING,
+                JobStatus.SUCCESS,
+                JobStatus.FAILED,
+                JobStatus.SKIPPED,
+            ):
+                self.manager.set_job_status(self.job("a.pdf").id, status, "")
+                image = self.cell("a.pdf", STATUS, QtCore.Qt.DecorationRole).pixmap(14, 14).toImage()
+                ink = self.cell("a.pdf", STATUS, QtCore.Qt.ForegroundRole)
+                self.assertEqual(ink, theme.status_color(status))
+                points = [image.pixelColor(x, y) for x in range(14) for y in range(14)]
+                shapes.add(tuple(self.near(point, ink) for point in points))
+                colors.add((status, ink.name()))
+        self.assertEqual(len(colors), 10)
+        self.assertGreaterEqual(len(shapes), 5)
 
     def test_the_headers_follow_the_language(self):
         """見出しだけ前の言葉で残らない。"""
@@ -332,6 +393,26 @@ class OrderTest(FileListTestCase):
         ascending = ["a.pdf", "b.docx", "c.xlsx", "d.pptx"]
         self.assertCountEqual(orders, [ascending, ascending[::-1]])
 
+    def test_the_arrow_is_there_only_while_the_order_is_true(self):
+        """足したり動かしたりしたあとも矢印が残ると、「名前順のはず」と思って、違う順に印刷してしまう。"""
+        header = self.view.horizontalHeader()
+        self.assertEqual(header.sortIndicatorSection(), -1, "はじめは、足した順")
+        for what, change, stays in (
+            ("印を外す", lambda: self.manager.set_job_enabled(self.job("a.pdf").id, False), True),
+            ("印刷が進む", lambda: self.manager.set_job_status(self.job("a.pdf").id, JobStatus.SUCCESS, ""), True),
+            ("1 件を外す", lambda: self.manager.remove_jobs([self.job("b.docx").id]), True),
+            ("動かす", lambda: self.manager.move_jobs_down([self.job("a.pdf").id]), False),
+            ("足す", lambda: self.manager.add_files(["C:/書類/0.pdf"]), False),
+        ):
+            with self.subTest(what):
+                self.view.sortByColumn(NAME, QtCore.Qt.AscendingOrder)
+                self.assertEqual(self.file_names(), sorted(self.file_names()))
+                change()
+                self.assertEqual(header.sortIndicatorSection(), NAME if stays else -1)
+        before = self.file_names()
+        self.view.model().sort(-1)
+        self.assertEqual(self.file_names(), before, "矢印を消しただけで、順番が変わらない")
+
 
 class DroppingTest(FileListTestCase):
     def setUp(self):
@@ -464,7 +545,9 @@ class DeletingTest(FileListTestCase):
         self.select("b.docx", "c.xlsx")
         self.reply = No
         self.press(Key.Key_Delete)
-        self.assertEqual(self.messages, [("question", "選択した 2 件を削除しますか？")])
+        self.assertEqual(
+            self.messages, [("question", "選択した 2 件を一覧から外しますか？\nファイルそのものは消えません。")]
+        )
         self.assertEqual(len(self.file_names()), 4)
         self.reply = Yes
         self.press(Key.Key_Delete)
@@ -488,8 +571,9 @@ class ContextMenuTest(FileListTestCase):
 
         class ChosenMenu(QtWidgets.QMenu):
             def exec(self, _where):
-                test.offered = {action.text(): action.isEnabled() for action in self.actions()}
-                [chosen] = [action for action in self.actions() if action.text() == test.wanted] or [None]
+                items = [action for action in self.actions() if not action.isSeparator()]
+                test.offered = {action.text(): action.isEnabled() for action in items}
+                [chosen] = [action for action in items if action.text() == test.wanted] or [None]
                 if chosen is not None and not chosen.isEnabled():
                     raise AssertionError(f"{test.wanted} cannot be chosen now")
                 return chosen
@@ -518,9 +602,9 @@ class ContextMenuTest(FileListTestCase):
     def test_each_item_acts_on_the_selection(self):
         """押したものと違うことが起きるのが、いちばん困る（印刷のつもりが削除、など）。"""
         for text, signal in (
-            ("選択行のみ印刷", "print_selected_requested"),
-            ("プリンター個別指定", "printer_selected_requested"),
-            ("PDF印刷オプション", "pdf_options_requested"),
+            ("選択印刷", "print_selected_requested"),
+            ("プリンター指定", "printer_selected_requested"),
+            ("PDFオプション", "pdf_options_requested"),
         ):
             with self.subTest(text):
                 self.sent.clear()
@@ -532,23 +616,23 @@ class ContextMenuTest(FileListTestCase):
     def test_the_sheets_item_names_the_one_workbook(self):
         """シート選びは、その 1 ファイルのために開く。"""
         self.select("c.xlsx")
-        self.choose("Excelシートを選ぶ")
+        self.choose("Excelシート")
         self.assertEqual(self.sent, [("excel_sheets_requested", self.job("c.xlsx").id)])
 
     def test_moving_ticking_and_deleting(self):
         """メニューからでも、キーやボタンと同じ結果になる。"""
         self.select("b.docx")
-        self.choose("上へ移動")
+        self.choose("上へ")
         self.assertEqual(self.file_names(), ["b.docx", "a.pdf", "c.xlsx", "d.pptx"])
-        self.choose("下へ移動")
+        self.choose("下へ")
         self.assertEqual(self.file_names(), ["a.pdf", "b.docx", "c.xlsx", "d.pptx"])
-        self.choose("選択を無効にする")
+        self.choose("チェックを外す")
         self.assertEqual(self.ticked(), ["a.pdf", "c.xlsx", "d.pptx"])
         self.select("b.docx")
-        self.choose("選択を有効にする")
+        self.choose("チェックを付ける")
         self.assertEqual(len(self.ticked()), 4)
         self.select("b.docx")
-        self.choose("選択を削除")
+        self.choose("削除")
         self.assertEqual(self.file_names(), ["a.pdf", "c.xlsx", "d.pptx"])
         self.assertEqual(self.sent, [])
 
@@ -561,16 +645,14 @@ class ContextMenuTest(FileListTestCase):
         self.select("b.docx")
         self.choose("")
         off = {text for text, enabled in self.offered.items() if not enabled}
-        self.assertEqual(off, {"Excelシートを選ぶ", "PDF印刷オプション"})
+        self.assertEqual(off, {"Excelシート", "PDFオプション"})
         self.manager.add_files(["C:/書類/e.xls"])
         self.select("c.xlsx", "e.xls")
         self.choose("")
-        self.assertFalse(self.offered["Excelシートを選ぶ"], "シートは 1 冊ずつ選ぶ")
+        self.assertFalse(self.offered["Excelシート"], "シートは 1 冊ずつ選ぶ")
         self.select("a.pdf")
         self.choose("")
-        self.assertEqual(
-            {text for text, enabled in self.offered.items() if not enabled}, {"Excelシートを選ぶ", "上へ移動"}
-        )
+        self.assertEqual({text for text, enabled in self.offered.items() if not enabled}, {"Excelシート", "上へ"})
 
     def test_closing_the_menu_does_nothing(self):
         """メニューの外を押して閉じただけで、何かが起きない。"""
@@ -579,8 +661,8 @@ class ContextMenuTest(FileListTestCase):
         self.assertEqual((self.sent, self.messages, len(self.ticked())), ([], [], 4))
 
     def test_a_right_click_on_another_row_is_about_that_row(self):
-        """c.xlsx を右クリックして「選択行のみ印刷」を選んだのに、前に選んであった a.pdf が出てくる。削除も同じ。"""
-        self.wanted = "選択行のみ印刷"
+        """c.xlsx を右クリックして「選択印刷」を選んだのに、前に選んであった a.pdf が出てくる。削除も同じ。"""
+        self.wanted = "選択印刷"
 
         def right_click(name: str) -> None:
             where = self.view.viewport().mapTo(self.view, self.where(name))
@@ -606,12 +688,15 @@ class ColumnWidthsTest(FileListTestCase):
         """最初は中身に合わせる。人が決めたあとは、ファイルを足しても勝手に動かさない。"""
         self.view._column_width_timer.setInterval(0)
         widths = [self.view.columnWidth(NAME)]
-        for length in (10, 20):
+        for length in (6, 12):
             self.manager.add_files(["C:/書類/" + "長い名前" * length + ".pdf"])
             self.process_events()
             widths.append(self.view.columnWidth(NAME))
         self.assertGreater(widths[1], widths[0] + 100)
         self.assertGreater(widths[2], widths[1] + 100, "2 回目からも合わせ直す")
+        self.manager.add_files(["C:/書類/z.pdf"])
+        self.process_events()
+        self.assertEqual(self.view.columnWidth(NAME), widths[2], "いちばん長い名前に合わせる")
         self.assertEqual(self.told, [], "自動で合わせた幅は、利用者の設定として残さない")
 
         self.view.setColumnWidth(NAME, 111)
@@ -620,7 +705,132 @@ class ColumnWidthsTest(FileListTestCase):
         self.manager.add_files(["C:/書類/" + "もっと長い名前" * 10 + ".pdf"])
         self.view.retranslate()
         self.process_events()
+        self.manager.set_job_status(self.manager.jobs()[-1].id, JobStatus.FAILED, "用紙サイズに対応していません。")
         self.assertEqual(self.view.columnWidth(NAME), 111)
+
+    def shown(self) -> dict[int, int]:
+        return {column: self.view.columnWidth(column) for column in range(9) if self.view.columnWidth(column)}
+
+    def test_the_result_is_in_sight_whatever_the_names_are(self):
+        """長い名前が 1 つあるだけで、印刷できたかどうかの列が窓の外へ出ると、失敗に気づかない。"""
+        self.win32print.printers.append("複合機（本社 3 階 総務部 カラー 両面 ホチキス止め 用）" * 2)
+        folder = "C:/" + "2026 年度/営業部/共有/" * 6
+        self.manager.add_files([folder + "とても長い名前の見積書" * 8 + ".pdf"])
+        job = self.manager.jobs()[-1]
+        self.manager.set_job_printer(job.id, self.win32print.printers[-1])
+        self.manager.set_job_status(job.id, JobStatus.FAILED, "とても長い理由" * 20)
+        self.manager.set_job_sheets(self.job("c.xlsx").id, ["とても長いシートの名前" * 2])
+        for width in (960, 1500, 3000):
+            with self.subTest(width=width):
+                self.view.resize(width, 400)
+                self.process_events()
+                self.assertEqual(sum(self.shown().values()), self.view.viewport().width(), "余りも、はみ出しも無い")
+                for column, narrowest in ((NAME, 160), (PRINTER, 130), (STATUS, 130), (PLACE, 80), (SHEETS, 80)):
+                    self.assertGreaterEqual(self.view.columnWidth(column), narrowest, column)
+        self.assertLessEqual(self.view.columnWidth(PRINTER), 240)
+        self.view.resize(600, 400)
+        self.process_events()
+        self.assertGreater(sum(self.shown().values()), 600, "これより狭ければ、読めない幅にはせず、横に送らせる")
+
+    def test_a_failure_makes_room_for_its_reason(self):
+        """印刷のあいだ、一覧は作り直されない。「待機」に合わせた幅のままだと、理由が「失敗…」としか読めない。"""
+        job, before = self.job("a.pdf"), self.shown()
+        for status in (JobStatus.PRINTING, JobStatus.SUCCESS, JobStatus.CANCELLED, JobStatus.SKIPPED):
+            self.manager.set_job_status(job.id, status)
+            self.assertEqual(self.shown(), before, "1 件ごとに、列が行ったり来たりしない")
+        self.manager.set_job_status(job.id, JobStatus.FAILED, "用紙サイズに対応していません。")
+        needed = self.view.sizeHintForColumn(STATUS)
+        self.assertGreater(needed, 300)
+        self.assertEqual(self.view.columnWidth(STATUS), needed, "場所が余っていれば、理由は全部見せる")
+        self.assertEqual(sum(self.shown().values()), self.view.viewport().width())
+        self.manager.set_job_status(job.id, JobStatus.WAITING)
+        self.assertEqual(self.view.columnWidth(STATUS), needed, "印刷の途中では、縮めない")
+        self.manager.set_jobs_enabled([job.id], True)
+        self.process_events()
+        self.assertEqual(self.shown(), before)
+
+    def test_the_less_important_columns_give_up_their_room_first(self):
+        """狭い窓で、ほとんど空の「シート」が場所を取り、失敗の理由が「失敗…」としか読めない、とならない。"""
+        self.manager.set_job_status(self.job("a.pdf").id, JobStatus.FAILED, "用紙サイズに対応していません。")
+        self.manager.set_job_sheets(self.job("c.xlsx").id, ["売上と仕入の控え"])
+        self.manager.set_job_printer(self.job("d.pptx").id, "複合機（本社 3 階 総務部）")
+        self.manager.add_files(["C:/2026 年度/営業部/" + "見積書" * 9 + ".pdf"])
+        self.process_events()
+        wishes = {column: self.view.sizeHintForColumn(column) for column in range(9)}
+        wishes[STATUS] = 300
+        order = ((PLACE, 80), (SHEETS, 80), (PRINTER, 130), (STATUS, 130), (NAME, 160))
+        partly = set()
+        for width in range(700, 1500, 20):
+            self.view.resize(width, 400)
+            self.process_events()
+            shown = self.shown()
+            for number, (column, _) in enumerate(order):
+                if shown[column] < wishes[column]:
+                    partly.add(column)
+                    self.assertEqual({one: shown[one] for one, _ in order[:number]}, dict(order[:number]), width)
+        self.assertEqual(partly, {column for column, _ in order})
+
+    def test_many_files_do_not_slow_the_window_down(self):
+        """何百ものファイルを入れて窓の端を動かすと、1 歩ごとに全部の升目を測り直して、画面がつかえていた。"""
+        self.manager.add_files([f"C:/書類/{number:03}.pdf" for number in range(300)])
+        measured = []
+        ask = self.view.sizeHintForIndex
+        self.patch(self.view, "sizeHintForIndex", lambda index: measured.append(index.row()) or ask(index))
+        self.process_events()
+        self.assertEqual(len(measured), 8, "増えたら、列ごとに、いちばん長い 1 つだけを測る")
+        for width in (900, 1000, 1100):
+            self.view.resize(width, 400)
+            self.process_events()
+        self.assertEqual(len(measured), 8, "窓の大きさが変わっても、測り直さない")
+
+    def test_larger_letters_get_wider_columns(self):
+        """言葉を変えると、字も変わる。前の字に合わせた幅のままだと、見出しが切れる。"""
+        before = self.shown()
+        font = self.view.font()
+        font.setPointSize(font.pointSize() * 2)
+        self.view.setFont(font)
+        self.process_events()
+        self.assertGreater(self.view.columnWidth(KIND), before[KIND] * 1.4)
+
+    def test_what_is_left_over_goes_to_the_place(self):
+        """広い画面で、右が空いたままにならない。広げて役に立つのは、フォルダーの名前。"""
+        before = self.shown()
+        self.view.resize(1700, 400)
+        self.process_events()
+        after = self.shown()
+        self.assertEqual({column for column in after if after[column] != before[column]}, {PLACE})
+        self.assertEqual(after[PLACE] - before[PLACE], 500)
+
+    def test_a_right_click_on_the_header_goes_back_to_automatic(self):
+        """一度でも幅を動かすと、それきり自動に戻せなかった。"""
+        offered = []
+
+        class ChosenMenu(QtWidgets.QMenu):
+            def exec(self, _where):
+                [action] = self.actions()
+                offered.append((action.text(), action.isEnabled()))
+                return action if action.isEnabled() else None
+
+        self.patch(file_list_view.QtWidgets, "QMenu", ChosenMenu)
+        header = self.view.horizontalHeader()
+        automatic = self.shown()
+        header.customContextMenuRequested.emit(QtCore.QPoint(5, 5))
+        self.view.setColumnWidth(NAME, 555)
+        header.customContextMenuRequested.emit(QtCore.QPoint(5, 5))
+        self.assertEqual(offered, [(t("list_fit_columns"), False), (t("list_fit_columns"), True)])
+        self.assertEqual(self.shown(), automatic)
+        self.assertEqual(self.told, [[]], "決めた幅は、もう無い（次に開いたときも自動）")
+        self.view.flush_column_widths()
+        self.assertEqual(self.told, [[]], "動かしたときの幅を、あとから知らせない")
+
+    def test_the_widths_that_are_saved_can_be_read_again(self):
+        """隠した列の幅は 0 と返る。0 が 1 つ混ざると、読み込むときに捨てられ、残りの幅まで元に戻る。"""
+        self.view.setColumnWidth(NAME, 222)
+        self.view.flush_column_widths()
+        [widths] = self.told
+        self.assertEqual((len(widths), min(widths) > 0), (9, True))
+        self.context.update_setting(file_list_column_widths=widths)
+        self.assertEqual(AppContext().settings.file_list_column_widths, widths)
 
     def test_closing_tells_a_width_that_was_just_set_and_nothing_else(self):
         """直してすぐ閉じた幅は残す。触っていない幅まで残すと、次からは、長い名前を足しても列が広がらない。"""
@@ -646,6 +856,108 @@ class ColumnWidthsTest(FileListTestCase):
         fitted = self.view.columnWidth(NAME)
         self.view.apply_column_widths([10, 500])
         self.assertEqual(self.view.columnWidth(NAME), fitted)
+
+
+class DrawingTest(FileListTestCase):
+    """描いたものを、画面の点で確かめる。"""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self.app.setPalette, QtGui.QPalette(self.app.palette()))
+        self.app.setPalette(QtGui.QPalette(QtGui.QColor("white")))
+
+    def image(self) -> QtGui.QImage:
+        self.process_events()
+        return self.view.viewport().grab().toImage()
+
+    def test_an_empty_list_says_what_to_do_first(self):
+        """真っ白な表だけだと、初めての人は、何をすればよいのか分からない。1 件でも並んだら消える。"""
+        self.view.setAlternatingRowColors(False)
+        self.view.setShowGrid(False)
+        self.manager.remove_jobs([job.id for job in self.manager.jobs()])
+        middle = QtCore.QRect(200, 100, 800, 200)
+
+        def ink() -> int:
+            image = self.image().copy(middle)
+            points = [image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height())]
+            return sum(point.lightness() < 160 for point in points)
+
+        self.assertGreater(ink(), 500)
+        self.manager.add_files(["C:/書類/a.pdf"])
+        self.assertEqual(ink(), 0)
+
+    def test_a_row_keeps_the_color_of_its_result(self):
+        """選んだとたんに「失敗」の赤が消えると、選んで消すときに、どれが失敗だったのか分からない。
+
+        印刷中（一覧に触れないあいだ）も同じ。いちばん見られるときに、印だけが灰色になっていた。
+        """
+        self.manager.set_job_status(self.job("a.pdf").id, JobStatus.FAILED, "")
+        red = theme.status_color(JobStatus.FAILED)
+        cell = self.view.visualRect(self.view.model().index(0, STATUS))
+
+        def reds() -> int:
+            image = self.image()
+            points = [
+                image.pixelColor(x, y)
+                for x in range(cell.left(), cell.right())
+                for y in range(cell.top(), cell.bottom())
+            ]
+            return sum(self.near(point, red) for point in points)
+
+        before = reds()
+        self.assertGreater(before, 60)
+        for enabled, chosen in ((True, True), (False, True), (False, False)):
+            with self.subTest(enabled=enabled, chosen=chosen):
+                self.select(*(["a.pdf"] if chosen else []))
+                self.view.setEnabled(enabled)
+                self.assertGreater(reds(), before * 0.8)
+
+    def test_a_name_that_does_not_fit_is_shortened_where_it_matters_least(self):
+        """「請求書_2026年12月_株式会社…」とだけ出ると、どの会社のものか分からない。後ろも残す。"""
+        delegate = self.view.itemDelegate()
+        modes = {}
+        for column in range(9):
+            option = QtWidgets.QStyleOptionViewItem()
+            option.widget = self.view
+            option.rect = self.view.visualRect(self.view.model().index(0, column))
+            delegate.initStyleOption(option, self.view.model().index(0, column))
+            modes[column] = option.textElideMode
+        middle, left, right = QtCore.Qt.ElideMiddle, QtCore.Qt.ElideLeft, QtCore.Qt.ElideRight
+        self.assertEqual([modes[column] for column in (NAME, PRINTER, PLACE)], [middle, middle, left])
+        self.assertEqual({modes[column] for column in (KIND, SHEETS, PAGES, STATUS)}, {right})
+        self.assertFalse(self.view.wordWrap(), "折り返すと、2 行目が隠れて、「…」も出ない")
+
+    def test_the_keyboard_shows_where_it_is(self):
+        """矢印キーは、行を選ばずに位置だけを動かす。見えないと、Space で、どのファイルの印が変わるのか分からない。
+
+        （枠の付け方は test_widgets.py。ここでは、この一覧でも、クリックとキーの扱いを変えたあとで効くことを見る。）
+        """
+        accent = self.view.palette().color(QtGui.QPalette.Highlight)
+        self.view.setFocus(QtCore.Qt.MouseFocusReason)
+
+        def framed(column: int = CHECK) -> list[int]:
+            image = self.image()
+            cells = [self.view.visualRect(self.view.model().index(row, column)) for row in range(len(self.FILES))]
+            tops = [image.pixelColor(cell.center().x(), cell.top()) for cell in cells]
+            return [row for row, color in enumerate(tops) if self.near(color, accent)]
+
+        self.assertEqual(framed(), [])
+        for _ in range(2):
+            self.press(Key.Key_Down)
+            self.assertEqual(framed(), [self.view.currentIndex().row()])
+        self.click("b.docx", NAME)
+        self.view.clearSelection()
+        self.assertEqual(framed(NAME), [], "マウスで押した升目には、枠を付けない")
+
+    def test_the_box_is_in_the_middle_of_its_column(self):
+        """左に寄っていると、隣の「印刷」の見出しとずれて見える。"""
+        cell = self.view.visualRect(self.view.model().index(0, CHECK))
+        option = QtWidgets.QStyleOptionViewItem()
+        self.view.initViewItemOption(option)
+        option.rect = cell
+        self.view.itemDelegate().initStyleOption(option, self.view.model().index(0, CHECK))
+        box = self.view.style().subElementRect(QtWidgets.QStyle.SE_ItemViewItemCheckIndicator, option, self.view)
+        self.assertLessEqual(abs(box.center().x() - cell.center().x()), 1)
 
 
 class PrinterColumnTest(FileListTestCase):

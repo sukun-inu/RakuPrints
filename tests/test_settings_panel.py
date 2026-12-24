@@ -4,7 +4,7 @@ import unittest
 
 from PySide6 import QtCore, QtWidgets
 
-from app.i18n import set_language
+from app.i18n import set_language, t
 from app.ui.printer_selector import PrinterSelectorDialog
 from app.ui.settings_panel import SettingsPanel
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, UiTestCase
@@ -182,17 +182,50 @@ class SettingsPanelTest(SettingsPanelTestCase):
         self.assertEqual(self.panel.language_combo.currentData(), "system")
         self.assertEqual(self.panel.paper_combo.currentData(), "")
 
-    def test_the_printer_button_names_the_printer_in_use(self):
-        """押す前に、今どこへ出るのかが読める。既定のプリンターを使う間は押せない。"""
-        self.assertEqual(self.panel.select_printer_button.text(), f"プリンターを選ぶ（既定: {DEFAULT}）")
+    def test_the_printer_in_use_can_be_read(self):
+        """印刷する前に、今どこへ出るのかが読める。既定のプリンターを使う間は、選ぶボタンは押せない。"""
+        self.assertEqual(self.panel.printer_label.text(), f"印刷先: {DEFAULT}")
         self.assertFalse(self.panel.select_printer_button.isEnabled())
         self.panel.set_settings(**{**SETTINGS, "use_default": False, "selected_printer": SLIPS})
-        self.assertEqual(self.panel.select_printer_button.text(), f"プリンターを選ぶ（現在: {SLIPS}）")
+        self.assertEqual(self.panel.printer_label.text(), f"印刷先: {SLIPS}")
         self.assertTrue(self.panel.select_printer_button.isEnabled())
         self.panel.set_settings(**{**SETTINGS, "use_default": False})
-        self.assertEqual(self.panel.select_printer_button.text(), "プリンターを選ぶ（現在: -）")
+        self.assertEqual(self.panel.printer_label.text(), "印刷先: -")
         self.panel.use_default_radio.click()
         self.assertFalse(self.panel.select_printer_button.isEnabled())
+
+    def test_nothing_is_cut_off_at_the_narrowest_in_any_language(self):
+        """横には送れないので、右へはみ出したボタンや文字は、二度と見えない。
+
+        はじめの言語の幅は、起動したときと同じく、窓が出る前に測る。
+        """
+        for language in ("ja", "en", "ko", "zh"):
+            set_language(language)
+            self.dress()
+            self.panel.set_printers([])
+            self.panel.retranslate()
+            narrowest = self.panel.minimumWidth()
+            printer = "複合機（本社 3 階 総務部 カラー 両面 ホチキス止め 用）" * 3
+            self.panel.set_printers([printer])
+            self.panel.set_rules({".pdf": {"printer": printer}})
+            self.panel.set_paper_sizes(["とても長い名前の用紙 210 x 297 mm（ふちなし・厚紙・手差し）" * 2], "", True)
+            self.panel.show_printer(True, "", printer)
+            self.panel.retranslate()
+            self.assertEqual(self.panel.minimumWidth(), narrowest, "名前が長いだけで、一覧の場所を取らない")
+            self.panel.resize(narrowest, 700)
+            self.panel.show()
+            self.process_events()
+            QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)  # 表から外した、前の欄
+            self.assertEqual(self.panel.width(), narrowest)
+            room = self.panel._scroll_area.viewport()
+            texts = (QtWidgets.QLabel, QtWidgets.QPushButton, QtWidgets.QCheckBox, QtWidgets.QRadioButton)
+            for kind in (*texts, QtWidgets.QComboBox, QtWidgets.QSpinBox):
+                for widget in self.panel.findChildren(kind):
+                    with self.subTest(language=language, widget=kind.__name__, text=getattr(widget, "text", str)()):
+                        right = widget.mapTo(room, QtCore.QPoint(widget.width(), 0)).x()
+                        self.assertLessEqual(right, room.width())
+                        if kind in texts:  # 選ぶ欄は、狭ければ「…」で短くなる
+                            self.assertGreaterEqual(widget.width(), widget.minimumSizeHint().width())
 
     def test_copies_and_scale_stay_within_sensible_limits(self):
         """0 部や 0% を入れられると、何も出ない。打ち間違いの 10000 部も止める。"""
@@ -209,9 +242,28 @@ class SettingsPanelTest(SettingsPanelTestCase):
         self.assertEqual(self.panel.theme_combo.currentData(), "dark")
         self.assertEqual(self.panel.excel_orientation_combo.currentData(), "ask")
         self.assertEqual(self.panel.pdf_scale_mode_combo.currentData(), "none")
-        self.assertEqual(self.panel.language_combo.currentText(), "Korean")
         self.assertEqual(self.panel.printer_group.title(), "Printer Settings")
         self.assertNotEqual(self.panel.duplex_combo.currentText(), "短辺とじ")
+
+    def test_there_is_a_way_back_from_a_language_one_cannot_read(self):
+        """間違えて韓国語を選んでも、「日本語」は「日本語」と出ている。"""
+        for language in ("ja", "ko"):
+            set_language(language)
+            self.panel.retranslate()
+            combo = self.panel.language_combo
+            names = {combo.itemData(row): combo.itemText(row) for row in range(combo.count())}
+            self.assertEqual(names.pop("system"), t("settings_follow_system"))
+            self.assertEqual(names, {"ja": "日本語", "en": "English", "ko": "한국어", "zh": "简体中文"})
+
+    def test_new_words_are_not_taken_for_a_choice(self):
+        """言語が変わると、選択肢を入れ直す。それを選び直したものと取り違えると、途中の値が設定に残る。"""
+        self.panel.set_settings(**OTHERS)
+        chosen = []
+        for combo in self.panel.findChildren(QtWidgets.QComboBox):
+            combo.currentIndexChanged.connect(lambda _index, combo=combo: chosen.append(combo.currentData()))
+        set_language("en")
+        self.panel.retranslate()
+        self.assertEqual(chosen, [])
 
     def test_the_reset_button_is_only_for_printers_with_their_own_scale(self):
         """戻すものが無いのに押せると、何が起きたのか分からない。"""
@@ -240,6 +292,18 @@ class RulesTableTest(SettingsPanelTestCase):
         self.assertEqual(self.panel.rules_table.cellWidget(0, 1).toolTip(), f"自動（既定）: {DEFAULT}")
         self.panel.set_rules({".pdf": {"printer": SLIPS}})
         self.assertEqual(self.rows(), [(".pdf", SLIPS)], "前の行が残らない")
+
+    def test_the_table_shows_all_its_rows(self):
+        """設定の全体が縦に送れる。その中の表にも送る棒があると、どちらが動くのか分からず、下の行に気づけない。"""
+        table = self.panel.rules_table
+        self.panel.show()
+        for count, hidden in ((3, False), (12, False), (20, True)):
+            with self.subTest(count=count):
+                self.panel.set_rules({f".x{number:02}": {} for number in range(count)})
+                self.process_events()
+                self.assertEqual(table.verticalScrollBar().maximum() > 0, hidden)
+                self.assertGreaterEqual(table.viewport().height(), 30 * min(count, 12))
+        self.assertLess(table.height(), 450, "いくら足しても、下の設定が遠くならない")
 
     def test_a_printer_that_is_missing_now_is_not_forgotten(self):
         """電源が切れている・外してあるだけのプリンターを、勝手に「自動」へ戻さない。"""

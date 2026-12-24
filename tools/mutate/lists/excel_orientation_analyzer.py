@@ -8,14 +8,14 @@ MUTS = [
     (
         "半々のブックを横にする",
         P,
-        '"横向き" if landscape > portrait else "縦向き"',
-        '"横向き" if landscape >= portrait else "縦向き"',
+        '"landscape" if landscape > portrait else "portrait"',
+        '"landscape" if landscape >= portrait else "portrait"',
     ),
     (
         "1 枚でも横長なら横にする",
         P,
-        '"横向き" if landscape > portrait else "縦向き"',
-        '"横向き" if landscape else "縦向き"',
+        '"landscape" if landscape > portrait else "portrait"',
+        '"landscape" if landscape else "portrait"',
     ),
     (
         "選んでいないシートまで見る",
@@ -23,7 +23,6 @@ MUTS = [
         "job.excel_sheets or [sheet.Name for sheet in workbook.Worksheets]",
         "[sheet.Name for sheet in workbook.Worksheets]",
     ),
-    ("理由が見立てと逆", P, 'if recommendation == "横向き" else', 'if recommendation != "横向き" else'),
     (
         "壊れたブックを、黙って一覧から落とす",
         P,
@@ -41,17 +40,17 @@ MUTS = [
     ("Excel を終わらせない", P, "                    app.Quit()\n", "                    pass\n"),
     ("COM を用意しない", P, "        pythoncom.CoInitialize()\n", ""),
     ("COM を片付けない", P, "            pythoncom.CoUninitialize()", "            pass"),
-    ("Excel が無いことを知らせない", P, '            self.failed.emit("Excel の向きを解析できませんでした。")\n', ""),
+    ("Excel が無いことを知らせない", P, '            self.failed.emit(t("excel_orientation_failed"))\n', ""),
     (
         "失敗と完了の両方を知らせる",
         P,
-        'を解析できませんでした。")\n            return\n',
-        'を解析できませんでした。")\n',
+        't("excel_orientation_failed"))\n            return\n',
+        't("excel_orientation_failed"))\n',
     ),
     (
         "pywin32 が無いことを知らせない",
         P,
-        '            self.failed.emit("Excel の解析には pywin32 が必要です。")\n',
+        '            self.failed.emit(t("error_needs_part", app="Excel", part="pywin32"))\n',
         "",
     ),
     ("見立てを届けない", P, "        self.completed.emit(results)", "        pass"),

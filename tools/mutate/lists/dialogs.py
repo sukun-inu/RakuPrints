@@ -19,18 +19,8 @@ MUTS = [
         "",
     ),
     ("何件目かが進まない", PROGRESS, "        self.progress_bar.setValue(completed)\n", ""),
-    (
-        "全部の件数を 1 つ前のまま見せる",
-        PROGRESS,
-        "        self.progress_bar.setMaximum(total)\n        self.progress_bar.setValue",
-        "        self.progress_bar.setValue",
-    ),
-    (
-        "はじめに全部の件数を見せない",
-        PROGRESS,
-        "    def set_total(self, total: int) -> None:\n        self.progress_bar.setMaximum(total)\n",
-        "    def set_total(self, total: int) -> None:\n        pass\n",
-    ),
+    ("全部の件数を 1 つ前のまま見せる", PROGRESS, "        self.progress_bar.setMaximum(total)\n", ""),
+    ("はじめに全部の件数を見せない", PROGRESS, "        self._show_count(0, total)\n", "        pass\n"),
     (
         "どのファイルを印刷しているのか出ない",
         PROGRESS,
@@ -40,8 +30,27 @@ MUTS = [
     ("止めたのに「完了しました」と出る", PROGRESS, 't("progress_cancelled")', 't("progress_done")'),
     ("終わったあとも止めるボタンが押せる", PROGRESS, "        self.cancel_button.setEnabled(False)\n", ""),
     ("印刷中に後ろの画面を触れる", PROGRESS, "        self.setModal(True)\n", ""),
+    (
+        "Enter を 2 度押すと、始めたばかりの印刷が止まる",
+        PROGRESS,
+        "        self.cancel_button.setAutoDefault(False)\n",
+        "",
+    ),
+    ("あと何件なのかが分からない", PROGRESS, 'setText(f"{completed} / {total}")', 'setText(f"{completed}")'),
+    (
+        "件数が増えるたびに、帯の長さが変わる",
+        PROGRESS,
+        "        self.count_label.setMinimumWidth(",
+        "        self.count_label.setMaximumWidth(",
+    ),
+    (
+        "ファイルの名前の長さで、窓が伸び縮みする",
+        PROGRESS,
+        "        self.status_label.setFixedWidth(440)\n",
+        "",
+    ),
     # --- プリンター選び ---
-    ("プリンターが 1 台しか出ない", PRINTER, "        for name in printers:\n", "        for name in printers[:1]:\n"),
+    ("プリンターが 1 台しか出ない", PRINTER, "addItems(printers)", "addItems(printers[:1])"),
     (
         "今のプリンターに印が付かない",
         PRINTER,
@@ -52,8 +61,8 @@ MUTS = [
     (
         "印の無いときに、いちばん上のプリンターを選んだことにする",
         PRINTER,
-        'return item.text() if item else ""',
-        "return (item or self.printer_list.item(0)).text()",
+        'return next((item.text() for item in self.printer_list.selectedItems()), "")',
+        "return (self.printer_list.currentItem() or self.printer_list.item(0)).text()",
     ),
     (
         "やめても選んだことになる",
@@ -64,8 +73,14 @@ MUTS = [
     (
         "プリンターの一覧が読めないとき、何も言わない",
         PRINTER,
-        '            QtWidgets.QMessageBox.warning(self, t("title_printer"), str(exc))\n',
+        '            QtWidgets.QMessageBox.warning(self, t("title_printer"), error_text(exc))\n',
         "",
+    ),
+    (
+        "プリンターの一覧が読めない理由が、数字の並びで出る",
+        PRINTER,
+        't("title_printer"), error_text(exc)',
+        't("title_printer"), str(exc)',
     ),
     (
         "プリンターの一覧が読めないと落ちる",
@@ -73,7 +88,25 @@ MUTS = [
         "        except Exception as exc:\n",
         "        except KeyError as exc:\n",
     ),
-    ("[キャンセル] が効かない", PRINTER, "        button_box.rejected.connect(self.reject)\n", ""),
+    ("[キャンセル] が効かない", PRINTER, "        self.button_box.rejected.connect(self.reject)\n", ""),
+    (
+        "何も選んでいないのに、OK を押せる",
+        PRINTER,
+        "        self._allow_ok()\n        self.retranslate()\n",
+        "        self.retranslate()\n",
+    ),
+    (
+        "プリンターを選んでも、OK を押せない",
+        PRINTER,
+        "        self.printer_list.itemSelectionChanged.connect(self._allow_ok)\n",
+        "",
+    ),
+    (
+        "2 回押しても、プリンターが決まらない",
+        PRINTER,
+        "        self.printer_list.itemDoubleClicked.connect(self.accept)\n",
+        "",
+    ),
     # --- PDF の指定 ---
     (
         "開いて OK を押しただけで、前の拡大縮小の指定が消える",
@@ -230,7 +263,14 @@ MUTS = [
         "QtCore.QUrl(self._log_path)",
     ),
     ("ログの要約が [閉じる] で閉じない", LOG, "        self.close_button.clicked.connect(self.accept)\n", ""),
+    ("Enter を押すと、閉じずにログのファイルが開く", LOG, "        main_button(self.close_button)\n", ""),
     ("動いている版が分からない", ABOUT, "Version: {__version__}", "Version: -"),
+    (
+        "「このアプリについて」が、Esc でも × でも閉じない",
+        ABOUT,
+        "QtWidgets.QMessageBox.RejectRole",
+        "QtWidgets.QMessageBox.ActionRole",
+    ),
     ("リリースノートが開かない", ABOUT, "        self._release_button.clicked.connect(self._open_release_notes)\n", ""),
     (
         "使い方が記号のまま出る",

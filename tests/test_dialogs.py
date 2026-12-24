@@ -6,6 +6,7 @@
 import unittest
 from pathlib import Path
 
+import pywintypes
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.i18n import set_language
@@ -46,7 +47,7 @@ class ProgressDialogTest(DialogTestCase):
         label, bar = self.dialog.status_label, self.dialog.progress_bar
         self.assertEqual(label.text(), "準備しています...")
         self.dialog.set_total(4)
-        self.assertEqual(bar.maximum(), 4)
+        self.assertEqual((bar.value(), bar.maximum(), self.dialog.count_label.text()), (0, 4, "0 / 4"))
         self.dialog.update_progress(1, 5, "見積.pdf")
         self.assertEqual((bar.value(), bar.maximum(), label.text()), (1, 5, "印刷中: 見積.pdf"))
         self.dialog.update_progress(2, 5, "")
@@ -66,6 +67,37 @@ class ProgressDialogTest(DialogTestCase):
         self.dialog.cancel_requested.connect(lambda: asked.append(True))
         QtTest.QTest.mouseClick(self.dialog.cancel_button, QtCore.Qt.LeftButton)
         self.assertEqual(asked, [True])
+
+    def test_a_second_press_of_enter_does_not_stop_the_printing(self):
+        """印刷を始めるときの Enter を、2 度押す人や、押したままの人がいる。始めたばかりの印刷が、黙って止まる。"""
+        asked = []
+        self.dialog.cancel_requested.connect(lambda: asked.append(True))
+        QtTest.QTest.keyClick(self.dialog, QtCore.Qt.Key_Return)
+        self.assertEqual((asked, self.dialog.isVisible()), ([], True))
+
+    def test_it_tells_how_many_are_left(self):
+        """「40%」とだけ出ても、あと何分待てばよいのかは分からない。何件のうちの何件かを出す。
+
+        帯の上には書かない。帯がそこまで伸びると、色の付いたところの字が読めなくなる。
+        """
+        bar, count, widths = self.dialog.progress_bar, self.dialog.count_label, set()
+        for done in (4, 10, 100):
+            self.dialog.update_progress(done, 100, "見積.pdf")
+            self.process_events()
+            self.assertEqual(count.text(), f"{done} / 100")
+            self.assertFalse(bar.isTextVisible() or bar.geometry().intersects(count.geometry()))
+            widths.add(bar.width())
+        self.assertEqual(len(widths), 1, "桁が増えるたびに、帯の長さが変わると、戻ったように見える")
+
+    def test_the_window_keeps_its_size_whatever_the_file_is_called(self):
+        """1 件ごとに窓が伸び縮みすると、[キャンセル] が逃げて押せない。長い名前は、両端を残して短くする。"""
+        self.process_events()
+        size = self.dialog.size()
+        for name in ("a.pdf", "とても長い名前の見積書" * 12 + "_最終版.pdf"):
+            self.dialog.update_progress(1, 2, name)
+            self.process_events()
+            self.assertEqual(self.dialog.size(), size)
+        self.assertTrue(self.dialog.status_label.shown_text().endswith("最終版.pdf"))
 
     def test_other_windows_wait_while_it_is_open(self):
         """印刷中に、後ろの画面を触らせない。"""
@@ -102,6 +134,34 @@ class PrinterSelectorTest(DialogTestCase):
         self.assertEqual(self.keep(PrinterSelectorDialog("外したプリンター")).selected_printer(), "")
         self.assertEqual(self.keep(PrinterSelectorDialog()).selected_printer(), "")
 
+    def test_ok_waits_for_a_choice(self):
+        """何も選ばずに OK を押せると、「選んだ」のか「やめた」のか、どちらのつもりだったのか分からない。"""
+        dialog = self.keep(PrinterSelectorDialog("外したプリンター"))
+        dialog.show()
+        ok = dialog.button_box.button(Button.Ok)
+        self.assertFalse(ok.isEnabled())
+        self.press(dialog, Button.Ok)
+        self.assertTrue(dialog.isVisible())
+        dialog.printer_list.setCurrentRow(1)
+        self.assertTrue(ok.isEnabled())
+        self.assertTrue(self.keep(PrinterSelectorDialog(SLIPS)).button_box.button(Button.Ok).isEnabled())
+
+    def test_a_double_click_chooses(self):
+        """ファイルを選ぶ窓と同じように、2 回押せば決まる。"""
+
+        def double_click(dialog):
+            dialog.show()
+            self.process_events()
+            rows, [item] = dialog.printer_list, dialog.printer_list.findItems(SLIPS, QtCore.Qt.MatchExactly)
+            where = rows.visualItemRect(item).center()
+            no_key = QtCore.Qt.KeyboardModifier.NoModifier
+            for press in (QtTest.QTest.mouseClick, QtTest.QTest.mouseDClick):
+                press(rows.viewport(), QtCore.Qt.LeftButton, no_key, where)
+            self.assertFalse(dialog.isVisible())
+
+        self.answer(PrinterSelectorDialog, double_click)
+        self.assertEqual(PrinterSelectorDialog.get_printer(None, DEFAULT), (SLIPS, True))
+
     def test_cancel_is_reported_as_cancel(self):
         """やめたのに、選んだことにしない。押しても閉じないと、選ばずに戻る道が無くなる。"""
 
@@ -115,10 +175,11 @@ class PrinterSelectorTest(DialogTestCase):
 
     def test_a_list_that_cannot_be_read_is_explained(self):
         """空の一覧だけが出ると、プリンターが消えたように見える。"""
-        self.patch(printer_selector, "list_printers", side_effect=RuntimeError("スプーラーが動いていません"))
+        stopped = pywintypes.error(1722, "EnumPrinters", "RPC サーバーを利用できません。")
+        self.patch(printer_selector, "list_printers", side_effect=stopped)
         dialog = self.keep(PrinterSelectorDialog("複合機"))
         self.assertEqual(self.names(dialog), [])
-        self.assertEqual(self.messages, [("warning", "スプーラーが動いていません")])
+        self.assertEqual(self.messages, [("warning", "RPC サーバーを利用できません。")])
 
 
 class PdfOptionsDialogTest(DialogTestCase):
@@ -219,7 +280,7 @@ class ExcelSheetSelectorTest(DialogTestCase):
 
 
 class ExcelOrientationDialogTest(DialogTestCase):
-    ITEMS = [("id1", "a.xlsx", "横向き", "横幅 > 縦幅"), ("id2", "b.xlsx", "縦向き", "縦幅 >= 横幅")]
+    ITEMS = [("id1", "a.xlsx", "横向き", "表が横に長い"), ("id2", "b.xlsx", "縦向き", "表が横に長くない")]
 
     def test_the_advice_is_shown_and_the_ticked_files_are_returned(self):
         """どのファイルを横にするかを、名前と理由を見て決められる。印を外したものは返らない。"""
@@ -266,6 +327,14 @@ class LogSummaryDialogTest(DialogTestCase):
         dialog.close_button.click()
         self.assertFalse(dialog.isVisible())
 
+    def test_enter_closes_the_summary(self):
+        """読み終わって Enter を押したら、ログのファイルが別の窓で開く、では驚く。"""
+        dialog = self.keep(LogSummaryDialog("app.log", [("a.pdf", "要約", "詳細")]))
+        dialog.show()
+        QtTest.QTest.keyClick(dialog, QtCore.Qt.Key_Return)
+        self.assertFalse(dialog.isVisible())
+        self.opened.assert_not_called()
+
     def test_no_failures_is_said_in_words(self):
         """空の表だけだと、読み込みに失敗したように見える。"""
         dialog = self.keep(LogSummaryDialog("app.log", []))
@@ -281,6 +350,19 @@ class HelpDialogsTest(DialogTestCase):
         self.assertIn(f"Version: {__version__}", dialog.informativeText())
         self.assertIn("らーく印刷", dialog.text())
 
+    def test_about_closes_in_every_usual_way(self):
+        """Qt は、どれが「閉じる」のボタンか分からないと、Esc を無視し、× を押せなくする。"""
+        for close in (
+            lambda dialog: QtTest.QTest.keyClick(dialog, QtCore.Qt.Key_Escape),
+            lambda dialog: QtTest.QTest.keyClick(dialog, QtCore.Qt.Key_Return),
+            lambda dialog: dialog.close(),
+            lambda dialog: next(button for button in dialog.buttons() if button.text() == "閉じる").click(),
+        ):
+            dialog = self.keep(AboutDialog())
+            dialog.show()
+            close(dialog)
+            self.assertFalse(dialog.isVisible())
+
     def test_about_leads_to_the_release_notes(self):
         """何が変わったのかを、アプリの中から読める（中身は test_release_notes_dialog.py）。"""
         notes = type("Notes", (QtWidgets.QDialog,), {})
@@ -293,19 +375,52 @@ class HelpDialogsTest(DialogTestCase):
 
     def test_the_usage_is_readable_in_every_language(self):
         """使い方が空だったり、記号のまま（## など）出たりしない。"""
-        for language, title in (("ja", "使い方"), ("en", "How to"), ("ko", None), ("zh", None)):
+        for language, title in (("ja", "使い方"), ("en", "How to Use"), ("ko", None), ("zh", None)):
             with self.subTest(language=language):
                 set_language(language)
                 dialog = self.keep(UsageDialog())
                 text = dialog.body_view.toPlainText()
                 self.assertIn("Ctrl+O", text)
                 self.assertGreater(len(text), 500)
-                self.assertNotIn("##", text)
+                for mark in ("##", "**", "`"):
+                    self.assertNotIn(mark, text)
                 if title:
                     self.assertEqual(dialog.windowTitle(), title)
                 dialog.show()
                 dialog.close_button.click()
                 self.assertFalse(dialog.isVisible())
+
+
+class SmallScreenTest(DialogTestCase):
+    def test_every_window_fits_on_a_small_notebook(self):
+        """1280 x 720（フル HD を 150% で使うノート PC）から、タスクバーと窓の枠を引いた広さ。下のボタンが隠れない。"""
+        failures = [("とても長い名前の見積書" * 6 + ".pdf", "プリンターに接続できません。", "長い理由。" * 60)] * 30
+        sheets = [f"{month} 月の売上と仕入の控え" for month in range(1, 60)]
+        books = [(str(number), "とても長い名前" * 9 + ".xlsx", "横向き", "表が横に長い") for number in range(40)]
+        for language in ("ja", "en", "ko", "zh"):
+            set_language(language)
+            self.dress()
+            for dialog in (
+                ProgressDialog(),
+                PrinterSelectorDialog(DEFAULT),
+                PdfOptionsDialog(300),
+                ExcelSheetSelectorDialog("とても長い名前の見積書" * 6 + ".xlsx", sheets),
+                ExcelOrientationDialog(books),
+                LogSummaryDialog("app.log", failures),
+                AboutDialog(),
+                UsageDialog(),
+                UpdatePromptDialog(UpdatePromptTest.UPDATE),
+            ):
+                with self.subTest(language=language, dialog=type(dialog).__name__):
+                    self.keep(dialog).show()
+                    self.process_events()
+                    self.assertLessEqual(dialog.minimumSizeHint().height(), 640)
+                    self.assertLessEqual(dialog.height(), 640)
+                    if self.app.platformName() != "offscreen":  # 字の幅が、本物と違う
+                        self.assertLessEqual(dialog.width(), 1240)
+                    for button in dialog.findChildren(QtWidgets.QPushButton):
+                        self.assertTrue(dialog.rect().contains(button.mapTo(dialog, button.rect().bottomRight())))
+                        self.assertGreaterEqual(button.width(), button.minimumSizeHint().width(), button.text())
 
 
 class UpdatePromptTest(DialogTestCase):

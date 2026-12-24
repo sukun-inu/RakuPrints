@@ -5,6 +5,7 @@ import gc
 from app.app_context import AppContext
 from app.backend.paper_utils import is_supported_name, normalize_name, size_key_from_points
 from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
+from app.i18n import t
 from app.model.print_job import PrintJob
 
 
@@ -25,7 +26,7 @@ def _assert_printer_paper_supported(printer_name: str, paper_size: str) -> None:
     except Exception:
         return
     if sizes and not is_supported_name(paper_size, sizes):
-        raise RuntimeError("プリンターが選択した用紙サイズに対応していません。")
+        raise RuntimeError(t("error_paper_unsupported"))
 
 
 def start_powerpoint(client):
@@ -61,7 +62,7 @@ class PptBackend:
             import pythoncom  # type: ignore
             import win32com.client  # type: ignore
         except Exception as exc:
-            raise RuntimeError("PowerPoint 印刷には pywin32 が必要です。") from exc
+            raise RuntimeError(t("error_needs_part", app="PowerPoint", part="pywin32")) from exc
 
         pythoncom.CoInitialize()
         app = None
@@ -78,7 +79,7 @@ class PptBackend:
                     height_pt = float(presentation.PageSetup.SlideHeight)
                     slide_key = size_key_from_points(width_pt, height_pt)
                     if slide_key and slide_key != target_key:
-                        raise RuntimeError("PowerPoint の用紙サイズが選択したサイズと一致しません。")
+                        raise RuntimeError(t("error_paper_mismatch", app="PowerPoint"))
             # PowerPoint の app.ActivePrinter は読み取り専用。出る先は、資料の側の PrintOptions で選ぶ。
             if job.printer_name:
                 presentation.PrintOptions.ActivePrinter = job.printer_name

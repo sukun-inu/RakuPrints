@@ -19,8 +19,8 @@ MUTS = [
     (
         "Enter を押すと、ブラウザーが開く",
         FILE,
-        "self.update_button.setDefault(True)",
-        "self.open_browser_button.setDefault(True)",
+        "main_button(self.update_button)",
+        "main_button(self.open_browser_button)",
     ),
     ("どの版になるのか分からない", FILE, 't("msg_update_available_fmt", version=update.version)', 't("title_update")'),
     (

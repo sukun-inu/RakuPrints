@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import fitz
-from PySide6 import QtCore, QtGui, QtTest
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.i18n import set_language, t
 from app.model.print_job import FileType, PrintJob
@@ -248,8 +248,49 @@ class CardTest(PreviewTestCase):
             with self.subTest(kind=kind):
                 known = self.job("C:/x/資料.bin", kind, page_count=12)
                 unknown = self.job("C:/x/資料.bin", kind)
-                self.assertEqual(self.panel._item_text(known), f"資料.bin\n{t(label)} / 12")
+                self.assertEqual(self.panel._item_text(known), f"資料.bin\n{t(label)}・12 ページ")
                 self.assertEqual(self.panel._item_text(unknown), f"資料.bin\n{t(label)}")
+
+    def card_lines(self, job: PrintJob) -> list[str]:
+        """カードの下に、本当に描かれる行。"""
+        self.panel.show()
+        self.show_jobs(job)
+        self.app.processEvents()
+        view = self.panel.preview_list
+        index = view.model().index(0, 0)
+        option = QtWidgets.QStyleOptionViewItem()
+        view.initViewItemOption(option)
+        option.rect = view.visualRect(index)
+        view.itemDelegate().initStyleOption(option, index)
+        for line in option.text.split("\u2028"):
+            self.assertLessEqual(option.fontMetrics.horizontalAdvance(line), option.rect.width(), line)
+        picture = option.decorationSize.height()
+        self.assertGreaterEqual(option.rect.height() - picture, 3 * option.fontMetrics.lineSpacing() + 16)
+        return option.text.split("\u2028")
+
+    def test_a_long_name_does_not_push_out_the_kind_and_the_pages(self):
+        """名前が 3 行にも 4 行にもなると、下の「3 ページ」が見えなくなる。2 行までにして、後ろ（日付や版）も残す。"""
+        name = "株式会社サンプル商事 御中 2026年12月度 ご請求書 兼 納品書" * 3 + "_最終版.pdf"
+        job = self.pdf(name[:60] + name[-8:], "cyan")
+        job.page_count = 3
+        first, second, kind = self.card_lines(job)
+        self.assertTrue(job.file_name.startswith(first))
+        self.assertIn("…", second)
+        self.assertTrue(second.endswith("最終版.pdf"))
+        self.assertEqual(kind, "PDF資料・3 ページ")
+        short = self.pdf("a.pdf", "cyan")
+        self.assertEqual(self.card_lines(short), ["a.pdf", "PDF資料"])
+
+    def test_the_cards_are_drawn_again_when_the_theme_changes(self):
+        """暗い画面に替えたのに、カードの絵だけ、前の明るい枠のまま残る。"""
+        self.undress_later()
+        self.app.setPalette(QtGui.QPalette(QtGui.QColor("white")))
+        job = self.job(str(self.folder / "写真.xyz"), FileType.UNKNOWN)
+        self.panel.show()
+        self.show_jobs(job)
+        before = self.panel.preview_list.item(0).icon().cacheKey()
+        self.app.setPalette(QtGui.QPalette(QtGui.QColor("black")))
+        wait_until(lambda: self.panel.preview_list.item(0).icon().cacheKey() != before)
 
     def test_files_that_cannot_be_drawn_do_not_stop_the_others(self):
         """壊れた PDF が 1 つ混ざっただけで、後ろのファイルのプレビューが全部出なくなる。"""
@@ -904,6 +945,19 @@ class ZoomTest(PreviewTestCase):
         size = self.panel.preview_list.iconSize()
         self.assertEqual(self.panel.preview_list.item(0).icon().pixmap(size, 2.0).size(), size * 2)
 
+    def test_the_hint_does_not_move_while_a_file_is_read(self):
+        """行を選び直すたびに、右上の案内が左右に動くと、ちらついて見える。"""
+        self.panel.resize(700, 400)
+        self.panel.show()
+        self.show_jobs(self.pdf("a.pdf", "cyan"))
+        self.app.processEvents()
+        still = self.panel.interaction_hint_label.geometry()
+        self.assertGreater(still.right(), 680)
+        self.panel.loading_label.setText(t("preview_loading"))
+        self.app.processEvents()
+        self.assertEqual(self.panel.interaction_hint_label.geometry(), still)
+        self.assertFalse(self.panel.loading_label.geometry().intersects(still))
+
 
 class LanguageTest(PreviewTestCase):
     def test_switching_the_language_keeps_the_zoom_and_the_selection(self):
@@ -1051,6 +1105,17 @@ class FullscreenTest(PreviewTestCase):
         name, edge = self.renders[-1]
         self.assertEqual(name, "b.pdf")
         self.assertGreaterEqual(edge, 1400)
+
+    def test_a_long_name_keeps_its_end_on_the_full_screen(self):
+        """日付や版は、名前の後ろに付く。画面の両端で切れると、開いたのがどの版なのか分からない。"""
+        job = self.pdf("とても長い名前の見積書" * 8 + "_第3版.pdf", "cyan")
+        self.show_jobs(job)
+        dialog = self.open(job)
+        self.finish()
+        dialog.resize(700, 500)
+        self.app.processEvents()
+        shown = dialog.title_label.shown_text()
+        self.assertTrue(shown.startswith("とても") and "…" in shown and shown.endswith("_第3版.pdf"), shown)
 
     def test_the_picture_fills_the_screen_without_being_distorted(self):
         """全画面なのに小さいまま、または縦横の比が崩れて出る。"""

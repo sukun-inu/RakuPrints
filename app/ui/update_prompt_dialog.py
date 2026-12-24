@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from app.i18n import t
 from app.ui.notes_view import NotesView
+from app.ui.widgets import button_row, dialog_layout, main_button
 from app.update_assets import Update
 from app.updates import release_page
 
@@ -19,7 +20,7 @@ class UpdatePromptDialog(QtWidgets.QDialog):
         self.setModal(True)
         self.resize(740, 520)
 
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = dialog_layout(self)
 
         header = QtWidgets.QLabel(t("msg_update_available_fmt", version=update.version))
         header.setWordWrap(True)
@@ -34,19 +35,14 @@ class UpdatePromptDialog(QtWidgets.QDialog):
         self.later_hint.setWordWrap(True)
         layout.addWidget(self.later_hint)
 
-        buttons = QtWidgets.QHBoxLayout()
-        buttons.addStretch(1)
         self.open_browser_button = QtWidgets.QPushButton(t("btn_open_browser"))
         self.open_browser_button.clicked.connect(self._open_in_browser)
-        buttons.addWidget(self.open_browser_button)
         self.update_button = QtWidgets.QPushButton(t("btn_update_now"))
-        self.update_button.setDefault(True)
         self.update_button.clicked.connect(self._on_update_now)
-        buttons.addWidget(self.update_button)
+        main_button(self.update_button)
         self.cancel_button = QtWidgets.QPushButton(t("btn_update_no"))
         self.cancel_button.clicked.connect(self.reject)
-        buttons.addWidget(self.cancel_button)
-        layout.addLayout(buttons)
+        layout.addLayout(button_row(None, self.open_browser_button, self.update_button, self.cancel_button))
 
     def _on_update_now(self) -> None:
         self._update_now = True

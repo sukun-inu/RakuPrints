@@ -137,6 +137,9 @@ MUTS = [
         "lambda: self._job_manager.apply_rules(force=True)",
         "lambda: self._job_manager.apply_rules(force=False)",
     ),
+    ("使い方に書いたキーで、印刷が始まらない", P, '[QtGui.QKeySequence("Ctrl+Enter"), ', "["),
+    ("文字のほうの Enter で、印刷が始まらない", P, ', QtGui.QKeySequence("Ctrl+Return")])', "])"),
+    ("使い方と違うキーで、選択印刷になる", P, "setShortcut(QtGui.QKeySequence.Print)", 'setShortcut("Ctrl+L")'),
     # --- シート・PDF の指定 ---
     (
         "シート選びをやめても、選んだシートが変わる",
@@ -153,8 +156,15 @@ MUTS = [
     (
         "開けないブックで、何も言わずに終わる",
         P,
-        '        except Exception as exc:\n            QtWidgets.QMessageBox.warning(self, t("title_excel"), str(exc))\n',
+        '        except Exception as exc:\n            QtWidgets.QMessageBox.warning(self, t("title_excel"), error_text(exc))\n',
         "        except Exception:\n",
+    ),
+    ("ブックの開けない理由が、数字の並びで出る", P, 't("title_excel"), error_text(exc)', 't("title_excel"), str(exc)'),
+    (
+        "プリンターの設定の開けない理由が、数字の並びで出る",
+        P,
+        't("title_printer"), error_text(exc)',
+        't("title_printer"), str(exc)',
     ),
     (
         "選んでいない PDF の大きさまで変わる",
@@ -274,8 +284,14 @@ MUTS = [
     (
         "言葉を変えても、画面が前の言葉のまま",
         P,
-        "        set_language(resolve_language(mode))\n        self._apply_language()\n",
-        "        set_language(resolve_language(mode))\n",
+        "        self._apply_language()\n        self._refresh_settings()\n",
+        "        self._refresh_settings()\n",
+    ),
+    (
+        "言葉を変えても、字の形が前の言葉のまま",
+        P,
+        "        apply_theme(QtWidgets.QApplication.instance(), self._context.settings.theme_mode)",
+        "        pass",
     ),
     ("明るさを変えても、すぐに変わらない", P, "            apply_theme(app, mode)\n", "            pass\n"),
     (
@@ -326,8 +342,8 @@ MUTS = [
     (
         "印刷が終わっても、画面が押せないまま",
         P,
-        "        self._clear_taskbar_progress()\n        self._lock_ui(False)\n",
-        "        self._clear_taskbar_progress()\n",
+        "        self._lock_ui(False)\n",
+        "",
     ),
     (
         "終わっても、進み具合の窓が閉じない",
@@ -437,7 +453,7 @@ MUTS = [
         "        if self._orientation_analyzer and self._orientation_analyzer.isRunning():\n",
         "        if False:\n",
     ),
-    ("判定できないブックのことまで聞く", P, '            if result.recommendation in ("横向き", "縦向き")\n', ""),
+    ("判定できないブックのことまで聞く", P, "            if result.recommendation\n", ""),
     # --- 数・ログ・ヘルプ ---
     (
         "失敗の数に、完了の数を出す",
@@ -681,8 +697,8 @@ MUTS = [
     (
         "ルールの表の上のホイールで、プリンターが変わる",
         SETTINGS,
-        "            combo = QtWidgets.QComboBox()\n            self._leave_wheel_to_panel(combo)\n",
-        "            combo = QtWidgets.QComboBox()\n",
+        "            combo = ChoiceBox()\n            self._leave_wheel_to_panel(combo)\n",
+        "            combo = ChoiceBox()\n",
     ),
     (
         "プリンターの電源が切れていると、決めた用紙が見えない",

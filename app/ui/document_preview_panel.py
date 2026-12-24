@@ -15,6 +15,7 @@ from app.backend.pdf_draw import draw_for_print, one_at_a_time
 from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
 from app.i18n import t
 from app.model.print_job import FileType, PrintJob
+from app.ui.widgets import ChoiceBox, NameLabel
 
 _IMAGE_CACHE_LIMIT = 120
 # 全画面の絵は、4K の画面だと 1 枚で 35 MB ある。
@@ -495,7 +496,7 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
         layout.setContentsMargins(28, 20, 28, 20)
         layout.setSpacing(8)
 
-        self.title_label = QtWidgets.QLabel("")
+        self.title_label = NameLabel()
         self.title_label.setObjectName("fullscreenTitle")
         title_font = self.title_label.font()
         title_font.setPointSize(max(12, title_font.pointSize() + 2))
@@ -503,10 +504,9 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
         self.title_label.setFont(title_font)
         self.title_label.setAlignment(QtCore.Qt.AlignCenter)
 
-        self.subtitle_label = QtWidgets.QLabel("")
+        self.subtitle_label = NameLabel()
         self.subtitle_label.setObjectName("fullscreenSubtitle")
         self.subtitle_label.setAlignment(QtCore.Qt.AlignCenter)
-        self.subtitle_label.setWordWrap(True)
 
         self.preview_label = QtWidgets.QLabel("")
         self.preview_label.setObjectName("fullscreenPreview")
@@ -627,6 +627,30 @@ class FullscreenPreviewDialog(QtWidgets.QDialog):
             """)
 
 
+class _CardDelegate(QtWidgets.QStyledItemDelegate):
+    """カードの文字: 名前（2 行まで）と、その下に種類。長い名前が、種類の行を下へ押し出して消さないように。"""
+
+    def initStyleOption(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> None:
+        super().initStyleOption(option, index)
+        name, kind = index.data().split("\n")
+        # Qt の描く側は、改行をこの文字で受け取る。
+        option.text = "\u2028".join([*self._two_lines(name, option), kind])
+
+    @staticmethod
+    def _two_lines(name: str, option: QtWidgets.QStyleOptionViewItem) -> list[str]:
+        width = option.rect.width() - 28
+        wrap = QtGui.QTextOption()
+        wrap.setWrapMode(QtGui.QTextOption.WrapAtWordBoundaryOrAnywhere)
+        layout = QtGui.QTextLayout(name, option.font)
+        layout.setTextOption(wrap)
+        layout.beginLayout()
+        line = layout.createLine()
+        line.setLineWidth(width)
+        first, rest = name[: line.textLength()], name[line.textLength() :]
+        layout.endLayout()
+        return [first, option.fontMetrics.elidedText(rest, QtCore.Qt.ElideMiddle, width)] if rest else [first]
+
+
 class DocumentPreviewPanel(QtWidgets.QWidget):
     zoom_mode_changed = QtCore.Signal(str)
     zoom_percent_changed = QtCore.Signal(int)
@@ -666,17 +690,16 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._layout_timer.timeout.connect(self._update_icon_layout)
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
 
         header_row = QtWidgets.QHBoxLayout()
         self.title_label = QtWidgets.QLabel()
-        title_font = self.title_label.font()
-        title_font.setBold(True)
-        self.title_label.setFont(title_font)
+        self.title_label.setObjectName("heading")
         header_row.addWidget(self.title_label)
         header_row.addStretch(1)
         self.summary_label = QtWidgets.QLabel("")
+        self.summary_label.setObjectName("softText")
         self.summary_label.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
         header_row.addWidget(self.summary_label)
         layout.addLayout(header_row)
@@ -684,20 +707,22 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         control_row = QtWidgets.QHBoxLayout()
         self.scale_label = QtWidgets.QLabel()
         control_row.addWidget(self.scale_label)
-        self.mode_combo = QtWidgets.QComboBox()
+        self.mode_combo = ChoiceBox()
+        self.mode_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
         control_row.addWidget(self.mode_combo)
         self.zoom_spin = QtWidgets.QSpinBox()
         self.zoom_spin.setRange(25, 400)
         self.zoom_spin.setSingleStep(5)
         self.zoom_spin.setSuffix("%")
         control_row.addWidget(self.zoom_spin)
+        # 案内は、いつも右端に置く。読み込みの知らせのほうを右に置くと、出たり消えたりするたびに、案内が動く。
+        self.loading_label = QtWidgets.QLabel("")
+        self.loading_label.setObjectName("softText")
+        control_row.addWidget(self.loading_label)
         control_row.addStretch(1)
         self.interaction_hint_label = QtWidgets.QLabel("")
-        self.interaction_hint_label.setStyleSheet("color: palette(windowText);")
+        self.interaction_hint_label.setObjectName("softText")
         control_row.addWidget(self.interaction_hint_label)
-        self.loading_label = QtWidgets.QLabel("")
-        self.loading_label.setStyleSheet("color: palette(highlight);")
-        control_row.addWidget(self.loading_label)
         layout.addLayout(control_row)
 
         self.stack = QtWidgets.QStackedLayout()
@@ -711,12 +736,11 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self.preview_list.setResizeMode(QtWidgets.QListView.Adjust)
         self.preview_list.setMovement(QtWidgets.QListView.Static)
         self.preview_list.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
-        self.preview_list.setWordWrap(True)
+        self.preview_list.setItemDelegate(_CardDelegate(self.preview_list))
         self.preview_list.setSpacing(12)
         self.preview_list.setUniformItemSizes(True)
         self.preview_list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.preview_list.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self.preview_list.setTextElideMode(QtCore.Qt.ElideMiddle)
         self.stack.addWidget(self.preview_list)
         layout.addLayout(self.stack, 1)
 
@@ -885,6 +909,11 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         super().resizeEvent(event)
         self._schedule_layout_refresh(immediate=False)
 
+    def changeEvent(self, event: QtCore.QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.PaletteChange:
+            self._schedule_layout_refresh(immediate=False)
+
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self.release_cached_previews(clear_shared_blob_cache=False)
         super().closeEvent(event)
@@ -926,7 +955,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
 
         icon_size = self._resolve_icon_size()
         self.preview_list.setIconSize(icon_size)
-        item_size = QtCore.QSize(icon_size.width() + 24, icon_size.height() + 66)
+        # 名前が 2 行と、種類が 1 行。
+        text_height = 3 * self.preview_list.fontMetrics().lineSpacing()
+        item_size = QtCore.QSize(icon_size.width() + 24, icon_size.height() + text_height + 32)
 
         for idx in range(count):
             item = self.preview_list.item(idx)
@@ -960,7 +991,8 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             source_key = int(image.cacheKey())
         else:
             source_key = hash((job.file_type.value, job.extension))
-        source_key = hash((source_key, self.devicePixelRatioF()))  # 拡大率の違う画面へ動かしたら作り直す
+        # 拡大率の違う画面へ動かしたとき、明るい・暗いを変えたときは、作り直す。
+        source_key = hash((source_key, self.devicePixelRatioF(), self.palette().cacheKey()))
         cache_key = (job_id, size.width(), size.height(), source_key)
 
         icon = self._scaled_icon_cache.get(cache_key)
@@ -984,21 +1016,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
 
-        palette = self.palette()
-        card_rect = QtCore.QRectF(2, 2, max(1, size.width() - 4), max(1, size.height() - 4))
-        card_color = palette.color(QtGui.QPalette.Base)
-        card_border = palette.color(QtGui.QPalette.Mid)
-        view_bg = palette.color(QtGui.QPalette.AlternateBase)
-
-        painter.setPen(QtGui.QPen(card_border, 1))
-        painter.setBrush(card_color)
-        painter.drawRoundedRect(card_rect, 12, 12)
-
-        viewport_rect = card_rect.adjusted(10, 10, -10, -10).toRect()
-        painter.setPen(QtGui.QPen(card_border, 1))
-        painter.setBrush(view_bg)
-        painter.drawRoundedRect(QtCore.QRectF(viewport_rect), 8, 8)
-
+        viewport_rect = QtCore.QRect(QtCore.QPoint(0, 0), size).adjusted(4, 4, -4, -4)
         if image is not None and not image.isNull():
             source = QtGui.QPixmap.fromImage(image)
             scaled = source.scaled(
@@ -1014,10 +1032,11 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
                 shown.width(),
                 shown.height(),
             )
-            painter.setPen(QtGui.QPen(card_border, 1))
-            painter.setBrush(QtCore.Qt.NoBrush)
-            painter.drawRoundedRect(QtCore.QRectF(target.adjusted(-1, -1, 1, 1)), 6, 6)
             painter.drawPixmap(target, scaled)
+            # 白い紙は、線が無いと、どこまでが紙か分からない。
+            painter.setPen(QtGui.QPen(self.palette().color(QtGui.QPalette.Dark), 1))
+            painter.setBrush(QtCore.Qt.NoBrush)
+            painter.drawRect(QtCore.QRectF(target).adjusted(-0.5, -0.5, 0.5, 0.5))
         else:
             icon = self._fallback_icon(job.file_path)
             side = max(64, min(120, int(min(viewport_rect.width(), viewport_rect.height()) * 0.48)))
@@ -1050,11 +1069,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         return self.style().standardIcon(QtWidgets.QStyle.SP_FileIcon)
 
     def _item_text(self, job: PrintJob) -> str:
-        type_label = self._type_label(job.file_type)
+        detail = self._type_label(job.file_type)
         if job.page_count is not None:
-            detail = f"{type_label} / {job.page_count}"
-        else:
-            detail = type_label
+            detail = t("preview_pages_fmt", kind=detail, count=job.page_count)
         return f"{job.file_name}\n{detail}"
 
     @staticmethod
@@ -1266,26 +1283,19 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._cancel_fullscreen_worker()
 
     def _apply_styles(self) -> None:
-        self.setObjectName("previewPanel")
         self.empty_label.setObjectName("previewEmpty")
         self.preview_list.setObjectName("previewList")
         self.setStyleSheet("""
-            QWidget#previewPanel {
-                border: 1px solid palette(mid);
-                border-radius: 10px;
-                background: palette(base);
-            }
             QLabel#previewEmpty {
                 padding: 20px;
             }
             QListWidget#previewList {
                 border: none;
                 background: transparent;
-                padding: 4px;
             }
             QListWidget#previewList::item {
                 border: 1px solid palette(mid);
-                border-radius: 10px;
+                border-radius: 8px;
                 padding: 8px;
                 margin: 2px;
                 background: palette(base);

@@ -24,7 +24,7 @@ anything reaches paper keeps a wrong setting from becoming a hundred wasted page
 - Automatic page-orientation detection for Excel sheets
 - Pre-print preview, to catch a wrong setting before paper is used
 - Progress and result display, with error logging
-- Drag and drop, Japanese/English UI, dark and light themes
+- Drag and drop, dark and light themes, UI in Japanese, English, Korean and Chinese
 
 ## Using it
 

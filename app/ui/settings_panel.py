@@ -6,7 +6,8 @@ from typing import Dict
 from PySide6 import QtCore, QtWidgets
 
 from app.backend.paper_utils import is_supported_name
-from app.i18n import t, LANGUAGES, current_language
+from app.i18n import t, LANGUAGES
+from app.ui.widgets import ChoiceBox, NameLabel
 
 
 class SettingsPanel(QtWidgets.QWidget):
@@ -34,114 +35,82 @@ class SettingsPanel(QtWidgets.QWidget):
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
-        # Prevent the settings panel from being compressed too small
-        self.setMinimumWidth(280)
         self.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Expanding)
 
-        # Create scroll area for vertical scrolling
-        scroll_area = QtWidgets.QScrollArea(self)
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        scroll_area.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAsNeeded)
-        scroll_area.setFrameShape(QtWidgets.QFrame.NoFrame)
-        scroll_area.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+        content = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(content)
+        layout.setContentsMargins(2, 0, 8, 8)
+        layout.setSpacing(8)
 
-        # Create content widget that will be scrollable
-        content_widget = QtWidgets.QWidget()
-        # Set minimum width to prevent horizontal overflow
-        content_widget.setMinimumWidth(260)
-        content_widget.setSizePolicy(QtWidgets.QSizePolicy.MinimumExpanding, QtWidgets.QSizePolicy.Minimum)
-        layout = QtWidgets.QVBoxLayout(content_widget)
-        layout.setContentsMargins(8, 8, 8, 8)
-
-        self.printer_group = QtWidgets.QGroupBox()
-        printer_layout = QtWidgets.QVBoxLayout(self.printer_group)
-
+        self.printer_group, printer_layout = self._add_group(layout)
         self.use_default_radio = QtWidgets.QRadioButton()
         self.select_printer_radio = QtWidgets.QRadioButton()
+        self.printer_label = NameLabel()
+        self.printer_label.setObjectName("softText")
         self.select_printer_button = QtWidgets.QPushButton()
         self.select_printer_button.setEnabled(False)
-        self.select_printer_button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
         self.printer_settings_button = QtWidgets.QPushButton()
-        self.printer_settings_button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+        for widget in (
+            self.use_default_radio,
+            self.select_printer_radio,
+            self.printer_label,
+            self.select_printer_button,
+            self.printer_settings_button,
+        ):
+            printer_layout.addWidget(widget)
 
-        printer_layout.addWidget(self.use_default_radio)
-        printer_layout.addWidget(self.select_printer_radio)
-        printer_layout.addWidget(self.select_printer_button)
-        printer_layout.addWidget(self.printer_settings_button)
-
-        copies_layout = QtWidgets.QHBoxLayout()
         self.copies_label = QtWidgets.QLabel()
         self.copies_spin = QtWidgets.QSpinBox()
         self.copies_spin.setMinimum(1)
         self.copies_spin.setMaximum(999)
-        copies_layout.addWidget(self.copies_label)
-        copies_layout.addWidget(self.copies_spin)
-        copies_layout.addStretch(1)
-
-        duplex_layout = QtWidgets.QHBoxLayout()
         self.duplex_label = QtWidgets.QLabel()
-        self.duplex_combo = QtWidgets.QComboBox()
-        duplex_layout.addWidget(self.duplex_label)
-        duplex_layout.addWidget(self.duplex_combo)
-        duplex_layout.addStretch(1)
-
-        paper_layout = QtWidgets.QHBoxLayout()
+        self.duplex_combo = ChoiceBox()
         self.paper_label = QtWidgets.QLabel()
-        self.paper_combo = QtWidgets.QComboBox()
-        paper_layout.addWidget(self.paper_label)
-        paper_layout.addWidget(self.paper_combo)
-        paper_layout.addStretch(1)
-
-        excel_layout = QtWidgets.QHBoxLayout()
+        self.paper_combo = ChoiceBox()
         self.excel_label = QtWidgets.QLabel()
-        self.excel_orientation_combo = QtWidgets.QComboBox()
-        excel_layout.addWidget(self.excel_label)
-        excel_layout.addWidget(self.excel_orientation_combo)
-        excel_layout.addStretch(1)
+        self.excel_orientation_combo = ChoiceBox()
+        self._add_rows(
+            printer_layout,
+            (self.copies_label, self.copies_spin),
+            (self.duplex_label, self.duplex_combo),
+            (self.paper_label, self.paper_combo),
+            (self.excel_label, self.excel_orientation_combo),
+        )
 
-        self.pdf_group = QtWidgets.QGroupBox()
-        pdf_layout = QtWidgets.QVBoxLayout(self.pdf_group)
+        self.pdf_group, pdf_layout = self._add_group(layout)
         self.pdf_scale_mode_label = QtWidgets.QLabel()
-        self.pdf_scale_mode_combo = QtWidgets.QComboBox()
-        pdf_scale_mode_layout = QtWidgets.QHBoxLayout()
-        pdf_scale_mode_layout.addWidget(self.pdf_scale_mode_label)
-        pdf_scale_mode_layout.addWidget(self.pdf_scale_mode_combo)
-        pdf_scale_mode_layout.addStretch(1)
+        self.pdf_scale_mode_combo = ChoiceBox()
         self.pdf_scale_label = QtWidgets.QLabel()
         self.pdf_scale_spin = QtWidgets.QSpinBox()
         self.pdf_scale_spin.setMinimum(10)
         self.pdf_scale_spin.setMaximum(200)
         self.pdf_scale_spin.setSuffix("%")
         self.pdf_scale_reset_button = QtWidgets.QPushButton()
-        pdf_scale_layout = QtWidgets.QHBoxLayout()
-        pdf_scale_layout.addWidget(self.pdf_scale_label)
-        pdf_scale_layout.addWidget(self.pdf_scale_spin)
-        pdf_scale_layout.addWidget(self.pdf_scale_reset_button)
-        pdf_scale_layout.addStretch(1)
+        scale_row = QtWidgets.QHBoxLayout()
+        scale_row.addWidget(self.pdf_scale_spin, 1)
+        scale_row.addWidget(self.pdf_scale_reset_button)
+        self._add_rows(
+            pdf_layout,
+            (self.pdf_scale_mode_label, self.pdf_scale_mode_combo),
+            (self.pdf_scale_label, scale_row),
+        )
         self.pdf_auto_rotate_check = QtWidgets.QCheckBox()
         self.pdf_center_check = QtWidgets.QCheckBox()
         self.pdf_warn_clip_check = QtWidgets.QCheckBox()
         self.pdf_test_button = QtWidgets.QPushButton()
-        pdf_layout.addLayout(pdf_scale_mode_layout)
-        pdf_layout.addLayout(pdf_scale_layout)
         pdf_layout.addWidget(self.pdf_auto_rotate_check)
         pdf_layout.addWidget(self.pdf_center_check)
         pdf_layout.addWidget(self.pdf_warn_clip_check)
         pdf_layout.addWidget(self.pdf_test_button)
 
-        printer_layout.addLayout(copies_layout)
-        printer_layout.addLayout(duplex_layout)
-        printer_layout.addLayout(paper_layout)
-        printer_layout.addLayout(excel_layout)
-        printer_layout.addWidget(self.pdf_group)
-
-        self.rules_group = QtWidgets.QGroupBox()
-        rules_layout = QtWidgets.QVBoxLayout(self.rules_group)
+        self.rules_group, rules_layout = self._add_group(layout)
         self.rules_table = QtWidgets.QTableWidget(0, 2)
         self.rules_table.horizontalHeader().setStretchLastSection(True)
+        self.rules_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeToContents)
+        self.rules_table.horizontalHeader().setDefaultAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        self.rules_table.horizontalHeader().setHighlightSections(False)
         self.rules_table.verticalHeader().setVisible(False)
-        self.rules_table.verticalHeader().setDefaultSectionSize(28)
+        self.rules_table.verticalHeader().setDefaultSectionSize(30)
         self.rules_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.rules_table.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.rules_table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
@@ -150,57 +119,33 @@ class SettingsPanel(QtWidgets.QWidget):
 
         rules_button_row = QtWidgets.QHBoxLayout()
         self.rule_add_button = QtWidgets.QPushButton()
-        self.rule_add_button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
         self.rule_remove_button = QtWidgets.QPushButton()
-        self.rule_remove_button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
-        rules_button_row.addWidget(self.rule_add_button)
-        rules_button_row.addWidget(self.rule_remove_button)
+        rules_button_row.addWidget(self.rule_add_button, 1)
+        rules_button_row.addWidget(self.rule_remove_button, 1)
         rules_layout.addLayout(rules_button_row)
 
-        self.theme_group = QtWidgets.QGroupBox()
-        theme_layout = QtWidgets.QVBoxLayout(self.theme_group)
-
-        theme_row = QtWidgets.QHBoxLayout()
+        self.theme_group, theme_layout = self._add_group(layout)
         self.theme_label = QtWidgets.QLabel()
-        self.theme_combo = QtWidgets.QComboBox()
-        theme_row.addWidget(self.theme_label)
-        theme_row.addWidget(self.theme_combo)
-        theme_row.addStretch(1)
-        theme_layout.addLayout(theme_row)
-
-        language_row = QtWidgets.QHBoxLayout()
+        self.theme_combo = ChoiceBox()
         self.language_label = QtWidgets.QLabel()
-        self.language_combo = QtWidgets.QComboBox()
-        language_row.addWidget(self.language_label)
-        language_row.addWidget(self.language_combo)
-        language_row.addStretch(1)
-        theme_layout.addLayout(language_row)
+        self.language_combo = ChoiceBox()
+        self._add_rows(theme_layout, (self.theme_label, self.theme_combo), (self.language_label, self.language_combo))
 
-        self.update_group = QtWidgets.QGroupBox()
-        update_layout = QtWidgets.QVBoxLayout(self.update_group)
+        self.update_group, update_layout = self._add_group(layout)
         self.update_check_box = QtWidgets.QCheckBox()
         self.auto_update_box = QtWidgets.QCheckBox()
         update_layout.addWidget(self.update_check_box)
         update_layout.addWidget(self.auto_update_box)
-
-        layout.addWidget(self.printer_group)
-        layout.addWidget(self.rules_group)
-        layout.addWidget(self.theme_group)
-        layout.addWidget(self.update_group)
         layout.addStretch(1)
 
-        # Set content widget to scroll area
-        scroll_area.setWidget(content_widget)
-
-        # Set scroll area as main layout
+        self._scroll_area = QtWidgets.QScrollArea()
+        self._scroll_area.setWidgetResizable(True)
+        self._scroll_area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self._scroll_area.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self._scroll_area.setWidget(content)
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        main_layout.addWidget(scroll_area)
-
-        # Store scroll area reference for potential future use
-        self._scroll_area = scroll_area
-        self._content_widget = content_widget
+        main_layout.addWidget(self._scroll_area)
 
         self._printers: list[str] = []
 
@@ -232,6 +177,36 @@ class SettingsPanel(QtWidgets.QWidget):
         # Don't call retranslate() here - it will be called by MainWindow._apply_language()
         # after settings are loaded to avoid layout issues on first startup
 
+    @staticmethod
+    def _add_group(layout: QtWidgets.QVBoxLayout) -> tuple[QtWidgets.QGroupBox, QtWidgets.QVBoxLayout]:
+        group = QtWidgets.QGroupBox()
+        inside = QtWidgets.QVBoxLayout(group)
+        inside.setContentsMargins(0, 0, 0, 0)  # 余白は、見た目（theme.py）が取る。
+        inside.setSpacing(8)
+        layout.addWidget(group)
+        return group, inside
+
+    @staticmethod
+    def _add_rows(layout: QtWidgets.QVBoxLayout, *rows: tuple[QtWidgets.QLabel, object]) -> None:
+        """「名前: 欄」を並べる。欄の左端をそろえる。狭いときは、欄のほうが「…」で短くなる。"""
+        form = QtWidgets.QFormLayout()
+        form.setFieldGrowthPolicy(QtWidgets.QFormLayout.AllNonFixedFieldsGrow)
+        form.setLabelAlignment(QtCore.Qt.AlignLeft)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(8)
+        for label, field in rows:
+            form.addRow(label, field)
+        layout.addLayout(form)
+
+    def _fit_width(self) -> None:
+        """どの言語でも、いちばん長い項目が切れない幅を取る（横へは送れない）。"""
+        content, bar = self._scroll_area.widget(), self._scroll_area.verticalScrollBar()
+        content.ensurePolished()
+        # 窓が出るまで、Qt は「名前: 欄」の並びの幅を、文字を入れる前のまま覚えている。
+        for group in content.findChildren(QtWidgets.QGroupBox):
+            group.layout().activate()
+        self.setMinimumWidth(content.minimumSizeHint().width() + bar.sizeHint().width())
+
     def _leave_wheel_to_panel(self, box: QtWidgets.QWidget) -> None:
         """数や選択肢の上でホイールを回したら、値を変えず、フォーカスも移さずに、画面を送る。"""
         box.setFocusPolicy(QtCore.Qt.StrongFocus)
@@ -247,7 +222,6 @@ class SettingsPanel(QtWidgets.QWidget):
         self.printer_group.setTitle(t("settings_printer_group"))
         self.rules_group.setTitle(t("settings_rules_group"))
         self.theme_group.setTitle(t("settings_display_group"))
-        self.language_label.setText(t("settings_language"))
         self.update_group.setTitle(t("settings_update_group"))
         self.pdf_group.setTitle(t("settings_pdf_group"))
 
@@ -272,82 +246,48 @@ class SettingsPanel(QtWidgets.QWidget):
         self.update_check_box.setText(t("settings_update_check"))
         self.auto_update_box.setText(t("settings_update_auto"))
 
-        self._refresh_duplex_items()
-        self._refresh_excel_orientation_items()
-        self._refresh_pdf_scale_mode_items()
-        self._refresh_theme_items()
-        self._refresh_language_items()
+        follow_system = (t("settings_follow_system"), "system")
+        self._refill(
+            self.duplex_combo,
+            (t("duplex_off"), "しない"),
+            (t("duplex_long"), "長辺とじ"),
+            (t("duplex_short"), "短辺とじ"),
+        )
+        self._refill(
+            self.excel_orientation_combo,
+            (t("settings_excel_auto"), "auto"),
+            (t("settings_excel_ask"), "ask"),
+            (t("settings_excel_none"), "none"),
+        )
+        self._refill(
+            self.pdf_scale_mode_combo,
+            (t("pdf_scale_auto"), "auto"),
+            (t("pdf_scale_fit"), "fit"),
+            (t("pdf_scale_shrink"), "shrink"),
+            (t("pdf_scale_none"), "none"),
+        )
+        self._refill(
+            self.theme_combo,
+            follow_system,
+            (t("settings_theme_light"), "light"),
+            (t("settings_theme_dark"), "dark"),
+        )
+        self._refill(self.language_combo, follow_system, *((name, code) for code, name in LANGUAGES.items()))
 
         self.rules_table.setHorizontalHeaderLabels([t("settings_rules_type"), t("settings_rules_printer")])
         self.rule_add_button.setText(t("settings_add"))
         self.rule_remove_button.setText(t("settings_remove"))
+        self._fit_width()
 
-    def _refresh_duplex_items(self) -> None:
-        current = self.duplex_combo.currentData()
-        # Cache enum values to avoid recursion issues
-        duplex_off_value = "しない"
-        duplex_long_value = "長辺とじ"
-        duplex_short_value = "短辺とじ"
-        with QtCore.QSignalBlocker(self.duplex_combo):
-            self.duplex_combo.clear()
-            self.duplex_combo.addItem(t("duplex_off"), duplex_off_value)
-            self.duplex_combo.addItem(t("duplex_long"), duplex_long_value)
-            self.duplex_combo.addItem(t("duplex_short"), duplex_short_value)
-        if current:
-            index = self.duplex_combo.findData(current)
-            if index >= 0:
-                self.duplex_combo.setCurrentIndex(index)
-
-    def _refresh_excel_orientation_items(self) -> None:
-        current = self.excel_orientation_combo.currentData()
-        with QtCore.QSignalBlocker(self.excel_orientation_combo):
-            self.excel_orientation_combo.clear()
-            self.excel_orientation_combo.addItem(t("settings_excel_auto"), "auto")
-            self.excel_orientation_combo.addItem(t("settings_excel_ask"), "ask")
-            self.excel_orientation_combo.addItem(t("settings_excel_none"), "none")
-        if current:
-            index = self.excel_orientation_combo.findData(current)
-            if index >= 0:
-                self.excel_orientation_combo.setCurrentIndex(index)
-
-    def _refresh_pdf_scale_mode_items(self) -> None:
-        current = self.pdf_scale_mode_combo.currentData()
-        with QtCore.QSignalBlocker(self.pdf_scale_mode_combo):
-            self.pdf_scale_mode_combo.clear()
-            self.pdf_scale_mode_combo.addItem(t("pdf_scale_auto"), "auto")
-            self.pdf_scale_mode_combo.addItem(t("pdf_scale_fit"), "fit")
-            self.pdf_scale_mode_combo.addItem(t("pdf_scale_shrink"), "shrink")
-            self.pdf_scale_mode_combo.addItem(t("pdf_scale_none"), "none")
-        if current:
-            index = self.pdf_scale_mode_combo.findData(current)
-            if index >= 0:
-                self.pdf_scale_mode_combo.setCurrentIndex(index)
-
-    def _refresh_theme_items(self) -> None:
-        current = self.theme_combo.currentData()
-        with QtCore.QSignalBlocker(self.theme_combo):
-            self.theme_combo.clear()
-            self.theme_combo.addItem(t("settings_theme_system"), "system")
-            self.theme_combo.addItem(t("settings_theme_light"), "light")
-            self.theme_combo.addItem(t("settings_theme_dark"), "dark")
-        if current:
-            index = self.theme_combo.findData(current)
-            if index >= 0:
-                self.theme_combo.setCurrentIndex(index)
-
-    def _refresh_language_items(self) -> None:
-        current = self.language_combo.currentData()
-        # Use LANGUAGES directly to avoid recursion in language_label()
-        lang = current_language()
-        with QtCore.QSignalBlocker(self.language_combo):
-            self.language_combo.clear()
-            for code in ["system", "ja", "en", "ko", "zh"]:
-                label = LANGUAGES.get(code, {}).get(lang, code)
-                self.language_combo.addItem(label, code)
-        if current:
-            index = self.language_combo.findData(current)
-            if index >= 0:
-                self.language_combo.setCurrentIndex(index)
+    @staticmethod
+    def _refill(combo: QtWidgets.QComboBox, *choices: tuple[str, str]) -> None:
+        """選択肢を、いまの言葉で入れ直す。選んであるものは変えず、「変わった」とも伝えない（伝わると、見た目まで当て直す）。"""
+        chosen = combo.currentData()
+        with QtCore.QSignalBlocker(combo):
+            combo.clear()
+            for text, value in choices:
+                combo.addItem(text, value)
+            combo.setCurrentIndex(max(0, combo.findData(chosen)))
 
     def set_settings(
         self,
@@ -385,7 +325,7 @@ class SettingsPanel(QtWidgets.QWidget):
             self.use_default_radio.setChecked(use_default)
             self.select_printer_radio.setChecked(not use_default)
             self.select_printer_button.setEnabled(not use_default)
-            self.update_printer_button(use_default, selected_printer, default_printer)
+            self.show_printer(use_default, selected_printer, default_printer)
             self.copies_spin.setValue(copies)
 
             duplex_index = self.duplex_combo.findData(duplex)
@@ -457,7 +397,7 @@ class SettingsPanel(QtWidgets.QWidget):
             ext_item = QtWidgets.QTableWidgetItem(ext)
             ext_item.setFlags(ext_item.flags() & ~QtCore.Qt.ItemIsEditable)
             self.rules_table.setItem(row, 0, ext_item)
-            combo = QtWidgets.QComboBox()
+            combo = ChoiceBox()
             self._leave_wheel_to_panel(combo)
             combo.addItem(t("label_auto"), "")
             for name in self._printers:
@@ -476,6 +416,13 @@ class SettingsPanel(QtWidgets.QWidget):
                 lambda _text, ext=ext, combo=combo: self.rule_printer_changed.emit(ext, str(combo.currentData() or ""))
             )
             self.rules_table.setCellWidget(row, 1, combo)
+        self._fit_rules_table()
+
+    def _fit_rules_table(self) -> None:
+        """設定の全体が縦に送れるので、その中の表までは送らせない。種類をたくさん足したときだけ、途中で止める。"""
+        rows = min(self.rules_table.rowCount(), 12)
+        height = self.rules_table.horizontalHeader().sizeHint().height() + 2 * self.rules_table.frameWidth()
+        self.rules_table.setFixedHeight(height + rows * self.rules_table.verticalHeader().defaultSectionSize())
 
     def _on_default_toggled(self, checked: bool) -> None:
         if checked:
@@ -498,13 +445,9 @@ class SettingsPanel(QtWidgets.QWidget):
         # The owner (MainWindow) will handle language change and retranslation
         self.language_changed.emit(mode)
 
-    def update_printer_button(self, use_default: bool, selected_printer: str, default_printer: str) -> None:
-        if use_default:
-            label = default_printer or "-"
-            self.select_printer_button.setText(t("printer_button_default_fmt", label=label))
-        else:
-            label = selected_printer or "-"
-            self.select_printer_button.setText(t("printer_button_current_fmt", label=label))
+    def show_printer(self, use_default: bool, selected_printer: str, default_printer: str) -> None:
+        printer = default_printer if use_default else selected_printer
+        self.printer_label.setText(t("settings_printer_in_use_fmt", printer=printer or "-"))
 
     def _on_paper_changed(self) -> None:
         value = str(self.paper_combo.currentData() or "")

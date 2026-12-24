@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from PySide6 import QtCore
 
 from app.backend.excel_backend import printed_range
+from app.i18n import t
 from app.model.print_job import PrintJob
 
 
@@ -13,8 +14,7 @@ from app.model.print_job import PrintJob
 class ExcelOrientationResult:
     job_id: str
     file_name: str
-    recommendation: str
-    reason: str
+    recommendation: str  # "landscape" か "portrait"。調べられなかったら ""
 
 
 class ExcelOrientationAnalyzer(QtCore.QThread):
@@ -30,7 +30,7 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
             import pythoncom  # type: ignore
             import win32com.client  # type: ignore
         except Exception:
-            self.failed.emit("Excel の解析には pywin32 が必要です。")
+            self.failed.emit(t("error_needs_part", app="Excel", part="pywin32"))
             return
 
         results: list[ExcelOrientationResult] = []
@@ -61,25 +61,10 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
                             landscape += 1
                         else:
                             portrait += 1
-                    recommendation = "横向き" if landscape > portrait else "縦向き"
-                    reason = "横幅 > 縦幅" if recommendation == "横向き" else "縦幅 >= 横幅"
-                    results.append(
-                        ExcelOrientationResult(
-                            job_id=job.id,
-                            file_name=job.file_name,
-                            recommendation=recommendation,
-                            reason=reason,
-                        )
-                    )
+                    recommendation = "landscape" if landscape > portrait else "portrait"
+                    results.append(ExcelOrientationResult(job.id, job.file_name, recommendation))
                 except Exception:
-                    results.append(
-                        ExcelOrientationResult(
-                            job_id=job.id,
-                            file_name=job.file_name,
-                            recommendation="判定できません",
-                            reason="解析できませんでした",
-                        )
-                    )
+                    results.append(ExcelOrientationResult(job.id, job.file_name, ""))
                 finally:
                     if workbook is not None:
                         try:
@@ -87,7 +72,7 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
                         except Exception:
                             pass
         except Exception:
-            self.failed.emit("Excel の向きを解析できませんでした。")
+            self.failed.emit(t("excel_orientation_failed"))
             return
         finally:
             if app is not None:

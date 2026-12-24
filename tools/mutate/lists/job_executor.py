@@ -2,6 +2,7 @@
 
 TESTS = ["tests.test_job_executor"]
 P = "app/controller/job_executor.py"
+TEXT = "app/error_text.py"
 MUTS = [
     (
         "チェックを外したものも印刷する",
@@ -59,8 +60,8 @@ MUTS = [
     ("失敗の理由を伝えない", P, "JobStatus.FAILED, message)", 'JobStatus.FAILED, "")'),
     (
         "言葉の無い失敗で、空の窓を出す",
-        P,
-        'return str(exc) or "予期しないエラーが発生しました。"',
+        TEXT,
+        'return str(exc) or t("error_unexpected")',
         "return str(exc)",
     ),
     ("失敗の窓を出さない", P, "                self.job_failed.emit(job.id)\n", ""),
@@ -108,6 +109,13 @@ MUTS = [
         '"duplex_long" if job.duplex == DuplexMode.LONG_EDGE else "duplex_short"',
         '"duplex_long"',
     ),
-    ("Office のエラーを、番号の列のまま見せる", P, 'if not hasattr(exc, "hresult"):', "if True:"),
-    ("Office のくわしい理由を捨てる", P, "(details and details[2]) or exc.strerror", "exc.strerror"),
+    (
+        "Office のエラーを、番号の列のまま見せる",
+        TEXT,
+        'if isinstance(exc, OSError) or not hasattr(exc, "strerror"):',
+        "if True:",
+    ),
+    ("Office のくわしい理由を捨てる", TEXT, "(details and details[2]) or exc.strerror", "exc.strerror"),
+    ("Office が入っていないことを、Windows の言い回しのまま見せる", TEXT, "in _NOT_INSTALLED", "in ()"),
+    ("読めなかったファイルの名前を捨てる", TEXT, "isinstance(exc, OSError) or ", ""),
 ]

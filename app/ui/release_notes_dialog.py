@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from app.i18n import t
 from app.ui.notes_view import NotesView
+from app.ui.widgets import ListBox, button_row, dialog_layout, main_button
 from app.update_assets import parse_version
 from app.updates import release_page
 
@@ -38,30 +39,26 @@ class ReleaseNotesDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.resize(860, 520)
         self._notes = load_notes()
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = dialog_layout(self)
 
         splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
-        self.list_widget = QtWidgets.QListWidget()
+        self.list_widget = ListBox()
         self.list_widget.addItems([f"v{note.version}" for note in self._notes])
         self.list_widget.currentRowChanged.connect(self._show)
         splitter.addWidget(self.list_widget)
         self.body_view = NotesView()
         splitter.addWidget(self.body_view)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([160, 700])
+        splitter.setSizes([140, 720])
+        splitter.setHandleWidth(8)
         layout.addWidget(splitter, 1)
 
-        buttons = QtWidgets.QHBoxLayout()
-        buttons.addStretch(1)
         self.open_browser_button = QtWidgets.QPushButton()
         self.open_browser_button.clicked.connect(self._open_in_browser)
-        buttons.addWidget(self.open_browser_button)
         self.close_button = QtWidgets.QPushButton()
         self.close_button.clicked.connect(self.accept)
-        buttons.addWidget(self.close_button)
-        layout.addLayout(buttons)
-        # 決めておかないと、Qt は、はじめのボタン（ブラウザーを開く）を Enter で押す。
-        self.close_button.setDefault(True)
+        main_button(self.close_button)
+        layout.addLayout(button_row(None, self.open_browser_button, self.close_button))
 
         self.retranslate()
         self.list_widget.setCurrentRow(0)

@@ -24,7 +24,7 @@ MUTS = [
         '        return win32print.GetDefaultPrinter()\n    except ZeroDivisionError:\n        return ""',
     ),
     ("別のプリンターの設定が開く", P, '"/p", "/n", printer_name]', '"/p"]'),
-    ("名前なしで設定の窓を開く", P, '        raise RuntimeError("プリンターが見つかりません。")', "        pass"),
+    ("名前なしで設定の窓を開く", P, '        raise RuntimeError(t("error_printer_missing"))', "        pass"),
     (
         "用紙の名前の空白を残す",
         P,

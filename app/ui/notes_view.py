@@ -1,4 +1,4 @@
-"""リリースノートの文を見せる部品。"""
+"""長い説明（リリースノートと使い方）を見せる部品。"""
 
 from __future__ import annotations
 
@@ -33,6 +33,33 @@ class NotesView(QtWidgets.QTextBrowser):
         self.document().documentLayout().registerHandler(pictures, self._no_picture)
         self.setOpenLinks(False)
         self.anchorClicked.connect(self._open)
+        self.document().setDocumentMargin(12)
+
+    def setMarkdown(self, text: str) -> None:
+        super().setMarkdown(text)
+        code = QtGui.QTextCharFormat()
+        code.setFontFamilies(["Consolas", *self.font().families()])
+        pieces = []
+        block = self.document().begin()
+        while block.isValid():
+            if block.blockFormat().headingLevel():
+                self._make_room(block)
+            pieces += [part.fragment() for part in block if part.fragment().charFormat().fontFixedPitch()]
+            block = block.next()
+        # `Ctrl+O` のような語。Qt は、細くて読みにくい古い字（Courier New）で出す。
+        for piece in pieces:
+            cursor = QtGui.QTextCursor(self.document())
+            cursor.setPosition(piece.position())
+            cursor.setPosition(piece.position() + piece.length(), QtGui.QTextCursor.KeepAnchor)
+            cursor.mergeCharFormat(code)
+
+    @staticmethod
+    def _make_room(heading: QtGui.QTextBlock) -> None:
+        """見出しの上を空ける。Qt のままだと、前の段落の続きに見える。"""
+        room = heading.blockFormat()
+        room.setTopMargin(16 if heading.blockNumber() else 0)
+        room.setBottomMargin(6)
+        QtGui.QTextCursor(heading).setBlockFormat(room)
 
     def loadResource(self, _kind: int, _name: QtCore.QUrl) -> QtGui.QImage:
         # 空（None）を返すと、Qt が自分で取りに行ってしまう。

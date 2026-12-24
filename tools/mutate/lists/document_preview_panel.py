@@ -57,7 +57,12 @@ MUTS = [
         "        if icon and not icon.isNull():\n",
         "        if icon is not None:\n",
     ),
-    ("ページ数を出さない", P, 'detail = f"{type_label} / {job.page_count}"', "detail = type_label"),
+    (
+        "ページ数を出さない",
+        P,
+        "        if job.page_count is not None:\n            detail",
+        "        if False:\n            detail",
+    ),
     ("Word を Excel と呼ぶ", P, 'return t("label_word")', 'return t("label_excel")'),
     # --- 選び直し ---
     (
@@ -364,8 +369,8 @@ MUTS = [
     (
         "拡大率の違う画面へ動かしても、前の絵のまま",
         P,
-        "source_key = hash((source_key, self.devicePixelRatioF()))",
-        "source_key = hash((source_key, 1.0))",
+        "source_key = hash((source_key, self.devicePixelRatioF(), self.palette().cacheKey()))",
+        "source_key = hash((source_key, self.palette().cacheKey()))",
     ),
     ("スクロールバーが出ると、右の列が下の段に落ちる", P, " - view.verticalScrollBar().sizeHint().width())", ")"),
     ("絵の外側の余白を忘れて、列が 1 つ減る", P, " - view.spacing() - 24))", " - view.spacing()))"),
@@ -436,6 +441,18 @@ MUTS = [
         P,
         "self._fullscreen_waiting = not self._cancel_fullscreen_worker()",
         "self._fullscreen_waiting = False\n        if not self._cancel_fullscreen_worker():\n            return",
+    ),
+    (
+        "読み込むたびに、右上の案内が動く",
+        P,
+        "        control_row.addWidget(self.loading_label)\n        control_row.addStretch(1)\n",
+        "        control_row.addStretch(1)\n        QtCore.QTimer.singleShot(0, lambda: control_row.addWidget(self.loading_label))\n",
+    ),
+    (
+        "全画面で、長い名前の両端が切れる",
+        P,
+        '        self.title_label = NameLabel()\n        self.title_label.setObjectName("fullscreenTitle")\n',
+        '        self.title_label = QtWidgets.QLabel()\n        self.title_label.setObjectName("fullscreenTitle")\n',
     ),
     ("全画面の絵で、メモリーを使い切る", P, "_FULLSCREEN_CACHE_LIMIT = 8", "_FULLSCREEN_CACHE_LIMIT = 48"),
     ("拡大したカードの絵で、メモリーを使い切る", P, "_SCALED_ICON_CACHE_LIMIT = 16", "_SCALED_ICON_CACHE_LIMIT = 520"),

@@ -4,6 +4,7 @@ FILE = "app/i18n.py"
 
 TESTS = ["tests.test_i18n"]
 MUTS = [
+    ("中国語が選べない", FILE, ', "zh": "简体中文"}', "}"),
     ("中国語に 1 つ足りない", FILE, '        "label_all_sheets": "全部工作表",\n', ""),
     ("英語の差し込みの名前を間違える", FILE, "Failed: {failed}", "Failed: {fail}"),
     (
@@ -56,7 +57,6 @@ MUTS = [
         "        except Exception:\n            return text\n",
         "        except IndexError:\n            return text\n",
     ),
-    ("言語の一覧がいつも日本語で出る", FILE, "    lang = current_language()\n", '    lang = "ja"\n'),
     (
         "1 つの窓の失敗で残りに伝わらない",
         FILE,

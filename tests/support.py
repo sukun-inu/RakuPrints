@@ -16,13 +16,14 @@ from pathlib import Path
 from typing import Callable
 from unittest import mock
 
-from PySide6 import QtWidgets
+from PySide6 import QtGui, QtWidgets
 
 from app import app_context
 from app.app_context import AppContext
 from app.backend import printer_utils
 from app.i18n import set_language
 from app.net import winhttp
+from app.ui.theme import apply_theme
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -61,6 +62,18 @@ class AppTestCase(unittest.TestCase):
         self.addCleanup(set_language, "ja")
         self.context = AppContext()
         self.context.settings.update_check_enabled = False
+
+    def undress_later(self) -> None:
+        """アプリの見た目（色・字・スタイルシート）を、テストが終わったら元に戻す。"""
+        self.addCleanup(self.app.setFont, self.app.font())
+        self.addCleanup(self.app.setPalette, QtGui.QPalette(self.app.palette()))
+        self.addCleanup(self.app.setStyle, self.app.style().name())
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+
+    def dress(self, mode: str = "light") -> None:
+        """本物と同じ見た目にする。ふだんのテストは、速く終わるように、Qt の素の見た目のままで動かす。"""
+        self.undress_later()
+        apply_theme(self.app, mode)
 
     def patch(self, target, *args, **kwargs):
         """差し替えて、テストが終わったら戻す。`patch("a.b.c", ...)` と `patch(物, "名前", ...)` のどちらでも。"""

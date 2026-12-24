@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from app.i18n import t
+from app.ui.widgets import button_row, dialog_layout, main_button
 from app.update_problem import BROWSER_MAY_HELP, UpdateProblem, describe
 from app.updates import DOWNLOAD_PAGE
 
@@ -36,7 +37,7 @@ class UpdateWaitDialog(QtWidgets.QDialog):
         self.setModal(True)
         # 届いた大きさ（バイト）。`done` という名前は、Qt が使っている。
         self.arrived = 0
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = dialog_layout(self)
         layout.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
         self.label = _paragraph(text)
         layout.addWidget(self.label)
@@ -85,7 +86,7 @@ class UpdateProblemDialog(QtWidgets.QDialog):
         self.retry = False
         self.setWindowTitle(t("title_update"))
         self.setModal(True)
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = dialog_layout(self)
         layout.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
         text = t(f"problem_{problem.kind}", host=problem.host, proxy=problem.proxy, status=problem.status)
         if problem.issuer:
@@ -97,31 +98,24 @@ class UpdateProblemDialog(QtWidgets.QDialog):
 
         self.details = QtWidgets.QPlainTextEdit(f"{t('details_private')}\n\n{describe(problem)}")
         self.details.setReadOnly(True)
-        self.details.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
         self.details.setFixedHeight(180)
         self.details.hide()
         layout.addWidget(self.details)
 
-        buttons = QtWidgets.QHBoxLayout()
         self.details_button = QtWidgets.QPushButton(t("btn_details"))
         self.details_button.setCheckable(True)
         self.details_button.toggled.connect(self.details.setVisible)
-        buttons.addWidget(self.details_button)
         self.copy_button = QtWidgets.QPushButton(t("btn_copy_details"))
         self.copy_button.clicked.connect(self._copy)
-        buttons.addWidget(self.copy_button)
-        buttons.addStretch(1)
         self.page_button = QtWidgets.QPushButton(t("btn_open_download_page"))
         self.page_button.clicked.connect(self._open_page)
-        buttons.addWidget(self.page_button)
         self.retry_button = QtWidgets.QPushButton(t("btn_retry"))
         self.retry_button.clicked.connect(self._retry)
-        buttons.addWidget(self.retry_button)
         self.close_button = QtWidgets.QPushButton(t("btn_close"))
-        self.close_button.setDefault(True)
         self.close_button.clicked.connect(self.reject)
-        buttons.addWidget(self.close_button)
-        layout.addLayout(buttons)
+        main_button(self.close_button)
+        left, right = (self.details_button, self.copy_button), (self.page_button, self.retry_button, self.close_button)
+        layout.addLayout(button_row(*left, None, *right))
         # Tab の順のはじめがボタンでないと（ここでは、選べる文）、Qt は setDefault のボタンを選ばずに開く。
         self.close_button.setFocus()
 

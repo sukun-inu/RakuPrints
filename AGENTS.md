@@ -92,7 +92,8 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 - `main_window.py` - Main application window with file list, settings panel, and menu bar.
 - `file_list_view.py` - Table view showing print jobs with drag-drop support.
 - `settings_panel.py` - Right panel for printer settings, rules, theme, and language.
-- `theme.py` - Dark/light theme application using Qt stylesheets.
+- `theme.py` - Colours, fonts and shapes (light/dark, Windows accent colour), all in one Qt stylesheet. Its pictures are in `icons/`.
+- `widgets.py` - Parts the windows share (lists, tables, choice boxes, name labels, button rows). Use these instead of the bare Qt ones: they shorten long names with "…", show the full text in a tooltip and frame the row the keyboard is on.
 
 **Application State (`app/app_context.py`)**
 - `AppContext` - Singleton holding `UserSettings` and extension-to-printer rules. Persists to `app/config/user_settings.json` and `app/config/rules.json`. Emits signals when settings change.
@@ -122,7 +123,7 @@ In the packaged app these live under `%LOCALAPPDATA%\RakuPrint\` (`config\`, `lo
 
 ## Language Support
 
-All UI strings use `t("key")` from `app/i18n.py`. When adding new UI text:
+All UI strings use `t("key")` from `app/i18n.py`. Show a caught exception to the user with `error_text(exc)` (`app/error_text.py`), never with `str(exc)`. When adding new UI text:
 1. Add the key to all language dictionaries in `TRANSLATIONS`
 2. Use `t("key")` or `t("key", param=value)` for interpolation
 

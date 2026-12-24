@@ -8,6 +8,7 @@ import re
 import unittest
 from pathlib import Path
 
+import pywintypes
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.backend.excel_backend import ExcelBackend
@@ -108,6 +109,20 @@ class SelectionActionsTest(MainWindowTestCase):
         self.select("b.xlsx", "c.xlsx")
         self.assertEqual(self.enabled(), always | {"move_up"}, "シート選びは 1 ファイルずつ")
 
+    def test_the_shortcuts_in_the_usage_work(self):
+        """使い方のとおりに押したのに、何も起きない（別のことが起きる）と、書いていないより悪い。"""
+        for language in ("ja", "en", "ko", "zh"):
+            self.window._on_language_changed(language)
+            told = {name: keys for keys, name in re.findall(r"^- `(.+)`: \*\*([^*]+)\*\*$", t("usage_body"), re.M)}
+            self.assertEqual(
+                told.pop(t("action_delete_selected")), "Delete"
+            )  # 一覧が受け取る（test_file_list_view.py）
+            actions = [action for action in self.window.findChildren(QtGui.QAction) if action.shortcuts()]
+            works = {action.iconText(): [keys.toString() for keys in action.shortcuts()] for action in actions}
+            with self.subTest(language=language):
+                self.assertEqual({name: keys[0] for name, keys in works.items()}, told)
+        self.assertEqual(works[t("button_start_printing")], ["Ctrl+Enter", "Ctrl+Return"])
+
     def test_the_move_buttons_change_the_printing_order(self):
         """並び順は、そのまま紙の出てくる順になる。"""
         self.select("b.xlsx")
@@ -122,7 +137,9 @@ class SelectionActionsTest(MainWindowTestCase):
         self.select("a.pdf", "b.xlsx")
         self.reply = No
         self.window.delete_action.trigger()
-        self.assertEqual(self.messages, [("question", "選択した 2 件を削除しますか？")])
+        self.assertEqual(
+            self.messages, [("question", "選択した 2 件を一覧から外しますか？\nファイルそのものは消えません。")]
+        )
         self.assertEqual(len(self.file_names()), 3)
         self.reply = Yes
         self.window.delete_action.trigger()
@@ -222,7 +239,7 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         self.answer(PrinterSelectorDialog, self.choose_printer(SLIPS))
         self.panel.select_printer_radio.click()
         self.assertEqual(set(self.printers().values()), {SLIPS})
-        self.assertIn(SLIPS, self.panel.select_printer_button.text())
+        self.assertIn(SLIPS, self.panel.printer_label.text())
         self.assertEqual(self.context.settings.selected_printer, SLIPS)
         self.assertFalse(self.context.settings.use_default_printer)
 
@@ -281,7 +298,7 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         self.win32print.default = COLOR
         self.manager.add_files(["C:/new.pdf"])
         self.assertEqual(self.job("new.pdf").printer_name, COLOR)
-        self.assertIn(COLOR, self.panel.select_printer_button.text())
+        self.assertIn(COLOR, self.panel.printer_label.text())
 
 
 class RulesTest(MainWindowTestCase):
@@ -354,19 +371,24 @@ class RulesTest(MainWindowTestCase):
 
     def test_the_rules_table_stays_put_while_a_printer_is_chosen(self):
         """矢印キーで選ぶと、1 つ動いたところで欄が消えて先へ進めない。マウスでも、選ぶたびに表が先頭へ戻る。"""
+        for number in range(10):
+            self.panel.rule_add_requested.emit(f".a{number}")
         table = self.panel.rules_table
         last = table.rowCount() - 1
+        table.cellWidget(last, 1).setFocus()
         table.scrollToBottom()
+        bars = (table.verticalScrollBar(), self.panel._scroll_area.verticalScrollBar())
+        self.panel._scroll_area.ensureWidgetVisible(table.cellWidget(last, 1))
         self.process_events()
-        position = table.verticalScrollBar().value()
-        self.assertGreater(position, 0)
+        positions = [bar.value() for bar in bars]
+        self.assertGreater(min(positions), 0)
         for expected in (COLOR, SLIPS):
             table.cellWidget(last, 1).setFocus()
             QtTest.QTest.keyClick(table.cellWidget(last, 1), QtCore.Qt.Key_Down)
             self.process_events()
             self.assertEqual(self.context.rules[".xlsx"], {"printer": expected})
             self.assertIs(self.app.focusWidget(), table.cellWidget(last, 1), "続けて押せる")
-            self.assertEqual(table.verticalScrollBar().value(), position)
+            self.assertEqual([bar.value() for bar in bars], positions)
 
 
 class ExcelSheetsTest(MainWindowTestCase):
@@ -404,7 +426,8 @@ class ExcelSheetsTest(MainWindowTestCase):
 
     def test_a_workbook_that_cannot_be_read_is_reported(self):
         """パスワード付きや壊れたファイルで、何も言わずに終わらない。"""
-        self.sheets.side_effect = RuntimeError("開けません")
+        details = (0, "Microsoft Excel", "開けません", None, 0, -2146827284)
+        self.sheets.side_effect = pywintypes.com_error(-2147352567, "例外が発生しました。", details, None)
         self.window.excel_sheets_action.trigger()
         self.assertEqual(self.messages, [("warning", "開けません")])
         self.assertEqual(self.job("表.xlsx").excel_sheets, [])
@@ -571,17 +594,17 @@ class PrinterPropertiesTest(MainWindowTestCase):
 
     def test_a_failure_is_shown(self):
         """押しても何も起きない、で終わらせない。"""
-        self.opened.side_effect = RuntimeError("プリンターが見つかりません。")
+        self.opened.side_effect = pywintypes.error(1801, "OpenPrinter", "プリンター名が無効です。")
         self.open_window()
         self.panel.printer_settings_button.click()
-        self.assertEqual(self.messages, [("warning", "プリンターが見つかりません。")])
+        self.assertEqual(self.messages, [("warning", "プリンター名が無効です。")])
 
     def test_a_pc_without_a_printer_is_told_so(self):
         """プリンターの無いパソコンでも窓は開き、何が足りないかを言う。"""
         self.win32print.printers = []
         self.win32print.default = ""
         self.open_window()
-        self.assertIn("-", self.panel.select_printer_button.text())
+        self.assertEqual(self.panel.printer_label.text(), "印刷先: -")
         self.assertFalse(self.panel.paper_combo.isEnabled())
         self.panel.printer_settings_button.click()
         self.panel.pdf_test_button.click()
@@ -598,7 +621,7 @@ class PrinterPropertiesTest(MainWindowTestCase):
         self.patch(main_window, "get_default_printer_name", broken)
         window = self.open_window()
         self.assertTrue(window.isVisible())
-        self.assertIn("-", self.panel.select_printer_button.text())
+        self.assertEqual(self.panel.printer_label.text(), "印刷先: -")
 
 
 class TestPageTest(MainWindowTestCase):

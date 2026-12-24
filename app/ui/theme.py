@@ -1,8 +1,114 @@
+"""アプリの見た目: 色・字・部品の形。
+
+色は、明るい・暗いの 2 組。強調の色だけは、Windows の設定（アクセントカラー）に合わせる。
+
+部品の形は、Qt のスタイルシートで決める。使っている部品は、ここで全部決める。一部だけを決めると、残りを Qt が
+「決めていない色」（黒）で描いたり、描くのをやめたりする。以前は、選ぶ欄に矢印が無く、チェックの枠が見えなかった。
+"""
+
 from __future__ import annotations
 
 import sys
+from pathlib import Path
+from typing import NamedTuple
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
+
+# 自分では使わない。先に読んでおかないと、Qt が SVG の絵（矢印とチェック）を読む部品を、環境によっては始められない。
+from PySide6 import QtSvg  # noqa: F401
+
+from app.i18n import current_language
+from app.model.print_job import JobStatus
+
+# 矢印とチェックの絵。固めた exe でも、RakuPrint.spec が同じ並びで入れる。
+ICONS_FOLDER = Path(__file__).resolve().parent / "icons"
+# スタイルシートの中では、フォルダーをこの名前で呼ぶ。「Program Files (x86)」のかっこは、url() の中に書けない。
+_ICONS = "rakuicons"
+
+_FONT_SIZE = 10
+# 言語ごとの、Windows の画面の字。1 つに決めると、中国語の字の一部だけが日本語の形で出て、ふぞろいになる。
+_FONTS = {"ja": "Yu Gothic UI", "en": "Segoe UI", "ko": "Malgun Gothic", "zh": "Microsoft YaHei UI"}
+# スタイルシートを掛けると、Qt はこれらの字だけを、Windows の設定（9 ポイント）に戻す。
+_OWN_FONT = ("QMenu", "QMenuBar", "QMessageBox", "QTipLabel", "QStatusBar", "QAbstractItemView")
+# 強調の色を付けるボタン。自分の窓では、名前（widgets.main_button）で決める。Qt が作る窓では、名前を付けられない。
+_MAIN_BUTTONS = (
+    "QPushButton#mainButton",
+    "QToolButton#mainButton",
+    "QMessageBox QPushButton:default",
+    "QInputDialog QPushButton:default",
+)
+
+
+class Look(NamedTuple):
+    """明るさ 1 つぶんの色。"""
+
+    window: str  # 窓の地
+    card: str  # 設定のまとまりの地
+    base: str  # 表と入力欄の地
+    alternate: str  # 表の 1 行おきの地
+    header: str  # 表の見出しの地
+    text: str
+    soft_text: str  # 補足の文
+    line: str  # 区切りの線
+    edge: str  # ボタンと入力欄の枠
+    mark: str  # チェックと丸の枠。薄いと、選べることに気づけない
+    button: str
+    hover: str
+    pressed: str
+    off_text: str  # 使えないものの字
+    off_base: str  # 使えないものの地
+    scroll: str  # スクロールバーのつまみ
+    selected: float  # 選んだ行に、強調の色をどれだけ混ぜるか
+
+
+LIGHT = Look(
+    window="#F3F2F1",
+    card="#FFFFFF",
+    base="#FFFFFF",
+    alternate="#FAF9F8",
+    header="#F8F8F8",
+    text="#323130",
+    soft_text="#605E5C",
+    line="#E1DFDD",
+    edge="#C8C6C4",
+    mark="#797775",
+    button="#FFFFFF",
+    hover="#EDEBE9",
+    pressed="#E1DFDD",
+    off_text="#A19F9D",
+    off_base="#F3F2F1",
+    scroll="#C2C0BE",
+    selected=0.2,
+)
+DARK = Look(
+    window="#201F1E",
+    card="#292827",
+    base="#292827",
+    alternate="#2F2E2D",
+    header="#323130",
+    text="#F3F2F1",
+    soft_text="#C8C6C4",
+    line="#3B3A39",
+    edge="#5B5957",
+    mark="#A19F9D",
+    button="#343332",
+    hover="#3F3E3D",
+    pressed="#4A4847",
+    off_text="#8A8886",
+    off_base="#262524",
+    scroll="#605E5C",
+    selected=0.32,
+)
+
+# 印刷の状態の色。（明るい画面、暗い画面）
+_STATUS_COLORS = {
+    JobStatus.WAITING: ("#605E5C", "#C8C6C4"),
+    JobStatus.PRINTING: ("#0F5FA8", "#7CBDF5"),
+    JobStatus.SUCCESS: ("#0E6B0E", "#74D166"),
+    JobStatus.FAILED: ("#B3261E", "#FF9C96"),
+    JobStatus.CANCELLED: ("#8A5300", "#F2C063"),
+    JobStatus.SKIPPED: ("#8A5300", "#F2C063"),
+}
 
 
 def detect_system_theme() -> str:
@@ -67,149 +173,351 @@ def _text_on(background: str) -> str:
     return "#000000" if 0.299 * red + 0.587 * green + 0.114 * blue > 150 else "#FFFFFF"
 
 
-def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
-    theme = resolve_theme(mode)
-    app.setStyle("Fusion")
-    app.setFont(QtGui.QFont("Yu Gothic UI", 11))
-    accent = _accent_hex()
+def _mix(color: str, base: str, share: float) -> str:
+    """base に color を share だけ混ぜた色。"""
+    pairs = zip(QtGui.QColor(color).getRgb()[:3], QtGui.QColor(base).getRgb()[:3])
+    return QtGui.QColor(*(round(one * share + other * (1 - share)) for one, other in pairs)).name()
 
-    if theme == "dark":
-        colors = {
-            "window": "#201F1E",
-            "text": "#F3F2F1",
-            "base": "#292827",
-            "alternate": "#323130",
-            "button": "#292827",
-            "highlight": accent,
-            "highlight_text": _text_on(accent),
-            "grid": "#3B3A39",
-            "header": "#2D2C2B",
-            "menu_hover": "#2F2E2D",
-            "link": accent,
-            "disabled_text": "#8A8886",
-            "disabled_bg": "#292827",
-            "card": "#252423",
-        }
-    else:
-        colors = {
-            "window": "#F3F2F1",
-            "text": "#323130",
-            "base": "#FFFFFF",
-            "alternate": "#FAF9F8",
-            "button": "#FFFFFF",
-            "highlight": accent,
-            "highlight_text": _text_on(accent),
-            "grid": "#E1DFDD",
-            "header": "#F8F8F8",
-            "menu_hover": "#EDEBE9",
-            "link": accent,
-            "disabled_text": "#A19F9D",
-            "disabled_bg": "#F3F2F1",
-            "card": "#FFFFFF",
-        }
 
-    combo_selection_bg = colors["highlight"]
-    combo_selection_text = colors["highlight_text"]
-    if theme == "light":
-        combo_selection_bg = "#DDE7F5"
-        combo_selection_text = colors["text"]
+def is_dark() -> bool:
+    """いま、暗い画面か。"""
+    return QtWidgets.QApplication.palette().color(QtGui.QPalette.Window).lightness() < 128
 
-    palette = QtGui.QPalette()
-    palette.setColor(QtGui.QPalette.Window, QtGui.QColor(colors["window"]))
-    palette.setColor(QtGui.QPalette.WindowText, QtGui.QColor(colors["text"]))
-    palette.setColor(QtGui.QPalette.Base, QtGui.QColor(colors["base"]))
-    palette.setColor(QtGui.QPalette.AlternateBase, QtGui.QColor(colors["alternate"]))
-    palette.setColor(QtGui.QPalette.Text, QtGui.QColor(colors["text"]))
-    palette.setColor(QtGui.QPalette.Button, QtGui.QColor(colors["button"]))
-    palette.setColor(QtGui.QPalette.ButtonText, QtGui.QColor(colors["text"]))
-    palette.setColor(QtGui.QPalette.Highlight, QtGui.QColor(colors["highlight"]))
-    palette.setColor(QtGui.QPalette.HighlightedText, QtGui.QColor(colors["highlight_text"]))
-    palette.setColor(QtGui.QPalette.ToolTipBase, QtGui.QColor("#FFFFE1"))
-    palette.setColor(QtGui.QPalette.ToolTipText, QtGui.QColor(colors["text"]))
-    palette.setColor(QtGui.QPalette.Link, QtGui.QColor(colors["link"]))
-    palette.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Text, QtGui.QColor(colors["disabled_text"]))
-    palette.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.ButtonText, QtGui.QColor(colors["disabled_text"]))
-    palette.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.WindowText, QtGui.QColor(colors["disabled_text"]))
-    palette.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Base, QtGui.QColor(colors["disabled_bg"]))
-    palette.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Button, QtGui.QColor(colors["disabled_bg"]))
-    app.setPalette(palette)
 
-    app.setStyleSheet(f"""
-        QMainWindow {{ background: {colors['window']}; }}
+def look() -> Look:
+    """いまの画面の色。スタイルシートで描けないもの（プレビューの紙など）が使う。"""
+    return DARK if is_dark() else LIGHT
+
+
+def status_color(status: JobStatus) -> QtGui.QColor:
+    """印刷の状態を表す色。いまの明るさで読めるもの。"""
+    return QtGui.QColor(_STATUS_COLORS[status][is_dark()])
+
+
+def app_font() -> QtGui.QFont:
+    """いまの言語の字。その字が入っていない Windows では、後ろのものを使う。"""
+    return QtGui.QFont([_FONTS.get(current_language(), "Segoe UI"), "Yu Gothic UI", "Segoe UI"], _FONT_SIZE)
+
+
+def _palette(colors: Look, accent: str) -> QtGui.QPalette:
+    """スタイルシートの届かないところ（Qt の中で描くもの）の色。"""
+    role = QtGui.QPalette
+    palette = role()
+    for target, color in (
+        (role.Window, colors.window),
+        (role.WindowText, colors.text),
+        (role.Base, colors.base),
+        (role.AlternateBase, colors.alternate),
+        (role.Text, colors.text),
+        (role.PlaceholderText, colors.off_text),
+        (role.Button, colors.button),
+        (role.ButtonText, colors.text),
+        (role.BrightText, colors.text),
+        (role.Highlight, accent),
+        (role.HighlightedText, _text_on(accent)),
+        (role.Accent, accent),
+        (role.ToolTipBase, colors.button),
+        (role.ToolTipText, colors.text),
+        (role.Link, accent),
+        (role.LinkVisited, accent),
+        # 決めておかないと、Qt は立体の枠を黒で描く。
+        (role.Light, colors.button),
+        (role.Midlight, colors.line),
+        (role.Mid, colors.line),
+        (role.Dark, colors.edge),
+        (role.Shadow, colors.edge),
+    ):
+        palette.setColor(target, QtGui.QColor(color))
+    for target, color in (
+        (role.Text, colors.off_text),
+        (role.ButtonText, colors.off_text),
+        (role.WindowText, colors.off_text),
+        (role.Base, colors.off_base),
+        (role.Button, colors.off_base),
+    ):
+        palette.setColor(role.Disabled, target, QtGui.QColor(color))
+    return palette
+
+
+def _style_sheet(colors: Look, accent: str, dark: bool) -> str:
+    c = colors
+    ink = "dark" if dark else "light"
+    on_accent = _text_on(accent)
+    check = "white" if on_accent == "#FFFFFF" else "black"
+    selected = _mix(accent, c.base, c.selected)
+    accent_hover = _mix(on_accent, accent, 0.12)
+    accent_pressed = _mix(on_accent, accent, 0.24)
+
+    def icon(name: str) -> str:
+        return f"image: url({_ICONS}:{name}.svg)"
+
+    def main(state: str = "") -> str:
+        return ", ".join(name + state for name in _MAIN_BUTTONS)
+
+    return f"""
+        QMainWindow {{ background: {c.window}; }}
+        QDialog {{ background: {c.window}; }}
+        QToolTip {{
+            color: {c.text};
+            background: {c.button};
+            border: 1px solid {c.edge};
+            padding: 4px 6px;
+        }}
+        *:disabled {{ color: {c.off_text}; }}
+        QLabel#softText {{ color: {c.soft_text}; }}
+        QLabel#softText:disabled {{ color: {c.off_text}; }}
+        QLabel#heading {{ font-weight: 600; }}
+
+        /* ボタン */
+        QPushButton, QToolButton {{
+            min-height: 20px;
+            padding: 4px 12px;
+            border: 1px solid {c.edge};
+            border-radius: 6px;
+            background: {c.button};
+        }}
+        QPushButton:hover, QToolButton:hover {{ background: {c.hover}; }}
+        QPushButton:pressed, QToolButton:pressed, QPushButton:checked {{ background: {c.pressed}; }}
+        QPushButton:focus, QToolButton:focus {{ border-color: {accent}; }}
+        QPushButton:disabled, QToolButton:disabled {{ background: {c.off_base}; border-color: {c.line}; }}
+        {main()} {{ color: {on_accent}; background: {accent}; border-color: {accent}; }}
+        {main(":hover")} {{ background: {accent_hover}; }}
+        {main(":pressed")} {{ background: {accent_pressed}; }}
+        {main(":focus")} {{ border-color: {c.text}; }}
+        {main(":disabled")} {{ color: {c.off_text}; background: {c.off_base}; border-color: {c.line}; }}
+        QPushButton:flat {{ border-color: transparent; background: transparent; color: {c.text}; }}
+        QPushButton:flat:hover {{ background: {c.hover}; }}
+
+        /* 上のボタンの並び */
+        QToolBar {{ spacing: 6px; background: transparent; border: none; padding: 0; }}
+        QToolBar::separator {{ width: 1px; margin: 5px 4px; background: {c.edge}; }}
+        QToolButton:checked {{ background: {c.pressed}; border-color: {c.mark}; }}
+        QToolButton#qt_toolbar_ext_button {{
+            min-height: 0;
+            padding: 0;
+            border: none;
+            qproperty-icon: url({_ICONS}:more-{ink}.svg);
+        }}
+
+        /* 設定のまとまり。見出しは枠の上に置く（枠の線と重ねない） */
         QGroupBox {{
-            font-weight: bold;
-            margin-top: 12px;
-            border: 1px solid {colors['grid']};
+            margin-top: 24px;
+            padding: 10px;
+            border: 1px solid {c.line};
             border-radius: 8px;
-            padding: 8px;
-            background: {colors['card']};
-        }}
-        QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 6px; }}
-        QTableView {{
-            gridline-color: {colors['grid']};
-            selection-background-color: {colors['highlight']};
-            selection-color: {colors['highlight_text']};
-            background: {colors['base']};
-            border: 1px solid {colors['grid']};
-        }}
-        QHeaderView::section {{
-            background: {colors['header']};
-            padding: 6px;
-            border: 1px solid {colors['grid']};
+            background: {c.card};
             font-weight: 600;
         }}
-        QLineEdit, QComboBox, QSpinBox {{
-            padding: 4px 8px;
-            border: 1px solid {colors['grid']};
-            border-radius: 6px;
-            background: {colors['base']};
+        QGroupBox::title {{
+            subcontrol-origin: margin;
+            subcontrol-position: top left;
+            left: 2px;
+            padding: 0 4px 0 0;
+            color: {c.text};
         }}
+
+        /* 入力欄 */
+        QLineEdit, QComboBox, QSpinBox {{
+            min-height: 20px;
+            padding: 4px 8px;
+            border: 1px solid {c.edge};
+            border-radius: 6px;
+            background: {c.base};
+            selection-background-color: {accent};
+            selection-color: {on_accent};
+        }}
+        QLineEdit:hover, QComboBox:hover, QSpinBox:hover {{ border-color: {c.mark}; }}
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {accent}; }}
+        QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{
+            background: {c.off_base};
+            border-color: {c.line};
+        }}
+        QComboBox {{ combobox-popup: 0; }}
+        QComboBox::drop-down {{
+            subcontrol-origin: border;
+            subcontrol-position: center right;
+            width: 26px;
+            border: none;
+        }}
+        QComboBox::down-arrow {{ width: 12px; height: 12px; {icon(f"down-{ink}")}; }}
+        QComboBox::down-arrow:disabled {{ {icon("down-off")}; }}
         QComboBox QAbstractItemView {{
-            background: {colors['base']};
-            selection-background-color: {combo_selection_bg};
-            selection-color: {combo_selection_text};
+            padding: 4px;
+            border: 1px solid {c.edge};
+            border-radius: 0;
+            background: {c.button};
             outline: 0;
         }}
         QComboBox QAbstractItemView::item {{
-            padding: 4px 8px;
-            color: {colors['text']};
+            min-height: 22px;
+            padding: 2px 8px;
+            color: {c.text};
         }}
+        QComboBox QAbstractItemView::item:hover {{ background: {c.hover}; }}
         QComboBox QAbstractItemView::item:selected {{
-            background: {combo_selection_bg};
-            color: {combo_selection_text};
+            background: {_mix(accent, c.button, c.selected)};
+            color: {c.text};
         }}
-        QComboBox QAbstractItemView::item:hover {{
-            background: {colors['menu_hover']};
-            color: {colors['text']};
-        }}
-        QComboBox::drop-down {{
-            subcontrol-origin: padding;
-            width: 24px;
-            border-left: 1px solid {colors['grid']};
-        }}
-        QPushButton {{
-            padding: 6px 12px;
-            border: 1px solid {colors['grid']};
-            border-radius: 6px;
-            background: {colors['button']};
-        }}
-        QPushButton:hover {{ border-color: {colors['highlight']}; }}
-        QToolBar {{
-            spacing: 6px;
-            background: transparent;
+        QTableView QComboBox {{ border: none; border-radius: 0; background: transparent; }}
+        QTableView QComboBox:focus {{ background: {selected}; }}
+        /* 高さを決めておかないと、Qt は、隣の選ぶ欄より少し高くする */
+        QSpinBox {{ max-height: 20px; padding-right: 28px; }}
+        QSpinBox::up-button, QSpinBox::down-button {{
+            subcontrol-origin: border;
+            width: 26px;
             border: none;
+            background: transparent;
         }}
-        QToolButton {{
-            padding: 6px 12px;
-            border: 1px solid {colors['grid']};
+        QSpinBox::up-button {{ subcontrol-position: top right; margin: 2px 2px 0 0; }}
+        QSpinBox::down-button {{ subcontrol-position: bottom right; margin: 0 2px 2px 0; }}
+        QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {c.hover}; }}
+        QSpinBox::up-button:pressed, QSpinBox::down-button:pressed {{ background: {c.pressed}; }}
+        QSpinBox::up-arrow, QSpinBox::down-arrow {{ width: 10px; height: 10px; }}
+        QSpinBox::up-arrow {{ {icon(f"up-{ink}")}; }}
+        QSpinBox::down-arrow {{ {icon(f"down-{ink}")}; }}
+        QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off {{ {icon("up-off")}; }}
+        QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off {{ {icon("down-off")}; }}
+
+        /* チェックと丸 */
+        QCheckBox, QRadioButton {{ spacing: 8px; min-height: 22px; background: transparent; }}
+        QCheckBox::indicator, QAbstractItemView::indicator, QMenu::indicator {{
+            width: 14px;
+            height: 14px;
+            border: 1px solid {c.mark};
+            border-radius: 3px;
+            background: {c.base};
+        }}
+        QCheckBox::indicator:hover, QAbstractItemView::indicator:hover {{ border-color: {c.text}; }}
+        QCheckBox::indicator:checked, QAbstractItemView::indicator:checked, QMenu::indicator:checked {{
+            border-color: {accent};
+            background: {accent};
+            {icon(f"check-{check}")};
+        }}
+        QCheckBox::indicator:disabled, QAbstractItemView::indicator:disabled {{
+            border-color: {c.edge};
+            background: {c.off_base};
+        }}
+        QCheckBox::indicator:checked:disabled, QAbstractItemView::indicator:checked:disabled {{
+            {icon("check-off")};
+        }}
+        QRadioButton::indicator {{
+            width: 14px;
+            height: 14px;
+            border: 1px solid {c.mark};
+            border-radius: 8px;
+            background: {c.base};
+        }}
+        QRadioButton::indicator:hover {{ border-color: {c.text}; }}
+        QRadioButton::indicator:checked {{
+            width: 6px;
+            height: 6px;
+            border: 5px solid {accent};
+            background: {on_accent};
+        }}
+        QRadioButton::indicator:disabled {{ border-color: {c.edge}; background: {c.off_base}; }}
+        QRadioButton::indicator:checked:disabled {{ border-color: {c.off_text}; }}
+        QCheckBox:focus, QRadioButton:focus {{ color: {c.text}; }}
+
+        /* 表と一覧 */
+        QTableView, QListView, QTextEdit, QPlainTextEdit {{
+            border: 1px solid {c.line};
+            background: {c.base};
+            alternate-background-color: {c.alternate};
+            selection-background-color: {accent};
+            selection-color: {on_accent};
+        }}
+        QTableView {{
+            gridline-color: {c.line};
+            background: {c.base};
+            selection-background-color: {selected};
+            selection-color: {c.text};
+            outline: 0;
+        }}
+        /* 横の余白を足すと、Qt は、足す前の幅で行の数を数え、最後の行が「…」で切れる */
+        QTableWidget#textTable::item {{ padding: 5px 0; }}
+        QListView {{ selection-background-color: {selected}; selection-color: {c.text}; outline: 0; }}
+        QListView::item {{ min-height: 22px; padding: 2px 6px; }}
+        QListView::item:hover {{ background: {c.hover}; }}
+        QListView::item:selected {{
+            background: {selected};
+            color: {c.text};
+        }}
+        QHeaderView {{ background: {c.header}; border: none; }}
+        QHeaderView::section {{
+            padding: 6px 5px;
+            border: none;
+            border-right: 1px solid {c.line};
+            border-bottom: 1px solid {c.line};
+            background: {c.header};
+            font-weight: 600;
+        }}
+        QHeaderView::section:hover {{ background: {c.hover}; }}
+        QHeaderView::up-arrow, QHeaderView::down-arrow {{
+            subcontrol-origin: padding;
+            subcontrol-position: center right;
+            width: 10px;
+            height: 10px;
+            right: 4px;
+        }}
+        QHeaderView::up-arrow {{ {icon(f"up-{ink}")}; }}
+        QHeaderView::down-arrow {{ {icon(f"down-{ink}")}; }}
+        QTableCornerButton::section {{ background: {c.header}; border: none; }}
+
+        /* スクロールバー */
+        QScrollBar {{ border: none; background: transparent; }}
+        QScrollBar:vertical {{ width: 14px; }}
+        QScrollBar:horizontal {{ height: 14px; }}
+        QScrollBar::handle {{ border-radius: 4px; background: {c.scroll}; }}
+        QScrollBar::handle:vertical {{ min-height: 36px; margin: 2px 3px; }}
+        QScrollBar::handle:horizontal {{ min-width: 36px; margin: 3px 2px; }}
+        QScrollBar::handle:hover {{ background: {c.mark}; }}
+        QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
+        QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+        QAbstractScrollArea::corner {{ border: none; background: transparent; }}
+
+        /* 進み具合 */
+        QProgressBar {{
+            min-height: 10px;
+            max-height: 10px;
+            border: 1px solid {c.edge};
             border-radius: 6px;
-            background: {colors['button']};
+            background: {c.base};
         }}
-        QToolButton:hover {{ border-color: {colors['highlight']}; }}
-        *:disabled {{ color: {colors['disabled_text']}; }}
-        QPushButton:disabled {{ background: {colors['disabled_bg']}; }}
-        QToolButton:disabled {{ background: {colors['disabled_bg']}; }}
-        QMenuBar {{ background: {colors['window']}; }}
-        QMenuBar::item:selected {{ background: {colors['menu_hover']}; }}
-        QStatusBar {{ color: {colors['text']}; background: {colors['window']}; }}
-        """)
+        QProgressBar::chunk {{ border-radius: 5px; background: {accent}; }}
+
+        /* メニュー */
+        QMenuBar {{ background: {c.window}; }}
+        QMenuBar::item {{ padding: 5px 10px; border-radius: 4px; background: transparent; }}
+        QMenuBar::item:selected {{ background: {c.hover}; }}
+        QMenu {{ padding: 4px; border: 1px solid {c.edge}; background: {c.button}; }}
+        QMenu::item {{ padding: 6px 28px 6px 30px; border-radius: 4px; }}
+        QMenu::item:selected {{ background: {c.hover}; }}
+        QMenu::item:disabled {{ color: {c.off_text}; background: transparent; }}
+        QMenu::separator {{ height: 1px; margin: 4px 8px; background: {c.edge}; }}
+        QMenu::indicator {{ left: 8px; }}
+
+        /* 「はい・いいえ」の窓。Qt の余白は、字がふちに付きそうなほど狭い */
+        QMessageBox QLabel#qt_msgbox_label {{ margin: 8px 12px 0 4px; }}
+        QMessageBox QLabel#qt_msgbox_informativelabel {{ margin: 4px 12px 0 4px; }}
+        QMessageBox QLabel#qt_msgboxex_icon_label {{ margin: 8px 4px 8px 8px; }}
+        QMessageBox QDialogButtonBox {{ margin: 8px 4px 4px 0; }}
+
+        QStatusBar {{ color: {c.text}; background: {c.window}; }}
+        QStatusBar::item {{ border: none; }}
+        QSplitter::handle {{ background: transparent; }}
+        """
+
+
+def apply_theme(app: QtWidgets.QApplication, mode: str) -> None:
+    """明るさと言語に合わせて、アプリ全体の見た目を決める。どちらかが変わったら、もう一度呼ぶ。"""
+    dark = resolve_theme(mode) == "dark"
+    colors = DARK if dark else LIGHT
+    accent = _accent_hex()
+    font = app_font()
+    QtCore.QDir.setSearchPaths(_ICONS, [str(ICONS_FOLDER)])
+    app.setStyle("Fusion")
+    app.setFont(font)
+    app.setPalette(_palette(colors, accent))
+    app.setStyleSheet(_style_sheet(colors, accent, dark))
+    for kind in _OWN_FONT:
+        app.setFont(font, kind)
