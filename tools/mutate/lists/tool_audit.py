@@ -40,6 +40,9 @@ MUTS = [
     ("片方のロックで見つかったものを捨てる", AUDIT, "scan(ROOT / lock), LOCKS)", "scan(ROOT / LOCKS[0]), LOCKS)"),
     ("GitHub Advisory の分を調べない", AUDIT, '"--vulnerability-service", "osv"', '"--vulnerability-service", "pypi"'),
     ("調べるだけのはずが、部品を入れて動かす", AUDIT, ', "--disable-pip"]', "]"),
+    ("元の名前で登録された脆弱性を見逃す", AUDIT, '{"pymupdf-lite": "pymupdf"}', "{}"),
+    ("元の名前だけを調べて、いまの名前を調べない", AUDIT, r'rf"\g<0>\n{original}\1"', r'rf"{original}\1"'),
+    ("元の名前のほうに、ハッシュを写し忘れる", AUDIT, r"(==(?:.*\\\n)*.*)$", r"(==\S+)"),
     ("ハッシュの無くなったロックを見逃す", AUDIT, '["--require-hashes"] if hashed else ["--no-deps"]', '["--no-deps"]'),
     (
         "ハッシュの無い古い版を調べられない",

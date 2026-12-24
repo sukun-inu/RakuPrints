@@ -42,16 +42,16 @@ def check_modules() -> str:
 
 def check_pdf_engine() -> str:
     """PyMuPDF で PDF を作って描けること。"""
-    import fitz  # type: ignore
+    import pymupdf  # type: ignore
 
-    with fitz.open() as doc:
-        doc.new_page(width=200, height=200).draw_rect(fitz.Rect(50, 50, 150, 150), fill=(0, 0, 0))
+    with pymupdf.open() as doc:
+        doc.new_page(width=200, height=200).draw_rect(pymupdf.Rect(50, 50, 150, 150), fill=(0, 0, 0))
         data = doc.tobytes()
-    with fitz.open(stream=data, filetype="pdf") as doc:
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
         pix = doc.load_page(0).get_pixmap(alpha=False)
     if pix.pixel(100, 100) != (0, 0, 0) or pix.pixel(5, 5) != (255, 255, 255):
         raise RuntimeError("the rendered page does not look like the source")
-    return f"PyMuPDF {fitz.VersionBind}"
+    return f"PyMuPDF {pymupdf.VersionBind}"
 
 
 def check_printing_api() -> str:

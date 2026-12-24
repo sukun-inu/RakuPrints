@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import fitz
+import pymupdf
 import pywintypes
 from PySide6 import QtCore
 
@@ -312,7 +312,7 @@ class WholeRunTest(OfficeTestCase):
     def setUp(self):
         super().setUp()
         self.pdf = self.folder / "契約書.pdf"
-        with fitz.open() as document:
+        with pymupdf.open() as document:
             document.new_page()
             document.save(self.pdf)
         self.sent: list[dict] = []  # PDF のワーカーに渡った指示
@@ -365,7 +365,7 @@ class WholeRunTest(OfficeTestCase):
     def test_cancelling_a_long_pdf_stops_the_pages_that_are_still_to_come(self):
         """500 ページを間違えて流し、すぐ「キャンセル」を押しても、最後のページまで出続けて「完了」になっていた。"""
         pdf = self.folder / "分厚い.pdf"
-        with fitz.open() as document:
+        with pymupdf.open() as document:
             for _ in range(35):
                 document.new_page()
             document.save(pdf)

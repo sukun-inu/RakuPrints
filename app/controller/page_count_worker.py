@@ -138,13 +138,13 @@ def _if_alive(app):
 @one_at_a_time
 def _count_pdf(file_path: str) -> int:
     try:
-        import fitz  # type: ignore
+        import pymupdf  # type: ignore
     except Exception as exc:
         raise RuntimeError("PyMuPDF is required.") from exc
 
     doc = None
     try:
-        doc = fitz.open(file_path)
+        doc = pymupdf.open(file_path)
         page_count = int(getattr(doc, "page_count", 0) or 0)
     except Exception as exc:
         raise RuntimeError("Failed to read PDF.") from exc

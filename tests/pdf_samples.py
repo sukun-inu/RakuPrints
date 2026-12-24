@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-import fitz
+import pymupdf
 
 A3 = (842, 1191)
 A4 = (595, 842)
@@ -51,17 +51,17 @@ def colour_name(rgb: tuple[int, ...]) -> str:
 
 def make_pdf(path: Path, *pages: tuple[tuple[int, int], str], rotation: int = 0, **save_options) -> str:
     """(大きさ, 真ん中の色) を並べた PDF を書き、そのパスを返す。"""
-    doc = fitz.open()
+    doc = pymupdf.open()
     for (width, height), centre in pages:
         page = doc.new_page(width=width, height=height)
         w, h = width * MARK, height * MARK
         boxes = [
-            fitz.Rect(0, 0, w, h),
-            fitz.Rect(width - w, 0, width, h),
-            fitz.Rect(0, height - h, w, height),
-            fitz.Rect(width - w, height - h, width, height),
+            pymupdf.Rect(0, 0, w, h),
+            pymupdf.Rect(width - w, 0, width, h),
+            pymupdf.Rect(0, height - h, w, height),
+            pymupdf.Rect(width - w, height - h, width, height),
         ]
-        for box, name in [*zip(boxes, CORNERS), (fitz.Rect(2 * w, 2 * h, 3 * w, 3 * h), centre)]:
+        for box, name in [*zip(boxes, CORNERS), (pymupdf.Rect(2 * w, 2 * h, 3 * w, 3 * h), centre)]:
             page.draw_rect(box, color=None, fill=tuple(value / 255 for value in COLOURS[name]))
         page.set_rotation(rotation)
     doc.save(str(path), **save_options)
@@ -72,8 +72,8 @@ def make_pdf(path: Path, *pages: tuple[tuple[int, int], str], rotation: int = 0,
 def make_cropped_pdf(path: Path, size: tuple[int, int], centre: str) -> str:
     """見えるのは `size` の 1 ページだけで、その外側（隠れているところ）を magenta で塗った PDF。"""
     width, height = size
-    visible = fitz.Rect(60, 90, 60 + width, 90 + height)
-    with fitz.open(make_pdf(path, (size, centre))) as finished, fitz.open() as doc:
+    visible = pymupdf.Rect(60, 90, 60 + width, 90 + height)
+    with pymupdf.open(make_pdf(path, (size, centre))) as finished, pymupdf.open() as doc:
         page = doc.new_page(width=width + 200, height=height + 200)
         page.draw_rect(page.rect, color=None, fill=(1, 0, 1))
         page.show_pdf_page(visible, finished)
@@ -86,7 +86,7 @@ def make_cropped_pdf(path: Path, size: tuple[int, int], centre: str) -> str:
 def cut_off(path: str | Path, page: int, whole_page: bool = False) -> None:
     """ダウンロードが途中で切れたように、`page`（0 から）の中身から後ろを無くす。whole_page なら、ページごと無くす。"""
     file = Path(path)
-    with fitz.open(file) as doc:
+    with pymupdf.open(file) as doc:
         first_lost = b"\n%d 0 obj" % (doc[page].xref if whole_page else doc[page].get_contents()[0])
     whole = file.read_bytes()
     file.write_bytes(whole[: whole.index(first_lost) + 1])
@@ -98,7 +98,7 @@ class Sheet:
 
     size: tuple[int, int]
     box: tuple[float, float, float, float] | None
-    pixmap: fitz.Pixmap
+    pixmap: pymupdf.Pixmap
 
     @property
     def content_size(self) -> tuple[float, float]:
@@ -129,7 +129,7 @@ class Sheet:
 def read_sheets(path: Path) -> list[Sheet]:
     """印刷先にした PDF を、1 枚ずつ読む。"""
     sheets = []
-    with fitz.open(str(path)) as doc:
+    with pymupdf.open(str(path)) as doc:
         for page in doc:
             images = page.get_image_info()
             box = tuple(images[0]["bbox"]) if images else None
