@@ -362,6 +362,35 @@ class SelectingAndTickingTest(FileListTestCase):
         self.press(Key.Key_Space)
         self.assertEqual((self.selected(), len(self.ticked())), ([], 4))
 
+    def test_the_space_key_changes_nothing_that_is_out_of_sight(self):
+        """長い一覧。まとめて付けた・外したあとの枠は先頭にある。もう 1 度押すと、見えない先頭の 1 件だけが変わる。"""
+        self.manager.add_files([f"C:/書類/{number:03}.pdf" for number in range(36)])
+        self.process_events()
+        for _ in range(2):
+            self.press(Key.Key_PageDown)
+        self.press(Key.Key_A, Ctrl)
+        for _ in range(2):
+            self.press(Key.Key_Space)
+            self.assertEqual(self.ticked(), [])
+        # 選んだ行があれば、変わるのは、その行。
+        self.press(Key.Key_Down)
+        self.view.verticalScrollBar().setValue(20)
+        self.click("030.pdf")
+        self.press(Key.Key_Down)
+        self.view.verticalScrollBar().setValue(0)
+        self.press(Key.Key_Space)
+        self.assertEqual(self.ticked(), ["030.pdf"])
+
+    def test_holding_the_space_key_changes_the_tick_once(self):
+        """少し長く押しただけで、付いたり外れたりを繰り返すと、離したときに、どちらで止まるか分からない。"""
+        self.view.clearSelection()
+        self.press(Key.Key_Down)
+        self.press(Key.Key_Space)
+        again = QtGui.QKeyEvent(QtCore.QEvent.KeyPress, Key.Key_Space, NoKey, " ", True)
+        for _ in range(2):
+            QtWidgets.QApplication.sendEvent(self.view, again)
+            self.assertEqual(len(self.ticked()), 3)
+
     def test_unticking_one_file_after_another_leaves_the_ones_before_alone(self):
         """クリックは、選ぶ行を足す。前の行が混ざると「1 つでも外れていれば全部入れる」になり、外した印が、また付く。"""
         for name in ("a.pdf", "b.docx"):

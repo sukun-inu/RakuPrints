@@ -694,11 +694,17 @@ MUTS = [
         "        finally:\n            self._telling_failure = False\n",
         "        finally:\n            pass\n",
     ),
-    # --- 向きを調べている途中の Esc ---
+    # --- 向きを調べている途中でやめる ---
     (
         "調べている途中で Esc を押しても、急に刷り始める",
         P,
         "        self._orientation_progress.rejected.connect(self._on_excel_orientation_cancelled)\n",
+        "",
+    ),
+    (
+        "調べている窓を × で閉じても、急に刷り始める",
+        P,
+        "        self._orientation_progress.canceled.connect(self._on_excel_orientation_cancelled)\n",
         "",
     ),
     (
@@ -718,6 +724,31 @@ MUTS = [
         P,
         "            self._orientation_progress = None\n        if not self._pending_jobs:\n            return\n",
         "            self._orientation_progress = None\n",
+    ),
+    # --- 「閉じてよいか」と聞かれたとき（会社が更新を配る・パソコンを切る） ---
+    (
+        "印刷の途中に更新が配られると、残りの紙が出ない",
+        P,
+        "            session.cancel()\n",
+        "            pass\n",
+    ),
+    (
+        "Windows に聞かれても、答えない",
+        P,
+        "        QtWidgets.QApplication.instance().commitDataRequest.connect(self._on_asked_to_close)\n",
+        "",
+    ),
+    (
+        "印刷していないときも断り、更新が入らず、パソコンも切れない",
+        P,
+        "        if self._pending_jobs or self._is_printing():\n",
+        "        if True:\n",
+    ),
+    (
+        "［印刷開始］を押したのに、向きを調べている途中で、窓ごと消える",
+        P,
+        "        if self._pending_jobs or self._is_printing():\n",
+        "        if self._is_printing():\n",
     ),
     # --- 右の設定のうち、窓に並べないと確かめられないもの ---
     (

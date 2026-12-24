@@ -166,6 +166,10 @@ jobs:
         shell: pwsh
         run: python -m e2e.trial "$env:RUNNER_TEMP\trial"
 
+      - name: Add a printer that writes to a file
+        shell: pwsh
+        run: ./scripts/ci/add-file-printer.ps1 -PrinterName "RakuPrint CI" -OutputFile "$env:RUNNER_TEMP\printed.pdf"
+
       - name: Update inside the app, through a company proxy
         shell: pwsh
         env:

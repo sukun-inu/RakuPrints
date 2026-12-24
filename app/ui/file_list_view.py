@@ -687,11 +687,13 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             self._move_selected(1)
             return
         if event.key() == QtCore.Qt.Key_Space:
+            if event.isAutoRepeat():
+                return  # 押しっぱなし。付いたり外れたりを繰り返し、離したときにどちらで止まるか分からない。
             rows = [idx.row() for idx in self.selectionModel().selectedRows()]
-            framed = self.currentIndex()  # 並べ替えたあとは、どの行にも無い。
-            if rows and self.by_keyboard and framed.isValid() and framed.row() not in rows:
+            framed = self._framed_row()
+            if rows and framed is not None and framed not in rows:
                 # 矢印キーで、選んだ行の外へ出ている。変わるのは、枠で囲んで見せている行。
-                job = self._job_manager.get_job(framed.row())
+                job = self._job_manager.get_job(framed)
                 self._job_manager.set_job_enabled(job.id, not job.enabled)
                 return
             if rows:
@@ -700,12 +702,18 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
                 self._job_manager.set_jobs_enabled([job.id for job in jobs], enable)
                 self.let_go()
                 return
-            if not self.by_keyboard:
-                return  # 色も枠も、どこにも付いていない。Qt に渡すと、最後に触った行の印が、気づかないうちに変わる。
+            if framed is None:
+                return  # 色も枠も、見えていない。Qt に渡すと、最後に触った行の印が、気づかないうちに変わる。
         if event.key() == QtCore.Qt.Key_Delete:
             self._confirm_and_remove_selected()
             return
         super().keyPressEvent(event)
+
+    def _framed_row(self) -> int | None:
+        """枠で囲んである行。並べ替えたあとは、どこにも無い。一覧を送って、枠が見えていないときも、無いのと同じ。"""
+        framed = self.currentIndex()
+        seen = self.by_keyboard and self.viewport().rect().intersects(self.visualRect(framed))
+        return framed.row() if seen else None
 
     def _on_context_menu(self, pos: QtCore.QPoint) -> None:
         selected_ids = self._selected_job_ids()

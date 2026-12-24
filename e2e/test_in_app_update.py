@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -65,6 +66,14 @@ class Running(NamedTuple):
 
 def run_to_end(*command: str | Path, **options) -> int:
     return subprocess.run([str(item) for item in command], timeout=300, **options).returncode
+
+
+def write_pdf(path: Path, pages: int) -> Path:
+    with pymupdf.open() as document:
+        for _ in range(pages):
+            document.new_page()
+        document.save(path)
+    return path
 
 
 class TrialTestCase(unittest.TestCase):
@@ -210,17 +219,26 @@ class TrialTestCase(unittest.TestCase):
         """アプリの場所にあるもの（アンインストーラーのほか）。"""
         return sorted(path.name for path in self.folder.iterdir() if not path.name.startswith("unins000."))
 
+    def open_app(self, **settings: object) -> subprocess.Popen:
+        """更新の確認をしない設定で開く。"""
+        # 列を細くしておく。CI の Windows は画面が狭く、枠の外に出た列は、読み上げソフトからも見えない。
+        fixed = {"language_mode": "ja", "update_check_enabled": False, "file_list_column_widths": [50] * 9}
+        self.settings_path.write_text(json.dumps(fixed | settings), encoding="utf-8")
+        window = subprocess.Popen([str(self.exe)], env=self.environment)
+        self.wait_for_text(window.pid, "ファイル追加")
+        return window
+
+    def wait_for_cell(self, pid: int, text: str, seconds: float = 60) -> None:
+        """一覧の升目に、ちょうどこの文が出るまで待つ。"""
+        self.wait(lambda: text in self.texts(pid).splitlines(), f"{text!r} in the list", seconds)
+
 
 class InstallerTest(TrialTestCase):
     """アプリの知らないところで始まった・終わらせたいインストーラー。"""
 
     def test_a_window_that_nobody_could_close_goes_on_working(self):
         """ほかの人の画面で開いている窓は、閉じられない。その下で exe だけが入れ替わっても、前の版のまま使えること。"""
-        # 列を細くしておく。CI の Windows は画面が狭く、枠の外に出たページ数は、読み上げソフトからも見えない。
-        settings = {"language_mode": "ja", "update_check_enabled": False, "file_list_column_widths": [50] * 9}
-        self.settings_path.write_text(json.dumps(settings), encoding="utf-8")
-        window = subprocess.Popen([str(self.exe)], env=self.environment)
-        self.wait_for_text(window.pid, "ファイル追加")
+        window = self.open_app()
         # もう 1 人は、その前の版を開いたまま。
         older = (self.folder / "RakuPrint.exe.old1").open("w")
         self.addCleanup(older.close)
@@ -228,12 +246,8 @@ class InstallerTest(TrialTestCase):
         self.assertEqual((self.registered(), self.product_version()), (NEW, NEW))
         self.assertIsNone(window.poll())
         # PDF を開く部品は、ここで初めて読む。
-        document = pymupdf.open()
-        for _ in range(37):
-            document.new_page()
-        document.save(self.work / "書類.pdf")
-        self.add_file(window.pid, self.work / "書類.pdf")
-        self.wait(lambda: "37" in self.texts(window.pid).splitlines(), "the number of pages")
+        self.add_file(window.pid, write_pdf(self.work / "書類.pdf", 37))
+        self.wait_for_cell(window.pid, "37")
         self.close(window.pid)
         self.assertEqual(window.wait(60), 0)
         older.close()
@@ -248,6 +262,56 @@ class InstallerTest(TrialTestCase):
             self.assertNotEqual(self.install(NEW), 0)
         self.assertEqual((self.registered(), self.product_version()), (OLD, OLD))
         self.assertEqual(self.in_the_folder(), ["RakuPrint.exe", f"app-{OLD}"])
+
+
+class InstallFromTheCompanyTest(TrialTestCase):
+    """会社の配布ソフトは、アプリが開いているかも、印刷しているかも知らずに、新しい版を入れに来る。"""
+
+    def test_an_open_window_is_closed_and_the_new_version_goes_in(self):
+        """閉じるのを断り続けると、いつまでも新しくならない。"""
+        window = self.open_app()
+        self.assertEqual(self.install(NEW), 0)
+        self.assertEqual(window.wait(60), 0)
+        self.assertEqual((self.registered(), self.product_version()), (NEW, NEW))
+        self.assertEqual(self.in_the_folder(), ["RakuPrint.exe", f"app-{NEW}"])
+        self.assertEqual(self.running(), [])
+
+    def silent_word(self) -> None:
+        """呼んでも、返事をしないまま消える Word を置く。Windows は、1 分待って、あきらめる。
+
+        Word を待っているあいだ、動いているのはアプリだけなので、Windows の「閉じてよいか」は、アプリに届く。PDF を送る
+        あいだは、印刷の係のプロセスもいる。Windows は、窓の無いそれを見ただけで、アプリには聞かずにあきらめる。
+        """
+        classes, number = r"Software\Classes", "{6B2C0C4E-5B0D-4E0B-9C39-6F1D2A7E8F10}"
+        command = subprocess.list2cmdline([sys.executable, "-c", "import time; time.sleep(10)"])
+        for key, name, value in (
+            (rf"{classes}\Word.Application", "CLSID", number),
+            (rf"{classes}\CLSID\{number}", "LocalServer32", command),
+        ):
+            winreg.SetValue(winreg.HKEY_LOCAL_MACHINE, rf"{key}\{name}", winreg.REG_SZ, value)
+            self.addCleanup(winreg.DeleteKey, winreg.HKEY_LOCAL_MACHINE, key)
+            self.addCleanup(winreg.DeleteKey, winreg.HKEY_LOCAL_MACHINE, rf"{key}\{name}")
+
+    @unittest.skipUnless(ON_RUNNER, "prints, and pretends to be the Word of this computer")
+    def test_nothing_is_installed_until_the_printing_is_done(self):
+        """途中で閉じたり、［キャンセル］と同じに扱ったりすると、残りの紙が出ないまま、だれも気づかない。"""
+        self.silent_word()
+        letter = self.work / "手紙.docx"
+        letter.touch()
+        window = self.open_app(use_default_printer=False, selected_printer=os.environ["RAKUPRINT_E2E_PRINTER"])
+        for path in (letter, write_pdf(self.work / "書類.pdf", 1)):
+            self.add_file(window.pid, path)
+        self.press(window.pid, "印刷開始")
+        self.wait_for_text(window.pid, "印刷中: 手紙.docx")
+        self.assertNotEqual(self.install(NEW), 0)
+        self.assertEqual((self.registered(), self.product_version()), (OLD, OLD))
+        self.assertEqual(self.in_the_folder(), ["RakuPrint.exe", f"app-{OLD}"])
+        self.assertIn("印刷中: 手紙.docx", self.texts(window.pid).splitlines())
+        self.wait_for_cell(window.pid, "完了", 180)  # 手紙はあきらめて、次の書類が出た
+        # 一度断ったあと、断り続けない。手紙が出なかったことを知らせる窓が、開いたままでも。
+        self.assertEqual(self.install(NEW), 0)
+        self.assertEqual(window.wait(60), 0)
+        self.assertEqual((self.registered(), self.product_version()), (NEW, NEW))
 
 
 class InAppUpdateTest(TrialTestCase):

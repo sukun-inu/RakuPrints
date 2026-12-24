@@ -217,6 +217,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _bind_signals(self) -> None:
+        QtWidgets.QApplication.instance().commitDataRequest.connect(self._on_asked_to_close)
         self.file_list.files_dropped.connect(self._add)
         self.file_list.printer_requested.connect(self._on_job_printer_select)
         self.file_list.excel_sheets_requested.connect(self._on_excel_sheets_select)
@@ -1046,12 +1047,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self._orientation_progress.setWindowTitle(t("title_checking"))
         self._orientation_progress.setCancelButton(None)
         self._orientation_progress.setWindowModality(QtCore.Qt.ApplicationModal)
+        # Esc で届くのは rejected だけ、× で届くのは canceled だけ。
         self._orientation_progress.rejected.connect(self._on_excel_orientation_cancelled)
+        self._orientation_progress.canceled.connect(self._on_excel_orientation_cancelled)
         self._orientation_progress.show()
         self._orientation_analyzer.start()
 
     def _on_excel_orientation_cancelled(self) -> None:
-        """調べている途中の Esc は「印刷をやめる」。覚えたままだと、調べ終わったところで急に刷り始める。"""
+        """調べている途中の Esc と × は「印刷をやめる」。覚えたままだと、調べ終わったところで急に刷り始める。"""
         self._pending_jobs = []
 
     def _on_excel_orientation_ready(self, results) -> None:
@@ -1105,8 +1108,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self._job_manager.reset_statuses_for([job.id for job in jobs])
         self._start_executor(jobs)
 
+    def _on_asked_to_close(self, session: QtGui.QSessionManager) -> None:
+        """Windows が「閉じてよいか」と聞いてきた。会社の配布ソフトが新しい版を入れに来たときと、パソコンを切るとき。
+
+        断らないと、Qt は、開いている窓を手前から閉じる。［印刷中］の窓を閉じるのは ［キャンセル］ と同じなので、残りの
+        紙が出ない。
+        """
+        if self._pending_jobs or self._is_printing():
+            session.cancel()
+
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
-        if self._executor and self._executor.isRunning():
+        if self._is_printing():
             QtWidgets.QMessageBox.information(
                 self,
                 t("title_print"),

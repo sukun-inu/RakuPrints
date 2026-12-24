@@ -513,25 +513,37 @@ MUTS = [
     (
         "Space で、枠のある行ではなく、前に選んだ行の印が変わる",
         P,
-        "            if rows and self.by_keyboard and framed.isValid() and framed.row() not in rows:\n",
+        "            if rows and framed is not None and framed not in rows:\n",
         "            if False:\n",
     ),
     (
         "並べ替えてから全部を選んで Space を押すと、いちばん下の 1 件だけが変わる",
         P,
-        " and framed.isValid() and framed.row()",
-        " and framed.row()",
+        "self.by_keyboard and self.viewport().rect().intersects(self.visualRect(framed))",
+        "self.by_keyboard",
     ),
     (
         "外した行を押したあとの Space で、枠も無いのに、その行の印が変わる",
         P,
-        "if rows and self.by_keyboard and ",
-        "if rows and ",
+        "seen = self.by_keyboard and ",
+        "seen = ",
+    ),
+    (
+        "一覧を送って見えなくなった行の印が、Space で変わる",
+        P,
+        "self.viewport().rect().intersects(self.visualRect(framed))",
+        "framed.isValid()",
+    ),
+    (
+        "Space を少し長く押すと、印が付いたり外れたりを繰り返す",
+        P,
+        "            if event.isAutoRepeat():\n",
+        "            if False:\n",
     ),
     (
         "選ぶのをやめたあとの Space で、色も枠も無い行の印が変わる",
         P,
-        "            if not self.by_keyboard:\n                return  # 色も枠も",
+        "            if framed is None:\n                return  # 色も枠も",
         "            if False:\n                return  # 色も枠も",
     ),
     # --- し終えた行は、選んだままにしない ---
