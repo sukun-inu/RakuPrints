@@ -43,6 +43,9 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
   `tools/mutate/lists/` that breaks it.
 - CI (`.github/workflows/ci.yml`) runs all of this, builds the installer, installs it, prints and updates with it.
   `Merge gate` is the one result that counts. See `docs/CI.ja.md`.
+- **Leave the heavy checks to CI**: push the branch, open a pull request and read the results there (about 10 minutes).
+  On the owner's PC, run only black, ruff and the test module you are changing. No installer builds, no whole mutation
+  lists, nothing that opens windows, prints or changes Windows settings, unless the owner asks for it.
 - After changing `requirements.txt`, run `python tools/lock.py`.
 
 ## Versions and releases
