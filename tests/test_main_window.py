@@ -34,7 +34,8 @@ class AddingFilesTest(MainWindowTestCase):
         window = self.open_window()
         dropped = file_urls("C:/書類/見積.pdf", "C:/書類/表.xlsx")
         self.assertTrue(drop(self.files, dropped, QtCore.QPoint(20, 20), QtCore.Qt.CopyAction))
-        self.assertEqual(self.file_names(), ["見積.pdf", "表.xlsx"])
+        self.process_events()
+        self.assertEqual((self.file_names(), self.messages), (["見積.pdf", "表.xlsx"], []))
         self.assertEqual(window.statusBar().currentMessage(), "ジョブ数: 2 | 完了: 0 | 失敗: 0")
 
     def test_the_files_chosen_in_the_dialog_are_added(self):
@@ -63,7 +64,8 @@ class AddingFilesTest(MainWindowTestCase):
         window = self.open_window()
         window.add_files_action.trigger()
         window.add_folder_action.trigger()
-        self.assertEqual(self.file_names(), ["a.pdf"])
+        self.process_events()
+        self.assertEqual((self.file_names(), self.messages), (["a.pdf"], []))
 
     def test_a_folder_dropped_on_the_list_is_added_with_its_files(self):
         """使い方の画面は「フォルダー追加（ドラッグ&ドロップでも可）」と言うのに、落としても何も起きない。"""
@@ -93,7 +95,8 @@ class AddingFilesTest(MainWindowTestCase):
                 self.assertEqual(self.messages, [])
                 self.process_events()
                 kinds = ".pdf .doc .docx .xls .xlsx .xlsm .ppt .pptx"
-                text = f"印刷できないので、一覧に足しませんでした:\n\n{told}\n\n印刷できるファイルの種類:\n{kinds}"
+                reason = "印刷できるファイルが見つからず、一覧に足しませんでした:"
+                text = f"{reason}\n\n{told}\n\n印刷できるファイルの種類:\n{kinds}"
                 self.assertEqual(self.messages, [("information", text)])
         self.assertEqual(self.file_names(), ["a.pdf"])
 
@@ -197,10 +200,10 @@ class SelectionActionsTest(MainWindowTestCase):
         set_language("en")
         self.dress()
         screen = self.patch(MainWindow, "screen").return_value
-        screen.availableSize.return_value = QtCore.QSize(1920, 1032)
+        screen.availableSize.return_value = QtCore.QSize(1280, 672)
         window = self.open_window()
         self.process_events()
-        self.assertEqual(window.width(), 1366)
+        self.assertEqual(window.width(), 1264)
         bar = window.command_bar
         self.assertEqual([action.text() for action in bar.actions() if not bar.widgetForAction(action).isVisible()], [])
 
@@ -394,6 +397,15 @@ class RulesTest(MainWindowTestCase):
         self.assertNotIn(".doc", self.saved_rules())
         self.assertIn(".docx", self.saved_rules())
         self.assertEqual(self.job("a.pdf").printer_name, DEFAULT)
+
+    def test_after_removing_a_rule_the_keyboard_stays_in_the_table(self):
+        """［削除］は、消したあと、押せなくなる。キーボードが隣の［追加］へ移ると、もう一度押した人に、足す窓が開く。"""
+        self.rule_combo(".pdf").setFocus()
+        self.panel.rule_remove_button.setFocus()
+        QtTest.QTest.keyClick(self.panel.rule_remove_button, QtCore.Qt.Key_Space)
+        self.process_events()
+        self.assertNotIn(".pdf", self.context.rules)
+        self.assertIs(self.window.focusWidget(), self.panel.rules_table)
 
     def test_removing_nothing_changes_nothing(self):
         """空の削除で、一覧のプリンターが割り当て直されない。"""
@@ -864,6 +876,19 @@ class PreviewTest(MainWindowTestCase):
         window.preview_panel.zoom_spin.setValue(150)
         saved = json.loads(self.context.settings_path.read_text(encoding="utf-8"))
         self.assertEqual((saved["preview_zoom_mode"], saved["preview_zoom_percent"]), ("custom", 150))
+
+    def test_a_setting_does_not_draw_the_same_files_again(self):
+        """部数を 1 文字打つたび、印を付けるたびに描き直すと、Word のファイルでは、そのたびに「生成中」で待たされる。"""
+        window = self.open_window()
+        window.preview_toggle_action.trigger()
+        self.select("a.pdf")
+        self.assertEqual(self.rendered, [[self.job("a.pdf").file_path]])
+        self.panel.copies_spin.setValue(3)
+        self.manager.set_job_enabled(self.job("a.pdf").id, False)
+        self.pick(window.preview_panel.mode_combo, "custom")
+        window.preview_panel.zoom_spin.setValue(150)
+        self.process_events()
+        self.assertEqual((self.previewed(), len(self.rendered)), ([self.job("a.pdf").file_path], 1))
 
     def test_typing_the_number_of_copies_is_not_interrupted_by_the_preview(self):
         """プレビューを開いたまま「25」部と打つと、「2」で窓が前に出て「5」が届かず、2 部だけ印刷される。"""

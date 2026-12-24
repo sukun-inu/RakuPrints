@@ -179,6 +179,7 @@ class SettingsPanel(QtWidgets.QWidget):
         )
         self.rule_add_button.clicked.connect(self._on_rule_add)
         self.rule_remove_button.clicked.connect(self._on_rule_remove)
+        self.rules_table.installEventFilter(self)
         for box in (*self.findChildren(QtWidgets.QSpinBox), *self.findChildren(QtWidgets.QComboBox)):
             self._leave_wheel_to_panel(box)
 
@@ -224,6 +225,11 @@ class SettingsPanel(QtWidgets.QWidget):
         if event.type() == QtCore.QEvent.Wheel:
             event.ignore()  # 「受け取らなかった」と返すと、親（送る画面）に届く。
             return True
+        if watched is self.rules_table and event.type() == QtCore.QEvent.KeyPress:
+            # 行の中の欄で押したキーも、ここへ来る。Tab で［削除］まで進むと、いちばん下の行が選ばれてしまう。
+            if event.key() == QtCore.Qt.Key_Delete:
+                self._on_rule_remove()
+                return True
         return super().eventFilter(watched, event)
 
     def retranslate(self) -> None:
@@ -529,3 +535,5 @@ class SettingsPanel(QtWidgets.QWidget):
                 extensions.append(item.text())
         if extensions:
             self.rule_remove_requested.emit(extensions)
+            # 消した行の欄も、［削除］も、もう使えない。放っておくと、キーボードは隣の［追加］へ移る。
+            self.rules_table.setFocus()

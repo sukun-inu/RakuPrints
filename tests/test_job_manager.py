@@ -146,6 +146,13 @@ class AddFilesTest(JobManagerTestCase):
         self.assertCountEqual(self.names(), ["a.pdf", "b.xlsx", "c.docx", "d.pdf"])  # 「下書き.pdf」はフォルダー
         self.assertEqual((refused, self.changes), ([], 1))
 
+    def test_a_folder_is_added_in_the_order_the_explorer_shows(self):
+        """紙は、一覧の上から順に出る。「請求書10」が「請求書2」より先に出ると、フォルダーと見比べられない。"""
+        self.put("書類/10月/い.pdf", "書類/9月/う.pdf", "書類/9月/控え/え.pdf")
+        self.put("書類/請求書10.pdf", "書類/請求書2.pdf", "書類/請求書1.pdf")
+        self.manager.add_paths([str(self.folder / "書類")])
+        self.assertEqual(self.names(), ["請求書1.pdf", "請求書2.pdf", "請求書10.pdf", "う.pdf", "え.pdf", "い.pdf"])
+
     def test_what_cannot_be_printed_is_named(self):
         """黙って捨てると、落とし方が悪いのかと、何度もやり直す。
 
@@ -157,6 +164,17 @@ class AddFilesTest(JobManagerTestCase):
         refused = self.manager.add_paths([*given, "C:/書類/メモ.txt", "C:/書類/b.pdf"])
         self.assertEqual(refused, ["写真", "空", "外したドライブ", "メモ.txt"])
         self.assertEqual(self.names(), ["a.pdf", "b.pdf"])
+
+    def test_a_drive_without_anything_to_print_is_named(self):
+        """ドライブには「名前」が無い。空の行で「足しませんでした」と出ても、何のことか分からない。"""
+        self.patch(JobManager, "_files_below", staticmethod(lambda _folder: []))
+        self.patch(Path, "is_dir", lambda _path: True)
+        self.assertEqual(self.manager.add_paths(["Q:/"]), ["Q:\\"])
+
+    def test_a_lock_file_of_office_is_not_worth_a_word(self):
+        """だれかが開いているブックと並んで見えていることがある。「印刷できません」と出ると、ブックのほうだと思う。"""
+        self.assertEqual(self.manager.add_paths(["C:/見積.xlsx", "C:/~$見積.xlsx"]), [])
+        self.assertEqual(self.names(), ["見積.xlsx"])
 
     def test_the_lock_files_of_office_are_not_documents(self):
         """だれかが開いているブックの隣には、隠しファイル「~$見積.xlsx」がある。足すと、必ず失敗する行になる。"""
@@ -255,6 +273,14 @@ class QueueOrderTest(JobManagerTestCase):
         self.assertEqual(self.changes, 9)
         self.manager.sort_jobs(6, descending=True)
         self.assertEqual(self.names(), ["B.pdf", "a.xlsx", "c.docx"])
+
+    def test_numbers_in_names_are_sorted_by_their_size(self):
+        """エクスプローラーと同じ順。1, 10, 2 と並ぶと、紙も、その順に出る。"""
+        self.manager.add_files(["C:/10月/a2.pdf", "C:/9月/a10.pdf", "C:/9月/A9.pdf"])
+        self.manager.sort_jobs(1)
+        self.assertEqual(self.names(), ["a2.pdf", "A9.pdf", "a10.pdf"])
+        self.manager.sort_jobs(2)
+        self.assertEqual(self.names(), ["A9.pdf", "a10.pdf", "a2.pdf"])
 
     def test_sorting_by_the_place_keeps_the_files_of_a_folder_together(self):
         """見えているのはフォルダーの名前。下のフォルダーのファイルが途中に割り込むと、紙も 2 つに分かれて出る。"""

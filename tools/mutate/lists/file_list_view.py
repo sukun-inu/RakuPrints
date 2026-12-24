@@ -507,8 +507,14 @@ MUTS = [
     (
         "Space で、枠のある行ではなく、前に選んだ行の印が変わる",
         P,
-        "            if rows and self.by_keyboard and framed not in rows:\n",
+        "            if rows and self.by_keyboard and framed.isValid() and framed.row() not in rows:\n",
         "            if False:\n",
+    ),
+    (
+        "並べ替えてから全部を選んで Space を押すと、いちばん下の 1 件だけが変わる",
+        P,
+        " and framed.isValid() and framed.row()",
+        " and framed.row()",
     ),
     (
         "外した行を押したあとの Space で、枠も無いのに、その行の印が変わる",

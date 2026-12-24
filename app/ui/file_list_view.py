@@ -677,10 +677,10 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             return
         if event.key() == QtCore.Qt.Key_Space:
             rows = [idx.row() for idx in self.selectionModel().selectedRows()]
-            framed = self.currentIndex().row()
-            if rows and self.by_keyboard and framed not in rows:
+            framed = self.currentIndex()  # 並べ替えたあとは、どの行にも無い。
+            if rows and self.by_keyboard and framed.isValid() and framed.row() not in rows:
                 # 矢印キーで、選んだ行の外へ出ている。変わるのは、枠で囲んで見せている行。
-                job = self._job_manager.get_job(framed)
+                job = self._job_manager.get_job(framed.row())
                 self._job_manager.set_job_enabled(job.id, not job.enabled)
                 return
             if rows:

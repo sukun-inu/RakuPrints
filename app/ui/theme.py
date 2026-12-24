@@ -293,9 +293,9 @@ def _style_sheet(colors: Look, accent: str, dark: bool) -> str:
         QPushButton:flat:hover {{ background: {c.hover}; }}
 
         /* 上のボタンの並び */
-        /* 1366 px の画面でも、いちばん長い英語のボタンまで全部並ぶように、横の余白を少しずつ詰める */
+        /* いちばん長い英語でも、Full HD のノートの窓（150 % で 1264 px）に全部並ぶように、横の余白を詰める */
         QToolBar {{ spacing: 6px; background: transparent; border: none; padding: 0; }}
-        QToolBar QToolButton {{ padding: 4px 11px; }}
+        QToolBar QToolButton {{ padding: 4px 7px; }}
         QToolBar::separator {{ width: 1px; margin: 5px 4px; background: {c.edge}; }}
         QToolButton:checked {{ background: {c.pressed}; border-color: {c.mark}; }}
         QToolButton#qt_toolbar_ext_button {{

@@ -673,6 +673,8 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._fullscreen_job_id = ""
         self._fullscreen_waiting = False
 
+        # いま並べているもの（ジョブ・下の文・描く中身）。
+        self._cards: list[tuple[str, str, PreviewRequest | None]] = []
         self._jobs_by_id: dict[str, PrintJob] = {}
         self._items_by_job: dict[str, QtWidgets.QListWidgetItem] = {}
         self._images_by_job: dict[str, QtGui.QImage] = {}
@@ -821,6 +823,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             self._fullscreen_dialog = None
         self._fullscreen_job_id = ""
 
+        self._cards.clear()
         self._jobs_by_id.clear()
         self._items_by_job.clear()
         self._images_by_job.clear()
@@ -837,8 +840,17 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             clear_preview_blob_cache()
 
     def set_jobs(self, jobs: list[PrintJob]) -> None:
-        self._cancel_list_worker()
+        shown = jobs[: self._max_items]
+        cards = [(job.id, self._item_text(job), self._request(job)) for job in shown]
         self._selected_total = len(jobs)
+        if cards and cards == self._cards:
+            # 倍率・部数・印を変えただけでも、本体はここを呼ぶ。並べ直すと、そのたびに、大きく見ている絵がぼやけ、
+            # 開けなかった Word のファイルを、また開こうとする。
+            self._update_summary()
+            return
+
+        self._cards = cards
+        self._cancel_list_worker()
         self._request_token += 1
 
         self.preview_list.clear()
@@ -855,33 +867,37 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             return
 
         self.stack.setCurrentWidget(self.preview_list)
-        for job in jobs[: self._max_items]:
+        for job, (_id, text, request) in zip(shown, cards):
             self._jobs_by_id[job.id] = job
-            item = QtWidgets.QListWidgetItem(self._item_text(job))
+            item = QtWidgets.QListWidgetItem(text)
             item.setData(QtCore.Qt.UserRole, job.id)
             item.setTextAlignment(QtCore.Qt.AlignHCenter)
             item.setToolTip(job.file_path)
             self.preview_list.addItem(item)
             self._items_by_job[job.id] = item
 
-            if not self._can_render_preview(job.file_type):
+            if request is None:
                 continue
 
-            signature = self._file_signature(job)
-            self._requests[job.id] = PreviewRequest(
-                job_id=job.id,
-                file_path=job.file_path,
-                file_type=job.file_type,
-                signature=signature,
-                sheet=next(iter(job.excel_sheets), ""),
-            )
-            cached_image = self._image_cache.get(signature) if signature else None
+            self._requests[job.id] = request
+            cached_image = self._image_cache.get(request.signature) if request.signature else None
             if cached_image is not None:
                 self._images_by_job[job.id] = cached_image
                 self._asked_edges[job.id] = _CARD_EDGE
 
         self._update_summary()
         self._schedule_layout_refresh(immediate=True)
+
+    def _request(self, job: PrintJob) -> PreviewRequest | None:
+        if not self._can_render_preview(job.file_type):
+            return None
+        return PreviewRequest(
+            job_id=job.id,
+            file_path=job.file_path,
+            file_type=job.file_type,
+            signature=self._file_signature(job),
+            sheet=next(iter(job.excel_sheets), ""),
+        )
 
     def _card_edge(self) -> int:
         """カードの絵を、どの大きさで描くか。小さい絵を引き伸ばすと、拡大しても字が読めない。

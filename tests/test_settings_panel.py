@@ -401,6 +401,18 @@ class RulesTableTest(SettingsPanelTestCase):
         self.panel.set_rules({".pdf": {}}, DEFAULT)
         self.assertFalse(button.isEnabled(), "作り直した表では、まだ何も選んでいない")
 
+    def test_the_delete_key_removes_the_kind_the_keyboard_is_at(self):
+        """Tab で［削除］まで進むと、途中の欄を全部通るので、選ばれているのは、いつもいちばん下の種類になる。"""
+        table = self.panel.rules_table
+        self.panel.show()
+        self.process_events()
+        for row, extension in ((0, ".doc"), (1, ".pdf")):
+            table.cellWidget(row, 1).setFocus()
+            QtTest.QTest.keyClick(table.cellWidget(row, 1), QtCore.Qt.Key_Delete)
+            self.assertEqual(self.take(), [("rule_remove_requested", [extension])])
+        QtTest.QTest.keyClick(self.panel.copies_spin, QtCore.Qt.Key_Delete)
+        self.assertEqual(self.take(), [], "部数の数字を消しただけで、種類が消えない")
+
     def test_a_kind_typed_with_a_star_or_in_full_width_still_works(self):
         """「*.pdf」や全角で足すと、どのファイルにも当たらないルールが黙って残り、伝票がいつものプリンターから出る。"""
         for typed in ("*.pdf", "ｐｄｆ", "．ＰＤＦ"):

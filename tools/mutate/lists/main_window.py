@@ -20,6 +20,7 @@ MUTS = [
     ),
     ("選んだフォルダーが並ばない", P, "            self._add([folder])\n", "            pass\n"),
     ("印刷できないものを落としても、何も言わない", P, "        if refused:\n", "        if False:\n"),
+    ("ふつうに足しただけでも、空の知らせが開く", P, "        if refused:\n", "        if True:\n"),
     (
         "知らせの窓を閉じるまで、エクスプローラーが固まる",
         P,
@@ -717,10 +718,11 @@ MUTS = [
         "            if index < 0:  # 同じ紙でも",
         "            if False:  # 同じ紙でも",
     ),
+    ("種類を消すと、キーボードが［追加］へ移る", SETTINGS, "            self.rules_table.setFocus()\n", ""),
     (
         "英語にすると、右端のボタンが、せまい画面で「»」の中に隠れる",
         "app/ui/theme.py",
-        "QToolBar QToolButton {{ padding: 4px 11px; }}",
-        "QToolBar QToolButton {{ padding: 4px 14px; }}",
+        "QToolBar QToolButton {{ padding: 4px 7px; }}",
+        "QToolBar QToolButton {{ padding: 4px 9px; }}",
     ),
 ]

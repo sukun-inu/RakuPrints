@@ -251,6 +251,18 @@ MUTS = [
     ("種類ごとの欄に、いちばん下まで通り過ぎないと着かない", P, "            self.setTabOrder(before, combo)\n", ""),
     ("種類ごとの欄を、下から順にたどる", P, "            before = combo\n", ""),
     (
+        "種類の欄で Delete を押しても、その種類が消えない",
+        P,
+        "        self.rules_table.installEventFilter(self)\n",
+        "",
+    ),
+    (
+        "部数の数字を消すと、選んである種類まで消える",
+        P,
+        "        if watched is self.rules_table and event.type()",
+        "        if event.type()",
+    ),
+    (
         "確認しないのに、「先にダウンロードしておく」を選べる",
         P,
         "        self.auto_update_box.setEnabled(update_check_enabled)\n",

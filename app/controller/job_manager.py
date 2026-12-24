@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ctypes
+import functools
 import os
 from pathlib import Path
 from typing import List
@@ -13,6 +15,11 @@ from app.model.print_job import PrintJob, FileType, JobStatus
 from app.backend.printer_utils import get_default_printer_name
 from app.backend.excel_backend import ExcelBackend
 from app.i18n import t
+
+# 名前の順は、エクスプローラーと同じ（請求書2 → 請求書10）。違うと、出てくる紙の順が、フォルダーで見た順と合わない。
+_name_order = functools.cmp_to_key(ctypes.windll.shlwapi.StrCmpLogicalW)
+
+_OFFICE_LOCK = "~$"  # 開いている Office のファイルの隣にできる、目印のファイル。書類ではない。
 
 
 class JobManager(QtCore.QObject):
@@ -80,13 +87,23 @@ class JobManager(QtCore.QObject):
         files: List[str] = []
         refused: List[str] = []
         for path in map(Path, paths):
-            inside = [item for item in path.glob("**/*") if item.is_file()] if path.is_dir() else [path]
-            printable = [str(item) for item in inside if self._detect_file_type(str(item)) != FileType.UNKNOWN]
+            inside = self._files_below(path) if path.is_dir() else [str(path)]
+            printable = [item for item in inside if self._detect_file_type(item) != FileType.UNKNOWN]
             files += printable
-            if not printable:
+            # 目印のことは言わない。「~$見積.xlsx」と出ると、見積.xlsx のほうが印刷できないと思う。
+            if not printable and not path.name.startswith(_OFFICE_LOCK):
                 refused.append(path.name or str(path))
         self.add_files(files)
         return refused
+
+    @staticmethod
+    def _files_below(folder: Path) -> List[str]:
+        """フォルダーの中のファイル。名前の順で、下のフォルダーのものは後ろ。Windows が返す順は、置き場によって違う。"""
+        found: List[str] = []
+        for place, folders, names in os.walk(folder):
+            folders.sort(key=_name_order)
+            found += [os.path.join(place, name) for name in sorted(names, key=_name_order)]
+        return found
 
     def move_job(self, from_index: int, to_index: int) -> None:
         if from_index < 0 or from_index >= len(self._jobs):
@@ -269,10 +286,10 @@ class JobManager(QtCore.QObject):
             if column == 0:
                 return 1 if job.enabled else 0
             if column == 1:
-                return job.file_name.lower()
+                return _name_order(job.file_name)
             if column == 2:
                 # 名前まで続けて比べると、同じフォルダーのファイルの間に、下のフォルダーのものが割り込む。
-                return os.path.dirname(job.file_path).lower(), job.file_name.lower()
+                return _name_order(os.path.dirname(job.file_path)), _name_order(job.file_name)
             if column == 3:
                 return job.file_type.value.lower()
             if column == 4:
@@ -390,7 +407,7 @@ class JobManager(QtCore.QObject):
 
     @staticmethod
     def _detect_file_type(file_path: str) -> FileType:
-        if Path(file_path).name.startswith("~$"):  # 開いている Office のファイルの隣にできる目印。書類ではない
+        if Path(file_path).name.startswith(_OFFICE_LOCK):
             return FileType.UNKNOWN
         ext = Path(file_path).suffix.lower()
         if ext == ".pdf":

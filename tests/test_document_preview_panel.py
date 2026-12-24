@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import fitz
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from app.i18n import set_language, t
+from app.i18n import TRANSLATIONS, set_language, t
 from app.model.print_job import FileType, PrintJob
 from app.ui import document_preview_panel as preview
 from app.ui.document_preview_panel import DocumentPreviewPanel
@@ -883,6 +883,44 @@ class ZoomTest(PreviewTestCase):
         # 倍率を変えるたびに描き直すと、Word のファイルでは、そのたびに何秒も待たされる。
         self.assertEqual(self.renders, [("a.pdf", 640), ("a.pdf", 1179)])
         self.assertEqual(self.colour(job), "cyan")
+
+    def test_the_same_files_again_keep_their_sharp_pictures(self):
+        """倍率・部数・印のどれを変えても、本体は、同じ行を渡し直してくる。そのたびに、大きく見ている字がぼやける。"""
+        job, broken = self.pdf("a.pdf", "cyan", size=A5), self.pdf("broken.pdf", "red")
+        Path(broken.file_path).write_bytes(CORRUPT_PDF)
+        self.panel.set_zoom("custom", 400)
+        self.show_jobs(job, broken)
+        drawn = list(self.renders)
+        for percent in (390, 400):
+            self.panel.set_zoom("custom", percent)
+            self.panel.set_jobs([job, broken])
+            self.assert_loading(False)
+            self.assertGreater(self.panel._images_by_job[job.id].height(), 1000)
+            self.settle()
+        self.assertEqual(self.renders, drawn, "開けないファイルも、開こうとし直さない（Word だと、そのたびに起動する）")
+        self.assertIn(t("preview_failed"), self.panel.preview_list.item(1).text())
+
+    def test_the_same_file_with_something_new_is_shown_anew(self):
+        """ページ数は、あとから分かる。中身を直して保存したときも、選んでいるものを渡し直せば、新しいほうが出る。"""
+        job = self.pdf("a.pdf", "cyan")
+        self.show_jobs(job)
+        job.page_count = 3
+        self.panel.set_jobs([job])
+        self.assertIn(t("preview_pages_fmt", kind=t("label_pdf"), count=3), self.panel.preview_list.item(0).text())
+        self.pdf("a.pdf", "yellow", "yellow")
+        self.show_jobs(job)
+        self.assertEqual(self.colour(job), "yellow")
+
+    def test_the_count_follows_the_selection_beyond_the_cards(self):
+        """9 件目からはカードに出ない。何件選んでいるかまで止まると、選べていないと思う。"""
+        jobs = [self.job(f"C:/{number}.pdf", FileType.PDF) for number in range(10)]
+        for chosen in (jobs[:9], jobs):
+            self.panel.set_jobs(chosen)
+            self.assertEqual(self.panel.summary_label.text(), f"{len(chosen)} 件選択 / 8 件表示")
+        for language, texts in TRANSLATIONS.items():
+            self.assertRegex(
+                texts["usage_body"], r"\b8 ?(件まで|at a time|개까지|项)", f"{language} の使い方にも書いてある"
+            )
 
     def test_an_enlarged_page_uses_every_pixel_of_a_fine_display(self):
         """画面の拡大率が 200% のノート PC では、同じ倍率でも、2 倍の細かさが要る。"""

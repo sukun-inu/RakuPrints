@@ -339,6 +339,15 @@ class SelectingAndTickingTest(FileListTestCase):
             self.assertEqual((self.ticked(), self.view.currentIndex().row()), (expected, 2))
         self.assertEqual(self.selected(), ["a.pdf"])
 
+    def test_the_space_key_after_sorting_changes_every_selected_row(self):
+        """並べ替えると、枠はどの行にも無い。いちばん下の 1 件だけが変わると、外したつもりのものが全部印刷される。"""
+        self.view.clearSelection()
+        self.press(Key.Key_Down)
+        self.view.sortByColumn(NAME, QtCore.Qt.AscendingOrder)
+        self.press(Key.Key_A, Ctrl)
+        self.press(Key.Key_Space)
+        self.assertEqual(self.ticked(), [])
+
     def test_the_space_key_after_the_mouse_changes_the_selected_rows(self):
         """マウスで選ぶのをやめた行にも、Qt の「いまの行」は残る。枠は出していないので、変わるのは選んである行だけ。"""
         self.select("a.pdf", "b.docx", "c.xlsx")

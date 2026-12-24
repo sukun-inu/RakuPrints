@@ -9,7 +9,7 @@ does not have to be opened one file at a time. Drag the whole lot in and press p
 
 It **switches printers automatically per file type**, and works out
 page orientation for Excel sheets by looking at the content. A preview shows the first page
-of each file, so a wrong file is noticed before it reaches paper.
+of the files you select, up to eight at a time, so a wrong file is noticed before it reaches paper.
 
 > **Impact —** Built to replace a manual Adobe Acrobat workflow at a vehicle inspection
 > shop: ~170 documents a day taking 50+ minutes, now about 5 minutes. In daily

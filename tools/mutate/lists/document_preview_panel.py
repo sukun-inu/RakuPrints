@@ -74,9 +74,28 @@ MUTS = [
     (
         "選び直しても番号が変わらない",
         P,
-        "        self._selected_total = len(jobs)\n        self._request_token += 1\n",
-        "        self._selected_total = len(jobs)\n",
+        "        self._cancel_list_worker()\n        self._request_token += 1\n",
+        "        self._cancel_list_worker()\n",
     ),
+    (
+        "倍率や部数を変えるたびに、大きく見ている絵がぼやけて、描き直す",
+        P,
+        "        if cards and cards == self._cards:\n",
+        "        if False:\n",
+    ),
+    (
+        "ページ数が分かっても、中身が変わっても、前のカードのまま",
+        P,
+        "cards == self._cards:",
+        "[card[0] for card in cards] == [card[0] for card in self._cards]:",
+    ),
+    (
+        "9 件目から、選んだ件数が動かない",
+        P,
+        "            self._update_summary()\n            return\n",
+        "            return\n",
+    ),
+    ("片付けたあと、同じファイルを出せない", P, "        self._cards.clear()\n", ""),
     ("前の選択の残りを全部描く", P, "            if self.isInterruptionRequested():\n                break\n", ""),
     (
         "描いている間に選んだファイルを忘れる",
@@ -112,10 +131,10 @@ MUTS = [
     (
         "描けない種類まで描こうとする",
         P,
-        "            if not self._can_render_preview(job.file_type):\n                continue\n",
+        "        if not self._can_render_preview(job.file_type):\n            return None\n",
         "",
     ),
-    ("選んだ全部を描く", P, "for job in jobs[: self._max_items]:", "for job in jobs:"),
+    ("選んだ全部を描く", P, "shown = jobs[: self._max_items]", "shown = jobs"),
     (
         "件数の選択と表示が逆",
         P,
@@ -441,8 +460,8 @@ MUTS = [
     (
         "小さい絵だけ、選んだシートにならない",
         P,
-        '                signature=signature,\n                sheet=next(iter(job.excel_sheets), ""),\n',
-        "                signature=signature,\n",
+        '            signature=self._file_signature(job),\n            sheet=next(iter(job.excel_sheets), ""),\n',
+        "            signature=self._file_signature(job),\n",
     ),
     (
         "全画面だけ、選んだシートにならない",
