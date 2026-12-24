@@ -1,0 +1,123 @@
+name: Tests
+
+# lint とテスト。CI（ci.yml）から呼ばれる。
+#
+#   lint        ruff・全ファイルの構文（Python と PowerShell）
+#   unit        テスト全部（tests/）と、実行率の下限（pyproject.toml の fail_under）。Windows 2 種で回す
+#   mutation    変異テスト全部（tools/mutate/）。コードをわざと壊して、テストが落ちることを確かめる
+#
+# インストーラーで入れた exe の確かめと、本当に印刷するテスト（e2e/）は build.yml。
+#
+# pytest は入れていない。テストは必ず unittest で書く。
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the tools
+        run: pip install -q --require-hashes -r tools/requirements.lock
+
+      - name: Lint (ruff)
+        run: python -m ruff check --output-format github .
+
+      - name: Compile every Python file
+        # テストが読み込まないファイル（RakuPrint.spec など）の構文の誤りも、ここで見つける。
+        run: |
+          python -m compileall -q app tools tests e2e
+          python -c "compile(open('RakuPrint.spec', encoding='utf-8').read(), 'RakuPrint.spec', 'exec')"
+
+      - name: Parse every PowerShell script
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem scripts, e2e -Recurse -Filter *.ps1) {
+              $errors = $null
+              $null = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+              foreach ($e in $errors) { Write-Host "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"; $failed = $true }
+              Write-Host "parsed $($file.Name)"
+          }
+          if ($failed) { exit 1 }
+
+  unit:
+    name: unit (${{ matrix.os }})
+    strategy:
+      # 片方が落ちても、もう片方は最後まで回す（どちらの Windows の問題かを 1 回で知るため）。
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the app's dependencies and the tools
+        run: pip install -q --require-hashes -r requirements.lock -r tools/requirements.lock
+
+      - name: Run every test
+        env:
+          PYTHONUTF8: "1"
+        run: python -m coverage run -m unittest discover -s tests -t .
+
+      - name: Coverage must not go down
+        # 下限は pyproject.toml の fail_under。目標ではなく、今より悪くしないための歯止め。
+        env:
+          PYTHONUTF8: "1"
+        shell: bash
+        run: |
+          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
+          python -m coverage report
+
+  mutation:
+    name: mutation (${{ matrix.shard }}/6)
+    strategy:
+      # 捕まらなかった変異を 1 回で全部知るため、ほかの分担は止めない。
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the app's dependencies
+        run: pip install -q --require-hashes -r requirements.lock
+
+      - name: Break the code one place at a time; the tests must notice
+        env:
+          PYTHONUTF8: "1"
+          SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: python -m tools.mutate.run --shard "$SHARD/6"

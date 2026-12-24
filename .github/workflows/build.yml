@@ -1,0 +1,176 @@
+name: Build
+
+# インストーラーを作り、使う人と同じように入れて・動かして・印刷して・消す。CI（ci.yml）から呼ばれる。
+#
+#   installer   scripts/build.ps1 で作り、成果物 installer に置く（プルリクエストの画面から落として試せる）
+#   smoke       scripts/smoke-test.ps1。Windows 2 種 × 新規・公開中の版からの上書き・いちばん古い版からの上書き
+#   update      アプリの中からの更新を、会社のプロキシ越しに、画面のボタンを押して通す（e2e/test_in_app_update.py）。
+#               本物の署名の鍵はここには無いので、使い捨ての鍵で、使い捨ての版を 2 つ作る（e2e/trial.py）
+#
+# 公開するとき（release.yml）は、作り直さず、**ここで確かめた成果物をそのまま** 置く。
+#
+# Word・Excel・PowerPoint の本当の印刷は、runner に Office が無いので、ここではできない（tests/ が、偽物の Office を
+# 相手に呼び方と後始末を確かめるところまで）。公開の前に実機で見るものは docs/RELEASE.ja.md の 3.。
+on:
+  workflow_call:
+    outputs:
+      fingerprint:
+        description: SHA-256 of SHA256SUMS.txt, which lists every file that was built
+        value: ${{ jobs.installer.outputs.fingerprint }}
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: installer
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      fingerprint: ${{ steps.built.outputs.fingerprint }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        # 配る exe に入る Python はこれ。3.13 のいちばん新しい修正版が入る。
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+          check-latest: true
+
+      - name: Install exactly what is in the lock file
+        # キャッシュは使わない（配るものを作るところに、前の run の残りを持ち込まない）。
+        run: pip install -q --no-cache-dir --require-hashes -r requirements.lock
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: ./scripts/ci/install-inno-setup.ps1
+
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build.ps1 -Python python
+
+      - name: Take the fingerprint of what was built
+        # 成果物を使うジョブは、どれも、受け取ったらすぐにこれと比べる（理由は tools/release.py の fingerprint_problems）。
+        id: built
+        shell: bash
+        run: echo "fingerprint=$(sha256sum < installer_output/SHA256SUMS.txt | cut -c1-64)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: installer_output/*
+          if-no-files-found: error
+          # もう圧縮してある。
+          compression-level: 0
+          # 公開の承認（release.yml）を待つあいだ、残っていること。
+          retention-days: 30
+
+  smoke:
+    name: smoke (${{ matrix.os }}, ${{ matrix.from }})
+    needs: installer
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        # fresh: 新規。previous: 公開中の、ひとつ前の版から。v0.1.0: 最初の版から（長く更新していない人）。
+        from: [fresh, previous, v0.1.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python (for the printing tests)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the dependencies of the printing tests
+        run: pip install -q --require-hashes -r requirements.lock
+
+      - name: Download the installer built above
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: installer_output
+
+      - name: Check that these are the files that were built
+        env:
+          FINGERPRINT: ${{ needs.installer.outputs.fingerprint }}
+        shell: bash
+        run: python -m tools.release verify installer_output --fingerprint "$FINGERPRINT"
+
+      - name: Download the old version
+        if: matrix.from != 'fresh'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ matrix.from }}
+        shell: bash
+        run: |
+          tag="$FROM"
+          if [ "$FROM" = previous ]; then tag=$(python -m tools.release previous); fi
+          gh release download "$tag" --pattern 'RakuPrint_Setup_*.exe' --dir old
+          ls -la old
+
+      - name: Add a printer that writes to a file
+        shell: pwsh
+        run: ./scripts/ci/add-file-printer.ps1 -PrinterName "RakuPrint CI" -OutputFile "$env:RUNNER_TEMP\printed.pdf"
+
+      - name: Install, run, print and uninstall
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          $version = python -m tools.release version
+          $options = @{}
+          if (Test-Path old) { $options.UpgradeFrom = (Get-Item old\*.exe).FullName }
+          ./scripts/smoke-test.ps1 -Installer "installer_output\RakuPrint_Setup_$version.exe" `
+              -ExpectedVersion $version -E2EPython python @options
+
+  update:
+    name: update (${{ matrix.os }}, for ${{ matrix.for }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        # me: 自分用に入れたもの。everyone: みんな用（管理者の権限で入れ替わる）。
+        for: [me, everyone]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the dependencies
+        run: pip install -q --require-hashes -r requirements.lock
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: ./scripts/ci/install-inno-setup.ps1
+
+      - name: Build two throw-away versions
+        shell: pwsh
+        run: python -m e2e.trial "$env:RUNNER_TEMP\trial"
+
+      - name: Update inside the app, through a company proxy
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          RAKUPRINT_TRIAL_FOR: ${{ matrix.for }}
+        run: |
+          $env:RAKUPRINT_TRIAL = "$env:RUNNER_TEMP\trial"
+          python -m unittest e2e.test_in_app_update -v

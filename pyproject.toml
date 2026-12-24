@@ -1,0 +1,47 @@
+# lint（ruff）・整形（black）・テストの実行率（coverage）の設定。
+#
+# 道具の版は tools/requirements.txt。CI では .github/workflows/format.yml が整形し直し、.github/workflows/tests.yml が
+# lint とテストを回す。
+#
+# **しきい値は「今より悪くしない」ための歯止めであって、目標値ではない。** 直したぶんだけ締めていくこと。
+
+[tool.black]
+line-length = 120
+target-version = ["py313"]
+# ほかの作業の写し（git worktree）。いちばん上のフォルダーで回すと、書きかけのものまで直してしまう。
+extend-exclude = '/\.claude/'
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+# E/W: pycodestyle、F: pyflakes（未使用の import や変数）、C90: 循環的複雑度。
+select = ["E", "F", "W", "C90"]
+
+[tool.ruff.lint.mccabe]
+# 今あるものを通すための天井。いちばん大きいのは app/backend/pdf_worker.py の main（46）。10 が ruff の既定値で、
+# 関数を割ったら、この数字も一緒に下げる。
+max-complexity = 46
+
+[tool.ruff.lint.per-file-ignores]
+# 訳文は 1 つの文字列のまま持つ（割ると、ほかの言語と見比べられない）。
+"app/i18n.py" = ["E501"]
+# 画像を base64 で焼き込んだ 1 行。
+"app/ui/icon_data.py" = ["E501"]
+# 1 本が 1000 桁を超える数。
+"app/update_keys.py" = ["E501"]
+# 変異テストの一覧は、置き換える前と後のコードを 1 つの文字列のまま持つ（割ると当てる場所が変わる）。
+"tools/mutate/lists/*" = ["E501"]
+
+[tool.coverage.run]
+branch = true
+source = ["app", "tools"]
+omit = ["tools/mutate/lists/*"]
+# 印刷の待ち・枚数の数え上げは Python のスレッドと QThread で動く。
+concurrency = ["thread"]
+
+[tool.coverage.report]
+fail_under = 95
+skip_empty = true
+show_missing = true

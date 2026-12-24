@@ -1,0 +1,100 @@
+"""プリンターの一覧・用紙の一覧・いつものプリンター。"""
+
+TESTS = ["tests.test_printer_utils"]
+P = "app/backend/printer_utils.py"
+MUTS = [
+    (
+        "共有プリンターが一覧に出ない",
+        P,
+        "win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS",
+        "win32print.PRINTER_ENUM_LOCAL",
+    ),
+    (
+        "この PC のプリンターが一覧に出ない",
+        P,
+        "win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS",
+        "win32print.PRINTER_ENUM_CONNECTIONS",
+    ),
+    ("名前の代わりに説明を出す", P, "printer[2] for printer in printers", "printer[1] for printer in printers"),
+    ("一覧が並んでいない", P, "return sorted(names)", "return names"),
+    (
+        "いつものプリンターが無いと落ちる",
+        P,
+        '        return win32print.GetDefaultPrinter()\n    except Exception:\n        return ""',
+        '        return win32print.GetDefaultPrinter()\n    except ZeroDivisionError:\n        return ""',
+    ),
+    ("別のプリンターの設定が開く", P, '"/p", "/n", printer_name]', '"/p"]'),
+    ("名前なしで設定の窓を開く", P, '        raise RuntimeError("プリンターが見つかりません。")', "        pass"),
+    (
+        "用紙の名前の空白を残す",
+        P,
+        "cleaned = [name.strip() for name in names if name and str(name).strip()]",
+        "cleaned = [name for name in names if name and str(name).strip()]",
+    ),
+    (
+        "空の用紙が並ぶ",
+        P,
+        "cleaned = [name.strip() for name in names if name and str(name).strip()]",
+        "cleaned = [name.strip() for name in names]",
+    ),
+    ("同じ用紙が何度も並ぶ", P, "sizes = sorted(set(cleaned))", "sizes = sorted(cleaned)"),
+    ("控えを使わず、毎回プリンターに聞く", P, "        if now - cached_ts < _CACHE_TTL_SECONDS:", "        if False:"),
+    ("いつまでも古い控えを使う", P, "        if now - cached_ts < _CACHE_TTL_SECONDS:", "        if True:"),
+    ("控えが 1 分で切れる", P, "_CACHE_TTL_SECONDS = 60 * 60", "_CACHE_TTL_SECONDS = 60"),
+    ("控えを書かない", P, "        _save_paper_cache(cache)\n", ""),
+    (
+        "ほかのプリンターの控えを消す",
+        P,
+        "        cache[printer_name] = {",
+        "        cache = {}\n        cache[printer_name] = {",
+    ),
+    (
+        "答えないプリンターの用紙が、全部消える",
+        P,
+        "    except Exception:\n        return cached_sizes or []",
+        "    except Exception:\n        return []",
+    ),
+    (
+        "空の答えで、前の用紙が全部消える",
+        P,
+        "        if not names:\n            return cached_sizes or []",
+        "        if not names:\n            return []",
+    ),
+    (
+        "壊れた控えで落ちる",
+        P,
+        "        return data if isinstance(data, dict) else {}\n    except Exception:\n        return {}",
+        "        return data if isinstance(data, dict) else {}\n    except KeyError:\n        return {}",
+    ),
+    ("辞書でない控えで落ちる", P, "return data if isinstance(data, dict) else {}", "return data"),
+    (
+        "控えを書けないと、用紙が選べない",
+        P,
+        "            handle.write(json.dumps(data, indent=2))\n    except Exception:\n        return",
+        "            handle.write(json.dumps(data, indent=2))\n    except KeyError:\n        return",
+    ),
+    ("インストールした版で、書けない場所に控えを置く", P, 'if getattr(sys, "frozen", False):', "if False:"),
+    ("Excel 用の名前にポートを付けない", P, 'return f"{printer_name} on {port}"', "return printer_name"),
+    ("ポートが 2 つのプリンターで、両方を付ける", P, 'port = port.split(",")[0].strip()', "port = port.strip()"),
+    ("プリンターのハンドルを閉じない", P, "            win32print.ClosePrinter(handle)", "            pass"),
+    (
+        "いつものプリンターを変えられなくても、成功と答える",
+        P,
+        "                except Exception:\n                    return False\n        return False",
+        "                except Exception:\n                    return False\n        return True",
+    ),
+    ("いつものプリンターを変えずに、成功と答える", P, "        win32print.SetDefaultPrinter(printer_name)\n", ""),
+    (
+        "ポート付きの名前で、もう一度試さない",
+        P,
+        '        if " on " in printer_name:\n            base',
+        "        if False:\n            base",
+    ),
+    ("用紙の一覧が、いつも空になる", P, "_DC_PAPERNAMES = 16", "_DC_PAPERNAMES = 2"),
+    (
+        "ポートに None を渡して、いつも断られる",
+        P,
+        'printer_name, "", _DC_PAPERNAMES',
+        "printer_name, None, _DC_PAPERNAMES",
+    ),
+]

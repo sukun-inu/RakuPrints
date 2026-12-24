@@ -1,0 +1,16 @@
+# CI の道具（アプリには入らない）。版は == で固定する。
+#
+# ここを直したら tools/requirements.lock も作り直す（python tools/lock.py。CI の Format も作り直して返す）。
+# black を上げて整形が変わったときも、Format が直した形を返し、Autofix がブランチに積む（docs/CI.ja.md の 4.）。
+
+# lint・整形・テストの実行率
+ruff==0.17.6
+black==26.10.1
+coverage==7.16.2
+
+# 依存のロックを作る（tools/lock.py）
+uv==0.14.0
+
+# 依存の既知の脆弱性（tools/audit.py）と、GitHub Actions の workflow の検査
+pip-audit==2.10.1
+zizmor==1.33.1

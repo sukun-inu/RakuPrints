@@ -1,0 +1,58 @@
+# 依存の更新を Dependabot に見張らせる。
+#
+# 依存の版は全部固定してある（requirements.txt は ==、requirements.lock はハッシュまで）。固定すると、上げどきを知る手段が
+# 無くなるので、教える仕組みと対で置く。
+#
+# Dependabot が直すのは requirements.txt だけで、requirements.lock は直さない。だからそのプルリクエストは、はじめは CI の
+# Format が「ロックが古い」と落とす。次を 1 回打つと、Autofix がロックを積んで CI を回し直す（docs/CI.ja.md の 4.）:
+#   gh workflow run ci.yml --ref <そのプルリクエストのブランチ>
+#
+# プルリクエストの入れ先は main。版（app/version.py）は変わらないので、main に入っても何も公開されない。使う人に届くのは、
+# 次のリリースブランチを main から切って出したとき（docs/RELEASE.ja.md）。
+#
+# cooldown は、出たばかりの版をすぐには取り込まないため（乗っ取られて公開された版は、たいてい数日で見つかって消える）。
+# 脆弱性の更新（security updates）には掛からない。
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directories:
+      - /
+      - /tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      # 脆弱性の知らせがあったものは、まとめて 1 つで、すぐ受け取る。
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      # パッチとマイナーはまとめて 1 つ。メジャーは 1 つずつ（まとめると、1 つの壊れる更新が全部を止める）。
+      python:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore"
+      include: scope
+
+  # workflow が使う action は、commit の SHA で固定してある（タグは、あとから別の中身に付け替えられる）。
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+      include: scope

@@ -1,0 +1,139 @@
+name: Format
+
+# 整形（black）と、依存のロック（requirements.lock・tools/requirements.lock）を作り直して、差分が出たら落ちる。CI（ci.yml）
+# から呼ばれる。
+#
+#   code      black で整形し直す
+#   lock      ロックを作り直す。requirements.txt だけを直した変更（Dependabot のものも）が、古いロックのまま入らないように。
+#             直接の依存を変えていなければ、差分は出ない（tools/lock.py の説明）
+#   Autofix   出た差分を、確かめてから 1 つの commit にしてブランチに積み、CI を回し直す。人が、落ちる → 取ってくる →
+#             積む → もう一度待つ、をやらなくて済むように
+#
+# 積む前に何を確かめるかは tools/autofix.py。code と lock を分けてあるのは、整形の道具から、ロックに手を出せなくするため。
+#
+# 手で当てるなら: gh run download <run の ID> -p 'fix-*' && git apply fix-*/*.patch
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    name: code (black)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      patch: ${{ steps.keep.outputs.patch }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the tools
+        run: pip install -q --require-hashes -r tools/requirements.lock
+
+      - name: Reformat
+        run: python -m black -q .
+
+      - name: Fail if anything changed
+        id: keep
+        run: python -m tools.autofix keep code "$RUNNER_TEMP/fix"
+
+      - name: Upload the fix
+        if: failure() && steps.keep.outputs.patch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fix-code
+          path: ${{ runner.temp }}/fix
+          retention-days: 7
+
+  lock:
+    name: lock (uv)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      patch: ${{ steps.keep.outputs.patch }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install the tools
+        run: pip install -q --require-hashes -r tools/requirements.lock
+
+      - name: Make the lock files again
+        run: python tools/lock.py
+
+      - name: Fail if anything changed
+        id: keep
+        run: python -m tools.autofix keep lock "$RUNNER_TEMP/fix"
+
+      - name: Upload the fix
+        if: failure() && steps.keep.outputs.patch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fix-lock
+          path: ${{ runner.temp }}/fix
+          retention-days: 7
+
+  autofix:
+    name: Autofix (push the fixes to the branch)
+    # 積むのは、このリポジトリのブランチのときだけ（fork と Dependabot のトークンは書き込めない）。main とタグには
+    # 積まない（そこで差分が出たら、それは落ちるべきこと）。Dependabot のプルリクエストは、手で回すと積まれる
+    # （gh workflow run ci.yml --ref <そのブランチ>。docs/CI.ja.md の 4.）。
+    needs: [code, lock]
+    if: >-
+      always()
+      && (needs.code.outputs.patch || needs.lock.outputs.patch)
+      && github.ref != 'refs/heads/main'
+      && !startsWith(github.ref, 'refs/tags/')
+      && github.actor != 'dependabot[bot]'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out the branch tip
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          # トークンは、下で push するときにだけ渡す。
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Download the fixes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fix-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/fix
+
+      - name: Check the fixes, commit them, push, and start CI again
+        # 書き込めるトークンを持つので、このジョブでは、外から取ってきた部品を 1 つも入れない。
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          # この run が検査した commit（プルリクエストでは、ブランチの先頭）。
+          TESTED: ${{ github.event.pull_request.head.sha || github.sha }}
+          FIXES: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python -m tools.autofix push "$RUNNER_TEMP/fix"
