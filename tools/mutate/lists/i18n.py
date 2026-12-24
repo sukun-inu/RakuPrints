@@ -4,6 +4,7 @@ FILE = "app/i18n.py"
 
 TESTS = ["tests.test_i18n"]
 MUTS = [
+    ("中国語が選べない", FILE, ', "zh": "简体中文"}', "}"),
     ("中国語に 1 つ足りない", FILE, '        "label_all_sheets": "全部工作表",\n', ""),
     ("英語の差し込みの名前を間違える", FILE, "Failed: {failed}", "Failed: {fail}"),
     (
@@ -11,6 +12,12 @@ MUTS = [
         FILE,
         '        "label_all_sheets": "All sheets",\n',
         '        "label_all_sheets": "All sheets",\n        "label_all_sheets": "All",\n',
+    ),
+    (
+        "選んだ行だけのボタンと、全部に効く切り替えが、同じ名前になる",
+        FILE,
+        '"settings_select_printer": "使用指定的打印机"',
+        '"settings_select_printer": "指定打印机"',
     ),
     ("英語に日本語が残る", FILE, '"label_all_sheets": "All sheets"', '"label_all_sheets": "全シート"'),
     (
@@ -56,7 +63,6 @@ MUTS = [
         "        except Exception:\n            return text\n",
         "        except IndexError:\n            return text\n",
     ),
-    ("言語の一覧がいつも日本語で出る", FILE, "    lang = current_language()\n", '    lang = "ja"\n'),
     (
         "1 つの窓の失敗で残りに伝わらない",
         FILE,

@@ -8,8 +8,8 @@ A folder with PDFs, Excel sheets, Word documents and PowerPoint decks mixed toge
 does not have to be opened one file at a time. Drag the whole lot in and press print.
 
 It **switches printers automatically per file type**, and works out
-page orientation for Excel sheets by looking at the content. A preview step before
-anything reaches paper keeps a wrong setting from becoming a hundred wasted pages.
+page orientation for Excel sheets by looking at the content. A preview shows the first page
+of the files you select, up to eight at a time, so a wrong file is noticed before it reaches paper.
 
 > **Impact —** Built to replace a manual Adobe Acrobat workflow at a vehicle inspection
 > shop: ~170 documents a day taking 50+ minutes, now about 5 minutes. In daily
@@ -22,9 +22,9 @@ anything reaches paper keeps a wrong setting from becoming a hundred wasted page
 - Batch printing across PDF, Excel, Word and PowerPoint
 - Automatic printer selection per file type; copies, paper size and duplex (PDF)
 - Automatic page-orientation detection for Excel sheets
-- Pre-print preview, to catch a wrong setting before paper is used
+- Preview of the first page, to catch a wrong file before paper is used
 - Progress and result display, with error logging
-- Drag and drop, Japanese/English UI, dark and light themes
+- Drag and drop, dark and light themes, UI in Japanese, English, Korean and Chinese
 
 ## Using it
 

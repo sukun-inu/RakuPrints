@@ -17,6 +17,7 @@ import json
 import os
 import pkgutil
 import platform
+import re
 import sys
 import tempfile
 import traceback
@@ -113,6 +114,13 @@ def check_release_notes() -> str:
     return f"{len(versions)} versions"
 
 
+def _picture_is_drawn(name: str) -> bool:
+    from PySide6 import QtGui
+
+    image = QtGui.QIcon(name).pixmap(12, 12).toImage()
+    return any(image.pixelColor(x, y).alpha() > 128 for x in range(image.width()) for y in range(image.height()))
+
+
 def check_window() -> str:
     """メイン画面を本当に組み立てて、描けること（Qt のプラグインの欠けはここで出る）。"""
     from PySide6 import QtWidgets
@@ -138,6 +146,10 @@ def check_window() -> str:
             if not qt_texts.follow_language():
                 raise RuntimeError(f"the texts of Qt are missing ({language})")
             apply_theme(application, theme)
+            # 絵が無くても、Qt は何も言わずに、矢印やチェックの印の無い画面を出す。
+            for name in re.findall(r"url\((.+?)\)", application.styleSheet()):
+                if not _picture_is_drawn(name):
+                    raise RuntimeError(f"cannot draw {name}")
             window = MainWindow(context, JobManager(context))
             window.show()
             application.processEvents()

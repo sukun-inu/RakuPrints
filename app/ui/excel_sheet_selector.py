@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtWidgets
 
 from app.i18n import t
+from app.ui.widgets import ListBox, button_row, dialog_layout, main_button
 
 
 class ExcelSheetSelectorDialog(QtWidgets.QDialog):
@@ -18,12 +19,12 @@ class ExcelSheetSelectorDialog(QtWidgets.QDialog):
 
         self._selected: set[str] = set(selected or [])
 
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = dialog_layout(self)
         self.title = QtWidgets.QLabel()
         self.title.setWordWrap(True)
         layout.addWidget(self.title)
 
-        self.list_widget = QtWidgets.QListWidget()
+        self.list_widget = ListBox()
         self.list_widget.setSelectionMode(QtWidgets.QAbstractItemView.NoSelection)
         layout.addWidget(self.list_widget)
 
@@ -36,18 +37,15 @@ class ExcelSheetSelectorDialog(QtWidgets.QDialog):
                 item.setCheckState(QtCore.Qt.Unchecked)
             self.list_widget.addItem(item)
 
-        button_row = QtWidgets.QHBoxLayout()
         self.select_all_button = QtWidgets.QPushButton()
         self.clear_button = QtWidgets.QPushButton()
-        button_row.addWidget(self.select_all_button)
-        button_row.addWidget(self.clear_button)
-        button_row.addStretch(1)
-        layout.addLayout(button_row)
+        layout.addLayout(button_row(self.select_all_button, self.clear_button, None))
 
         self.select_all_button.clicked.connect(self._select_all)
         self.clear_button.clicked.connect(self._clear_all)
 
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))
         layout.addWidget(buttons)
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)

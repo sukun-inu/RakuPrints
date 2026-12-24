@@ -11,6 +11,7 @@ from app.backend.printer_utils import (
     list_paper_sizes,
     set_default_printer,
 )
+from app.i18n import t
 from app.model.print_job import PrintJob
 
 
@@ -31,7 +32,7 @@ def _assert_printer_paper_supported(printer_name: str, paper_size: str) -> None:
     except Exception:
         return
     if sizes and not is_supported_name(paper_size, sizes):
-        raise RuntimeError("プリンターが選択した用紙サイズに対応していません。")
+        raise RuntimeError(t("error_paper_unsupported"))
 
 
 class ExcelBackend:
@@ -43,7 +44,7 @@ class ExcelBackend:
             import pythoncom  # type: ignore
             import win32com.client  # type: ignore
         except Exception as exc:
-            raise RuntimeError("Excel 印刷には pywin32 が必要です。") from exc
+            raise RuntimeError(t("error_needs_part", app="Excel", part="pywin32")) from exc
 
         pythoncom.CoInitialize()
         app = None
@@ -80,7 +81,7 @@ class ExcelBackend:
             import pythoncom  # type: ignore
             import win32com.client  # type: ignore
         except Exception as exc:
-            raise RuntimeError("Excel 印刷には pywin32 が必要です。") from exc
+            raise RuntimeError(t("error_needs_part", app="Excel", part="pywin32")) from exc
 
         pythoncom.CoInitialize()
         app = None
@@ -112,18 +113,11 @@ class ExcelBackend:
                     try:
                         app.ActivePrinter = job_printer
                     except Exception:
-                        resolved_name = ""
                         default_before = get_default_printer_name()
                         if set_default_printer(job_printer):
                             default_changed = True
                         else:
-                            raise RuntimeError(
-                                "Excel がプリンターを指定できません。Excel の既定プリンターに切り替えると印刷できます。"
-                            )
-            if job_printer and not resolved_name and not default_changed:
-                raise RuntimeError(
-                    "Excel がプリンターを指定できません。Excel の既定プリンターに切り替えると印刷できます。"
-                )
+                            raise RuntimeError(t("pdf_refused_printer", printer=job_printer))
             paper_const = _excel_paper_constant(job.paper_size)
             _assert_excel_paper_matches(workbook, job.excel_sheets, paper_const)
             auto_mode = self._context.settings.excel_orientation_mode
@@ -181,7 +175,7 @@ def _find_sheet(workbook, name: str):
     try:
         return workbook.Worksheets(name)
     except Exception as exc:
-        raise RuntimeError(f"シートが見つかりません: {name}") from exc
+        raise RuntimeError(t("error_sheet_missing", sheet=name)) from exc
 
 
 def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: int | None) -> None:
@@ -194,9 +188,9 @@ def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: i
         try:
             current = int(sheet.PageSetup.PaperSize)
         except Exception as exc:
-            raise RuntimeError("Excel の用紙サイズを確認できません。") from exc
+            raise RuntimeError(t("error_excel_paper")) from exc
         if current != paper_const:
-            raise RuntimeError(f"Excel の用紙サイズが選択したサイズと一致しません。 (シート: {name})")
+            raise RuntimeError(f"{t('error_paper_mismatch', app='Excel')} {t('error_at_sheet', sheet=name)}")
 
 
 def _excel_paper_constant(name: str) -> int | None:

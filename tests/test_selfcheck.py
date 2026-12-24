@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from PySide6 import QtGui
+from PySide6 import QtCore, QtGui
 
 from app import i18n, selfcheck, updates
 from app import main as app_main
@@ -284,6 +284,16 @@ class WindowCheckTest(SelfCheckTestCase):
         """訳のファイルの入れ忘れは、エラーにならずに、「はい」が「Yes」のまま配られる。"""
         self.patch(qt_texts, "follow_language", lambda: i18n.current_language() != "zh")
         with self.assertRaisesRegex(RuntimeError, r"texts of Qt are missing \(zh\)"):
+            selfcheck.check_window()
+
+    def test_a_missing_picture_is_a_failure(self):
+        """矢印とチェックの絵の入れ忘れは、エラーにならずに、印の見えないチェックの枠として配られる。"""
+        self.undress_later()
+        QtCore.QDir.setSearchPaths("rakuicons", [str(theme.ICONS_FOLDER)])
+        self.app.setStyleSheet("QCheckBox::indicator { image: url(rakuicons:check-white.svg); }")
+        selfcheck.check_window()
+        self.app.setStyleSheet("QCheckBox::indicator { image: url(rakuicons:forgotten.svg); }")
+        with self.assertRaisesRegex(RuntimeError, "cannot draw rakuicons:forgotten.svg"):
             selfcheck.check_window()
 
     def test_a_missing_icon_is_a_failure(self):

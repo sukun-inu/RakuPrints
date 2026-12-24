@@ -3,6 +3,8 @@ from __future__ import annotations
 from PySide6 import QtWidgets
 
 from app.i18n import t
+from app.ui.notes_view import NotesView
+from app.ui.widgets import button_row, dialog_layout, main_button
 
 
 class UsageDialog(QtWidgets.QDialog):
@@ -10,17 +12,14 @@ class UsageDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.resize(760, 560)
 
-        layout = QtWidgets.QVBoxLayout(self)
-        self.body_view = QtWidgets.QTextBrowser()
-        self.body_view.setOpenExternalLinks(True)
+        layout = dialog_layout(self)
+        self.body_view = NotesView()
         layout.addWidget(self.body_view, 1)
 
-        button_row = QtWidgets.QHBoxLayout()
-        button_row.addStretch(1)
         self.close_button = QtWidgets.QPushButton()
         self.close_button.clicked.connect(self.accept)
-        button_row.addWidget(self.close_button)
-        layout.addLayout(button_row)
+        main_button(self.close_button)
+        layout.addLayout(button_row(None, self.close_button))
 
         self.retranslate()
 

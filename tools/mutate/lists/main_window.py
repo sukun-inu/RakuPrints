@@ -15,15 +15,26 @@ MUTS = [
     (
         "ダイアログで選んだファイルが並ばない",
         P,
-        "            self._job_manager.add_files(files)\n",
-        "            pass\n",
+        "        self._add(files)\n",
+        "",
+    ),
+    ("選んだフォルダーが並ばない", P, "            self._add([folder])\n", "            pass\n"),
+    ("印刷できないものを落としても、何も言わない", P, "        if refused:\n", "        if False:\n"),
+    ("ふつうに足しただけでも、空の知らせが開く", P, "        if refused:\n", "        if True:\n"),
+    (
+        "知らせの窓を閉じるまで、エクスプローラーが固まる",
+        P,
+        "QtCore.QTimer.singleShot(0, lambda: self._tell_refused(refused))",
+        "self._tell_refused(refused)",
     ),
     (
-        "フォルダーを足しても、下の階層のぶんが抜ける",
+        "写真を何百枚も落とすと、知らせが画面より長くなる",
         P,
-        "        if folder:\n            self._job_manager.add_folder(folder, recursive=True)",
-        "        if folder:\n            self._job_manager.add_folder(folder, recursive=False)",
+        "        shown = names[:10]\n",
+        "        shown = list(names)\n",
     ),
+    ("足さなかったものが、10 件だけに見える", P, "        if len(names) > len(shown):\n", "        if False:\n"),
+    ("何なら印刷できるのかを言わない", P, 'kinds=_PRINTABLE.replace("*", "")', 'kinds=""'),
     ("マクロ付きの Excel が選べない", P, " *.xlsm ", " "),
     # --- ボタン ---
     (
@@ -54,7 +65,7 @@ MUTS = [
     (
         "プリンター選びをやめても、その行のプリンターが変わる",
         P,
-        "        if ok and selected:\n            self._job_manager.set_job_printer(job_id, selected)\n",
+        "        if ok:\n            self._job_manager.set_job_printer(job_id, selected)\n",
         "        if True:\n            self._job_manager.set_job_printer(job_id, selected)\n",
     ),
     (
@@ -137,6 +148,9 @@ MUTS = [
         "lambda: self._job_manager.apply_rules(force=True)",
         "lambda: self._job_manager.apply_rules(force=False)",
     ),
+    ("使い方に書いたキーで、印刷が始まらない", P, '[QtGui.QKeySequence("Ctrl+Enter"), ', "["),
+    ("文字のほうの Enter で、印刷が始まらない", P, ', QtGui.QKeySequence("Ctrl+Return")])', "])"),
+    ("使い方と違うキーで、選択印刷になる", P, "setShortcut(QtGui.QKeySequence.Print)", 'setShortcut("Ctrl+L")'),
     # --- シート・PDF の指定 ---
     (
         "シート選びをやめても、選んだシートが変わる",
@@ -153,8 +167,15 @@ MUTS = [
     (
         "開けないブックで、何も言わずに終わる",
         P,
-        '        except Exception as exc:\n            QtWidgets.QMessageBox.warning(self, t("title_excel"), str(exc))\n',
+        '        except Exception as exc:\n            QtWidgets.QMessageBox.warning(self, t("title_excel"), error_text(exc))\n',
         "        except Exception:\n",
+    ),
+    ("ブックの開けない理由が、数字の並びで出る", P, 't("title_excel"), error_text(exc)', 't("title_excel"), str(exc)'),
+    (
+        "プリンターの設定の開けない理由が、数字の並びで出る",
+        P,
+        't("title_printer"), error_text(exc)',
+        't("title_printer"), str(exc)',
     ),
     (
         "選んでいない PDF の大きさまで変わる",
@@ -274,8 +295,14 @@ MUTS = [
     (
         "言葉を変えても、画面が前の言葉のまま",
         P,
-        "        set_language(resolve_language(mode))\n        self._apply_language()\n",
-        "        set_language(resolve_language(mode))\n",
+        "        self._apply_language()\n        self._refresh_settings()\n",
+        "        self._refresh_settings()\n",
+    ),
+    (
+        "言葉を変えても、字の形が前の言葉のまま",
+        P,
+        "        apply_theme(QtWidgets.QApplication.instance(), self._context.settings.theme_mode)",
+        "        pass",
     ),
     ("明るさを変えても、すぐに変わらない", P, "            apply_theme(app, mode)\n", "            pass\n"),
     (
@@ -326,8 +353,8 @@ MUTS = [
     (
         "印刷が終わっても、画面が押せないまま",
         P,
-        "        self._clear_taskbar_progress()\n        self._lock_ui(False)\n",
-        "        self._clear_taskbar_progress()\n",
+        "        self._lock_ui(False)\n",
+        "",
     ),
     (
         "終わっても、進み具合の窓が閉じない",
@@ -437,7 +464,7 @@ MUTS = [
         "        if self._orientation_analyzer and self._orientation_analyzer.isRunning():\n",
         "        if False:\n",
     ),
-    ("判定できないブックのことまで聞く", P, '            if result.recommendation in ("横向き", "縦向き")\n', ""),
+    ("判定できないブックのことまで聞く", P, "            if result.recommendation\n", ""),
     # --- 数・ログ・ヘルプ ---
     (
         "失敗の数に、完了の数を出す",
@@ -454,9 +481,10 @@ MUTS = [
     (
         "ログの要約で、要約と詳細の列が逆",
         P,
-        "            items.append((job.file_name, summary, detail))\n",
-        "            items.append((job.file_name, detail, summary))\n",
+        "            items.append((job.file_name, *self._reason(job)))\n",
+        "            items.append((job.file_name, *reversed(self._reason(job))))\n",
     ),
+    ("失敗の見出しと同じ文を、理由でもう一度言う", P, "job.message.removeprefix(summary).strip()", "job.message"),
     # --- 余白のテスト印刷 ---
     (
         "テスト印刷が、選んだプリンターから出ない",
@@ -524,7 +552,7 @@ MUTS = [
         ".boundedTo(self.screen().availableSize() - QtCore.QSize(16, 40))",
         "",
     ),
-    ("落としたフォルダーが並ばない", P, "self._job_manager.add_dropped", "self._job_manager.add_files"),
+    ("落としたフォルダーが並ばない", P, "self._job_manager.add_paths(paths)", "self._job_manager.add_files(paths)"),
     ("メニューの上を通ると、件数が消えたままになる", P, "lambda text: None if text else self._update_status()", "str"),
     (
         "既定のプリンターが変わっても、前の名前のまま",
@@ -532,13 +560,7 @@ MUTS = [
         "        self._job_manager.jobs_changed.connect(self._refresh_printer_button)\n",
         "",
     ),
-    ("ファイル選びの種類の名前が、いつも日本語で出る", P, 't("filter_printable_files")', '"印刷できるファイル"'),
-    (
-        "何も選ばずに OK を押すと、決めてあったプリンターが消える",
-        P,
-        "        if ok and selected:\n            self._context.update_setting",
-        "        if ok:\n            self._context.update_setting",
-    ),
+    ("ファイル選びの種類の名前が、いつも日本語で出る", P, "{t('filter_printable_files')}", "印刷できるファイル"),
     (
         "プリンターを選ばずに閉じても、「指定」のまま残る",
         P,
@@ -681,8 +703,8 @@ MUTS = [
     (
         "ルールの表の上のホイールで、プリンターが変わる",
         SETTINGS,
-        "            combo = QtWidgets.QComboBox()\n            self._leave_wheel_to_panel(combo)\n",
-        "            combo = QtWidgets.QComboBox()\n",
+        "            combo = ChoiceBox()\n            self._leave_wheel_to_panel(combo)\n",
+        "            combo = ChoiceBox()\n",
     ),
     (
         "プリンターの電源が切れていると、決めた用紙が見えない",
@@ -695,5 +717,12 @@ MUTS = [
         SETTINGS,
         "            if index < 0:  # 同じ紙でも",
         "            if False:  # 同じ紙でも",
+    ),
+    ("種類を消すと、キーボードが［追加］へ移る", SETTINGS, "            self.rules_table.setFocus()\n", ""),
+    (
+        "英語にすると、右端のボタンが、せまい画面で「»」の中に隠れる",
+        "app/ui/theme.py",
+        "QToolBar QToolButton {{ padding: 4px 7px; }}",
+        "QToolBar QToolButton {{ padding: 4px 9px; }}",
     ),
 ]

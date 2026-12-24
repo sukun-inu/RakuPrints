@@ -4,10 +4,12 @@
 """
 
 import json
+import os
 import re
 import unittest
 from pathlib import Path
 
+import pywintypes
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.backend.excel_backend import ExcelBackend
@@ -32,7 +34,8 @@ class AddingFilesTest(MainWindowTestCase):
         window = self.open_window()
         dropped = file_urls("C:/書類/見積.pdf", "C:/書類/表.xlsx")
         self.assertTrue(drop(self.files, dropped, QtCore.QPoint(20, 20), QtCore.Qt.CopyAction))
-        self.assertEqual(self.file_names(), ["見積.pdf", "表.xlsx"])
+        self.process_events()
+        self.assertEqual((self.file_names(), self.messages), (["見積.pdf", "表.xlsx"], []))
         self.assertEqual(window.statusBar().currentMessage(), "ジョブ数: 2 | 完了: 0 | 失敗: 0")
 
     def test_the_files_chosen_in_the_dialog_are_added(self):
@@ -61,7 +64,8 @@ class AddingFilesTest(MainWindowTestCase):
         window = self.open_window()
         window.add_files_action.trigger()
         window.add_folder_action.trigger()
-        self.assertEqual(self.file_names(), ["a.pdf"])
+        self.process_events()
+        self.assertEqual((self.file_names(), self.messages), (["a.pdf"], []))
 
     def test_a_folder_dropped_on_the_list_is_added_with_its_files(self):
         """使い方の画面は「フォルダー追加（ドラッグ&ドロップでも可）」と言うのに、落としても何も起きない。"""
@@ -72,6 +76,38 @@ class AddingFilesTest(MainWindowTestCase):
         dropped = file_urls(str(self.folder / "書類"), str(self.folder / "2024.pdf"), "C:/d.pdf")
         self.assertTrue(drop(self.files, dropped, QtCore.QPoint(20, 20), QtCore.Qt.CopyAction))
         self.assertCountEqual(self.file_names(), ["a.pdf", "b.xlsx", "c.docx", "d.pdf"])
+
+    def test_what_cannot_be_printed_is_told(self):
+        """落としても何も起きないと、落とし方が悪いのかと、何度もやり直す。
+
+        落とした側（エクスプローラー）は、こちらが返事をするまで固まるので、知らせるのは、受け取ったあと。
+        """
+        self.open_window()
+        names = [f"写真{number:02}.jpg" for number in range(12)]
+        for given, told in (
+            (["C:/a.pdf", "C:/メモ.txt"], "メモ.txt"),
+            ([f"C:/{name}" for name in names[:10]], "\n".join(names[:10])),
+            ([f"C:/{name}" for name in names], "\n".join([*names[:10], "ほか 2 件"])),
+        ):
+            with self.subTest(given=given):
+                self.messages.clear()
+                self.assertTrue(drop(self.files, file_urls(*given), QtCore.QPoint(20, 20), QtCore.Qt.CopyAction))
+                self.assertEqual(self.messages, [])
+                self.process_events()
+                kinds = ".pdf .doc .docx .xls .xlsx .xlsm .ppt .pptx"
+                reason = "印刷できるファイルが見つからず、一覧に足しませんでした:"
+                text = f"{reason}\n\n{told}\n\n印刷できるファイルの種類:\n{kinds}"
+                self.assertEqual(self.messages, [("information", text)])
+        self.assertEqual(self.file_names(), ["a.pdf"])
+
+    def test_a_folder_without_anything_to_print_is_told(self):
+        """フォルダーを選んだのに一覧が空のままだと、選べていないと思う。"""
+        (self.folder / "写真").mkdir()
+        self.patch(QtWidgets.QFileDialog, "getExistingDirectory", return_value=str(self.folder / "写真"))
+        self.open_window().add_folder_action.trigger()
+        self.process_events()
+        [(_kind, text)] = self.messages
+        self.assertIn("\n\n写真\n\n", text)
 
     def test_the_file_dialog_speaks_the_chosen_language(self):
         """英語や韓国語の画面で、選べるファイルの種類だけが日本語で出る。"""
@@ -108,6 +144,20 @@ class SelectionActionsTest(MainWindowTestCase):
         self.select("b.xlsx", "c.xlsx")
         self.assertEqual(self.enabled(), always | {"move_up"}, "シート選びは 1 ファイルずつ")
 
+    def test_the_shortcuts_in_the_usage_work(self):
+        """使い方のとおりに押したのに、何も起きない（別のことが起きる）と、書いていないより悪い。"""
+        for language in ("ja", "en", "ko", "zh"):
+            self.window._on_language_changed(language)
+            told = {name: keys for keys, name in re.findall(r"^- `(.+)`: \*\*([^*]+)\*\*$", t("usage_body"), re.M)}
+            self.assertEqual(
+                told.pop(t("action_delete_selected")), "Delete"
+            )  # 一覧が受け取る（test_file_list_view.py）
+            actions = [action for action in self.window.findChildren(QtGui.QAction) if action.shortcuts()]
+            works = {action.iconText(): [keys.toString() for keys in action.shortcuts()] for action in actions}
+            with self.subTest(language=language):
+                self.assertEqual({name: keys[0] for name, keys in works.items()}, told)
+        self.assertEqual(works[t("button_start_printing")], ["Ctrl+Enter", "Ctrl+Return"])
+
     def test_the_move_buttons_change_the_printing_order(self):
         """並び順は、そのまま紙の出てくる順になる。"""
         self.select("b.xlsx")
@@ -122,7 +172,9 @@ class SelectionActionsTest(MainWindowTestCase):
         self.select("a.pdf", "b.xlsx")
         self.reply = No
         self.window.delete_action.trigger()
-        self.assertEqual(self.messages, [("question", "選択した 2 件を削除しますか？")])
+        self.assertEqual(
+            self.messages, [("question", "選択した 2 件を一覧から外しますか？\nファイルそのものは消えません。")]
+        )
         self.assertEqual(len(self.file_names()), 3)
         self.reply = Yes
         self.window.delete_action.trigger()
@@ -138,6 +190,22 @@ class SelectionActionsTest(MainWindowTestCase):
                 self.assertEqual(window.size().toTuple(), expected)
                 window.resize(100, 100)
                 self.assertEqual(window.size().toTuple(), expected)
+
+    def test_every_button_fits_in_the_smallest_window(self):
+        """いちばん長い英語でも、どのボタンも「»」の中に隠れない。文を少し長くしただけで隠れても、作った人は気付かない。"""
+        # 画面を出さないテストには字が無く、幅が本物とまるで違う。どの Windows にもある英語の字だけ、読み込む。
+        font = QtGui.QFontDatabase.addApplicationFont(str(Path(os.environ["SystemRoot"], "Fonts", "segoeui.ttf")))
+        self.addCleanup(QtGui.QFontDatabase.removeApplicationFont, font)
+        self.assertEqual(QtGui.QFontDatabase.applicationFontFamilies(font), ["Segoe UI"])
+        set_language("en")
+        self.dress()
+        screen = self.patch(MainWindow, "screen").return_value
+        screen.availableSize.return_value = QtCore.QSize(1280, 672)
+        window = self.open_window()
+        self.process_events()
+        self.assertEqual(window.width(), 1264)
+        bar = window.command_bar
+        self.assertEqual([action.text() for action in bar.actions() if not bar.widgetForAction(action).isVisible()], [])
 
     def test_the_counts_stay_after_using_a_menu(self):
         """メニューを開いただけで「完了・失敗」の数が消えると、失敗があったのかどうか、次に何か変わるまで分からない。"""
@@ -222,7 +290,7 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         self.answer(PrinterSelectorDialog, self.choose_printer(SLIPS))
         self.panel.select_printer_radio.click()
         self.assertEqual(set(self.printers().values()), {SLIPS})
-        self.assertIn(SLIPS, self.panel.select_printer_button.text())
+        self.assertIn(SLIPS, self.panel.printer_label.text())
         self.assertEqual(self.context.settings.selected_printer, SLIPS)
         self.assertFalse(self.context.settings.use_default_printer)
 
@@ -281,7 +349,7 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         self.win32print.default = COLOR
         self.manager.add_files(["C:/new.pdf"])
         self.assertEqual(self.job("new.pdf").printer_name, COLOR)
-        self.assertIn(COLOR, self.panel.select_printer_button.text())
+        self.assertIn(COLOR, self.panel.printer_label.text())
 
 
 class RulesTest(MainWindowTestCase):
@@ -330,6 +398,15 @@ class RulesTest(MainWindowTestCase):
         self.assertIn(".docx", self.saved_rules())
         self.assertEqual(self.job("a.pdf").printer_name, DEFAULT)
 
+    def test_after_removing_a_rule_the_keyboard_stays_in_the_table(self):
+        """［削除］は、消したあと、押せなくなる。キーボードが隣の［追加］へ移ると、もう一度押した人に、足す窓が開く。"""
+        self.rule_combo(".pdf").setFocus()
+        self.panel.rule_remove_button.setFocus()
+        QtTest.QTest.keyClick(self.panel.rule_remove_button, QtCore.Qt.Key_Space)
+        self.process_events()
+        self.assertNotIn(".pdf", self.context.rules)
+        self.assertIs(self.window.focusWidget(), self.panel.rules_table)
+
     def test_removing_nothing_changes_nothing(self):
         """空の削除で、一覧のプリンターが割り当て直されない。"""
         self.manager.set_job_printer(self.job("a.pdf").id, COLOR)
@@ -354,19 +431,24 @@ class RulesTest(MainWindowTestCase):
 
     def test_the_rules_table_stays_put_while_a_printer_is_chosen(self):
         """矢印キーで選ぶと、1 つ動いたところで欄が消えて先へ進めない。マウスでも、選ぶたびに表が先頭へ戻る。"""
+        for number in range(10):
+            self.panel.rule_add_requested.emit(f".a{number}")
         table = self.panel.rules_table
         last = table.rowCount() - 1
+        table.cellWidget(last, 1).setFocus()
         table.scrollToBottom()
+        bars = (table.verticalScrollBar(), self.panel._scroll_area.verticalScrollBar())
+        self.panel._scroll_area.ensureWidgetVisible(table.cellWidget(last, 1))
         self.process_events()
-        position = table.verticalScrollBar().value()
-        self.assertGreater(position, 0)
+        positions = [bar.value() for bar in bars]
+        self.assertGreater(min(positions), 0)
         for expected in (COLOR, SLIPS):
             table.cellWidget(last, 1).setFocus()
             QtTest.QTest.keyClick(table.cellWidget(last, 1), QtCore.Qt.Key_Down)
             self.process_events()
             self.assertEqual(self.context.rules[".xlsx"], {"printer": expected})
             self.assertIs(self.app.focusWidget(), table.cellWidget(last, 1), "続けて押せる")
-            self.assertEqual(table.verticalScrollBar().value(), position)
+            self.assertEqual([bar.value() for bar in bars], positions)
 
 
 class ExcelSheetsTest(MainWindowTestCase):
@@ -404,7 +486,8 @@ class ExcelSheetsTest(MainWindowTestCase):
 
     def test_a_workbook_that_cannot_be_read_is_reported(self):
         """パスワード付きや壊れたファイルで、何も言わずに終わらない。"""
-        self.sheets.side_effect = RuntimeError("開けません")
+        details = (0, "Microsoft Excel", "開けません", None, 0, -2146827284)
+        self.sheets.side_effect = pywintypes.com_error(-2147352567, "例外が発生しました。", details, None)
         self.window.excel_sheets_action.trigger()
         self.assertEqual(self.messages, [("warning", "開けません")])
         self.assertEqual(self.job("表.xlsx").excel_sheets, [])
@@ -500,7 +583,7 @@ class HelpTest(MainWindowTestCase):
         self.assertEqual(
             shown,
             [
-                ("b.pdf", "ファイルが見つかりません。", "ファイルが見つかりません。C:/b.pdf"),
+                ("b.pdf", "ファイルが見つかりません。", "C:/b.pdf"),
                 ("c.pdf", "印刷に失敗しました。", ""),
             ],
         )
@@ -571,17 +654,17 @@ class PrinterPropertiesTest(MainWindowTestCase):
 
     def test_a_failure_is_shown(self):
         """押しても何も起きない、で終わらせない。"""
-        self.opened.side_effect = RuntimeError("プリンターが見つかりません。")
+        self.opened.side_effect = pywintypes.error(1801, "OpenPrinter", "プリンター名が無効です。")
         self.open_window()
         self.panel.printer_settings_button.click()
-        self.assertEqual(self.messages, [("warning", "プリンターが見つかりません。")])
+        self.assertEqual(self.messages, [("warning", "プリンター名が無効です。")])
 
     def test_a_pc_without_a_printer_is_told_so(self):
         """プリンターの無いパソコンでも窓は開き、何が足りないかを言う。"""
         self.win32print.printers = []
         self.win32print.default = ""
         self.open_window()
-        self.assertIn("-", self.panel.select_printer_button.text())
+        self.assertEqual(self.panel.printer_label.text(), "印刷先: -")
         self.assertFalse(self.panel.paper_combo.isEnabled())
         self.panel.printer_settings_button.click()
         self.panel.pdf_test_button.click()
@@ -598,7 +681,7 @@ class PrinterPropertiesTest(MainWindowTestCase):
         self.patch(main_window, "get_default_printer_name", broken)
         window = self.open_window()
         self.assertTrue(window.isVisible())
-        self.assertIn("-", self.panel.select_printer_button.text())
+        self.assertEqual(self.panel.printer_label.text(), "印刷先: -")
 
 
 class TestPageTest(MainWindowTestCase):
@@ -706,10 +789,9 @@ class PreviewTest(MainWindowTestCase):
             """プレビューの絵を作らない（Office のファイルだと、本物の Office を起動してしまう）。"""
 
             thumbnail_ready = QtCore.Signal(str, object, object, int)
-            batch_finished = QtCore.Signal(int)
             finished = QtCore.Signal()
 
-            def __init__(self, requests, _token) -> None:
+            def __init__(self, requests, _token, _edge) -> None:
                 super().__init__()
                 rendered.append([request.file_path for request in requests])
 
@@ -794,6 +876,19 @@ class PreviewTest(MainWindowTestCase):
         window.preview_panel.zoom_spin.setValue(150)
         saved = json.loads(self.context.settings_path.read_text(encoding="utf-8"))
         self.assertEqual((saved["preview_zoom_mode"], saved["preview_zoom_percent"]), ("custom", 150))
+
+    def test_a_setting_does_not_draw_the_same_files_again(self):
+        """部数を 1 文字打つたび、印を付けるたびに描き直すと、Word のファイルでは、そのたびに「生成中」で待たされる。"""
+        window = self.open_window()
+        window.preview_toggle_action.trigger()
+        self.select("a.pdf")
+        self.assertEqual(self.rendered, [[self.job("a.pdf").file_path]])
+        self.panel.copies_spin.setValue(3)
+        self.manager.set_job_enabled(self.job("a.pdf").id, False)
+        self.pick(window.preview_panel.mode_combo, "custom")
+        window.preview_panel.zoom_spin.setValue(150)
+        self.process_events()
+        self.assertEqual((self.previewed(), len(self.rendered)), ([self.job("a.pdf").file_path], 1))
 
     def test_typing_the_number_of_copies_is_not_interrupted_by_the_preview(self):
         """プレビューを開いたまま「25」部と打つと、「2」で窓が前に出て「5」が届かず、2 部だけ印刷される。"""

@@ -45,6 +45,24 @@ class NotesViewTest(UiTestCase):
         no_key = QtCore.Qt.KeyboardModifier.NoModifier
         QtTest.QTest.mouseClick(self.view.viewport(), QtCore.Qt.LeftButton, no_key, where)
 
+    def test_keys_and_headings_are_easy_to_find(self):
+        """使い方の `Ctrl+O` のような語は、細くて読みにくい字で出ていた。見出しは、前の段落の続きに見えていた。"""
+        document = self.show(self.view, "# はじめ\n\n本文と `Ctrl+O` です。\n\n## 次の話\n\n続き。")
+        blocks = {}
+        block = document.begin()
+        while block.isValid():
+            blocks[block.text()] = block
+            block = block.next()
+        families = {
+            part.fragment().text(): part.fragment().charFormat().font().families()[0]
+            for part in blocks["本文と Ctrl+O です。"]
+        }
+        self.assertEqual(families["Ctrl+O"], "Consolas")
+        self.assertNotIn("Consolas", (families["本文と "], families[" です。"]))
+        self.assertEqual(blocks["はじめ"].blockFormat().topMargin(), 0)
+        self.assertGreaterEqual(blocks["次の話"].blockFormat().topMargin(), 12)
+        self.assertEqual(blocks["次の話"].blockFormat().headingLevel(), 2, "見出しのまま")
+
     def test_a_picture_is_never_fetched(self):
         """`![絵](//server/x.png)` を取りに行くと、Windows のログイン情報がそのサーバーへ送られる。"""
         picture = self.folder / "wide.png"
