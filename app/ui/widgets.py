@@ -47,6 +47,7 @@ def main_button(button: QtWidgets.QPushButton) -> None:
     QDialogButtonBox のボタンは、窓に入れてから渡す。先に渡すと、窓に伝わらず、Enter で、いちばん上のボタンが押される。
     """
     button.setObjectName("mainButton")
+    button.style().polish(button)  # 窓に入れたときに、もう見た目が決まっている。決め直さないと、色が付かない
     button.setDefault(True)
 
 

@@ -484,6 +484,8 @@ class SmallScreenTest(DialogTestCase):
 class MainButtonTest(DialogTestCase):
     def test_enter_presses_the_colored_button_of_every_window(self):
         """開いてすぐ Enter を押す人は、色の付いたボタンを押したつもり。"""
+        self.dress()
+        accent = self.app.palette().color(QtGui.QPalette.Highlight)
         for dialog in (
             PrinterSelectorDialog(DEFAULT),
             PdfOptionsDialog(2),
@@ -497,7 +499,9 @@ class MainButtonTest(DialogTestCase):
                 self.keep(dialog).show()
                 self.process_events()
                 buttons = dialog.findChildren(QtWidgets.QPushButton)
-                self.assertEqual([each.objectName() for each in buttons if each.isDefault()], ["mainButton"])
+                colored = [each for each in buttons if each.grab().toImage().pixelColor(6, 6) == accent]
+                self.assertEqual(len(colored), 1)
+                self.assertEqual([each for each in buttons if each.isDefault()], colored)
 
 
 class UpdatePromptTest(DialogTestCase):

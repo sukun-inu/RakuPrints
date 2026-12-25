@@ -210,6 +210,7 @@ MUTS = [
         "        layout.addWidget(buttons)\n        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n",
         "        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n        layout.addWidget(buttons)\n",
     ),
+    ("窓の［OK］から、色が抜ける", "app/ui/widgets.py", "    button.style().polish(button)", "    pass"),
     # --- Excel の向き ---
     (
         "向きの確認で Enter を押すと、外した印が戻る",
