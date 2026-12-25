@@ -225,7 +225,6 @@ MUTS = [
     ("COM を片付けない", P, "            pythoncom.CoUninitialize()\n", "            pass\n"),
     ("文書を閉じずに Word を終わらせる", P, "                doc.Close(False)\n", "                pass\n"),
     ("Excel に保存するか聞かせる", P, "                workbook.Close(False)\n", "                workbook.Close()\n"),
-    ("PowerPoint の文書を閉じない", P, "                presentation.Close()\n", "                pass\n"),
     (
         "Word が元のファイルを占有する",
         P,
@@ -238,7 +237,13 @@ MUTS = [
         "app.Workbooks.Open(file_path, ReadOnly=True)",
         "app.Workbooks.Open(file_path)",
     ),
-    ("PowerPoint の窓が出る", P, ", WithWindow=False)", ")"),
+    (
+        "利用者が開いている資料を、見せたあとに閉じる",
+        P,
+        "            with open_slides(app, file_path) as presentation:\n",
+        "            presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)\n"
+        "            if True:\n",
+    ),
     (
         "書き出しを断る PowerPoint で諦める",
         P,
@@ -476,7 +481,6 @@ MUTS = [
         "            parent=self,\n",
     ),
     # --- PowerPoint は 1 つしか起動しない ---
-    ("PowerPoint が元のファイルを占有する", P, "ReadOnly=True, WithWindow=False", "WithWindow=False"),
     (
         "利用者が使っている Office を、強制的に止める",
         P,

@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import contextlib
 import gc
+import shutil
+import tempfile
+import threading
 
 from app.app_context import AppContext
 from app.backend.paper_utils import is_supported_name, normalize_name, size_key_from_points
 from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
 from app.i18n import t
 from app.model.print_job import PrintJob
+
+_in_use = threading.RLock()
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
@@ -53,6 +59,33 @@ def quit_powerpoint(app, alerts) -> bool:
     return False
 
 
+@contextlib.contextmanager
+def open_slides(app, file_path: str):
+    """資料を、窓を出さずに開いて貸す。終わったら閉じる。
+
+    Microsoft 365 の PowerPoint は、開いてある資料をもう一度開くと、2 つ目ではなく、その資料をそのまま渡してくる。
+    閉じると、利用者の打ちかけが、保存するかも聞かれずに消える。窓のあるもの（利用者のもの）には触らず、保存してある
+    中身の写しを開く。このアプリの別の仕事（ページ数やプレビュー）が開いているものも、同じように渡される。使っている
+    あいだに閉じられないように、1 つずつ開く。
+    """
+    with _in_use, contextlib.ExitStack() as afterwards:
+        ours = None
+        try:
+            presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)
+            if presentation.Windows.Count > 0:
+                folder = tempfile.TemporaryDirectory(prefix="raku_slides_", ignore_cleanup_errors=True)
+                copy = shutil.copy(file_path, afterwards.enter_context(folder))
+                presentation = app.Presentations.Open(copy, ReadOnly=True, WithWindow=False)
+            ours = presentation
+            yield ours
+        finally:
+            # 閉じるときのエラーで、出た印刷を「失敗」にしたり、PowerPoint を残したりしない。
+            if ours is not None:
+                with contextlib.suppress(Exception):
+                    ours.Close()
+            ours = presentation = app = None  # COM を片付ける前に、手を放しておく
+
+
 class PptBackend:
     def __init__(self, context: AppContext) -> None:
         self._context = context
@@ -66,38 +99,28 @@ class PptBackend:
 
         pythoncom.CoInitialize()
         app = None
-        presentation = None
         try:
             app, alerts = start_powerpoint(win32com.client)
-            presentation = app.Presentations.Open(job.file_path, ReadOnly=True, WithWindow=False)
-            printer_name = _resolve_printer_name(job)
-            _assert_printer_paper_supported(printer_name, job.paper_size)
-            if job.paper_size:
-                target_key = normalize_name(job.paper_size)
-                if target_key:
-                    width_pt = float(presentation.PageSetup.SlideWidth)
-                    height_pt = float(presentation.PageSetup.SlideHeight)
-                    slide_key = size_key_from_points(width_pt, height_pt)
-                    if slide_key and slide_key != target_key:
-                        raise RuntimeError(t("error_paper_mismatch", app="PowerPoint"))
-            # PowerPoint の app.ActivePrinter は読み取り専用。出る先は、資料の側の PrintOptions で選ぶ。
-            if job.printer_name:
-                presentation.PrintOptions.ActivePrinter = job.printer_name
-            # 印刷が終わったかを聞く口も無い。裏で印刷させると、送り終わる前に Quit してしまう。
-            presentation.PrintOptions.PrintInBackground = False
-            presentation.PrintOut(Copies=job.copies)
+            with open_slides(app, job.file_path) as presentation:
+                printer_name = _resolve_printer_name(job)
+                _assert_printer_paper_supported(printer_name, job.paper_size)
+                if job.paper_size:
+                    target_key = normalize_name(job.paper_size)
+                    if target_key:
+                        width_pt = float(presentation.PageSetup.SlideWidth)
+                        height_pt = float(presentation.PageSetup.SlideHeight)
+                        slide_key = size_key_from_points(width_pt, height_pt)
+                        if slide_key and slide_key != target_key:
+                            raise RuntimeError(t("error_paper_mismatch", app="PowerPoint"))
+                # PowerPoint の app.ActivePrinter は読み取り専用。出る先は、資料の側の PrintOptions で選ぶ。
+                if job.printer_name:
+                    presentation.PrintOptions.ActivePrinter = job.printer_name
+                # 印刷が終わったかを聞く口も無い。裏で印刷させると、送り終わる前に Quit してしまう。
+                presentation.PrintOptions.PrintInBackground = False
+                presentation.PrintOut(Copies=job.copies)
         finally:
-            # 閉じるときのエラーで、出た印刷を「失敗」にしたり、PowerPoint を残したりしない。
-            if presentation is not None:
-                try:
-                    presentation.Close()
-                except Exception:
-                    pass
             if app is not None:
                 quit_powerpoint(app, alerts)
-            if presentation is not None:
-                del presentation
-            if app is not None:
-                del app
+            presentation = app = None
             gc.collect()
             pythoncom.CoUninitialize()

@@ -345,6 +345,10 @@ class Presentation(OfficeFile):
         self.with_window: Any = True
         self.print_error = print_error
 
+    @property
+    def Windows(self) -> SimpleNamespace:
+        return SimpleNamespace(Count=1 if self.with_window else 0)
+
     def PrintOut(self, Copies: int = 1) -> None:
         if self.PrintOptions.ActivePrinter:
             self.app.printer = self.PrintOptions.ActivePrinter
@@ -353,6 +357,18 @@ class Presentation(OfficeFile):
     # PowerPoint の Close は「保存するか」を受け取らない（渡すと落ちる）。
     def Close(self) -> None:
         self._close(False)
+
+
+class UsersPresentation:
+    """利用者が窓で開いている資料。触ってよいのは、窓があるかを見るところまで。"""
+
+    def __init__(self, office: FakeOffice) -> None:
+        self._office = office
+        self.Windows = SimpleNamespace(Count=1)
+
+    def __getattr__(self, name: str) -> Any:
+        self._office.problems.append(f"利用者が開いている資料に触った: {name}")
+        raise ComError(name)
 
 
 class FakeApp:
@@ -387,7 +403,8 @@ class FakeApp:
             office.problems.append("Office の画面が利用者に見えたまま、ファイルを開いた")
         if self.DisplayAlerts not in self.ALERTS_OFF:
             office.problems.append("Office の確認の窓を止めずに、ファイルを開いた（見えない窓の返事を待って固まる）")
-        found = office.files.get(path, ComError(f"{path} が見つかりません。"))
+        found = office.files.get(path) or office.copies.get(PureWindowsPath(path).name)
+        found = found or ComError(f"{path} が見つかりません。")
         if isinstance(found, Exception):
             raise found
         found.app, found.path, found.is_open, found.read_only = self, path, True, read_only
@@ -537,6 +554,9 @@ class PowerPointApp(FakeApp):
     @property
     def Presentations(self) -> SimpleNamespace:
         def open_(FileName: str, ReadOnly: Any = False, Untitled: Any = False, WithWindow: Any = True) -> Any:
+            if FileName in self.office.users_slides:  # Microsoft 365（2508 から）は、2 つ目を開かない
+                self.office.log.append(f"Open {FileName}")
+                return UsersPresentation(self.office)
             presentation = self._open(FileName, ReadOnly)
             presentation.with_window = WithWindow
             return presentation
@@ -557,6 +577,7 @@ class FakeOffice:
         self.log: list[str] = []
         self.problems: list[str] = []
         self.files: dict[str, OfficeFile | Exception] = {}
+        self.copies: dict[str, OfficeFile] = {}  # アプリが作って開く写しの中身。場所は決まらないので、名前で引く
         self.opened: list[Any] = []
         self.printouts: list[Printout] = []
         self.apps: list[Any] = []
@@ -564,6 +585,7 @@ class FakeOffice:
         self.refused_printers: set[str] = set()
         self.printer_excel_starts_with = ""  # 起きたときから選んであるもの。空なら、Windows の既定
         self.users_presentations = 0  # 利用者が自分で開いている資料の数
+        self.users_slides: set[str] = set()  # そのうち、開くと、利用者の開いているものがそのまま返ってくるファイル
         self.users_powerpoint = False  # 資料は無くても、利用者の PowerPoint の窓が出ている
         self.other_presentations = 0  # このアプリの別の仕事が、窓を出さずに開いている資料の数
         self.opened_by_the_user: dict[str, str] = {}  # このファイルを開いている間に、利用者が開いたもの

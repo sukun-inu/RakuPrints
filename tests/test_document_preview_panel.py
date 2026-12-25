@@ -690,6 +690,15 @@ class OfficeExportTest(PreviewTestCase):
         self.assertEqual(self.killed, [])
         self.assertEqual(self.colour(job), "magenta")
 
+    def test_the_slides_that_the_user_is_working_on_are_shown_without_touching_them(self):
+        """作りかけの資料の行を選んだだけで、開いているほうが、保存するかも聞かれずに閉じてしまう。"""
+        job = self.office_file("a.pptx", PowerPointFile())
+        self.office.copies["a.pptx"] = self.office.files.pop(job.file_path)
+        self.office.users_slides, self.office.users_presentations = {job.file_path}, 1
+        self.show_jobs(job)
+        self.assertEqual(self.colour(job), "magenta")
+        self.assert_no_temporary_files()
+
     def test_a_running_office_is_told_apart_from_one_that_has_exited(self):
         """見分けられないと、固まった Excel がいつまでも残るか、終わったあとの番号を継いだ別のプロセスを止める。"""
         child = QtCore.QProcess()

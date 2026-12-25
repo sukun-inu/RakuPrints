@@ -1,6 +1,9 @@
 """PowerPoint の印刷（app/backend/ppt_backend.py）。PowerPoint もプリンターも偽物（tests/fake_office.py）。"""
 
+import tempfile
+import threading
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from app.backend import ppt_backend
@@ -210,6 +213,70 @@ class CleanUpTest(PptBackendTest):
         self.office.quit_error = ComError("RPC サーバーを利用できません")
         self.print()
         self.assertEqual(self.printed(), [("提案書.pptx", 1, USUAL)])
+
+
+class SlidesTheUserHasOpenTest(PptBackendTest):
+    """Microsoft 365 の PowerPoint（2508 から）は、開いてある資料を開くと、2 つ目ではなく、利用者のものをそのまま返す。
+
+    それに触っていないことは、偽物が見張り、tearDown が毎回確かめる。
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.slides = self.folder / "提案書.pptx"
+        self.slides.write_bytes(b"what was saved")
+        self.office.users_slides = {str(self.slides)}
+        self.office.users_presentations = 1
+        self.temporary = self.folder / "temp"
+        self.temporary.mkdir()
+        self.patch(tempfile, "tempdir", str(self.temporary))
+
+    def print(self, **values) -> None:
+        self.backend.print(self.job(str(self.slides), FileType.PPT, **values))
+
+    def test_what_was_saved_is_printed_and_the_open_slides_are_left_alone(self):
+        """閉じると、打ちかけの資料が、保存するかも聞かれずに消える。"""
+        copy = self.office.copies["提案書.pptx"] = Presentation()
+        send, printed = copy.PrintOut, []
+
+        def print_out(**options) -> None:
+            printed.append(Path(copy.path).read_bytes())
+            send(**options)
+
+        copy.PrintOut = print_out
+        self.print(printer_name=SLIPS)
+        self.assertEqual(self.printed(), [("提案書.pptx", 1, SLIPS)])
+        self.assertEqual(printed, [b"what was saved"])
+        self.assertEqual((copy.read_only, copy.with_window), (True, False))
+        self.assertEqual(list(self.temporary.iterdir()), [], "写しが残った")
+
+    def test_the_open_slides_stay_open_even_when_no_copy_can_be_made(self):
+        """ディスクがいっぱいのときなど。印刷は失敗でよいが、打ちかけの資料を巻き込まない。"""
+        self.patch(ppt_backend.shutil, "copy", side_effect=OSError("空き容量が足りません"))
+        with self.assertRaisesRegex(OSError, "空き容量"):
+            self.print()
+        self.assertEqual(self.printed(), [])
+        self.assertEqual(list(self.temporary.iterdir()), [], "写しが残った")
+
+    def test_two_of_our_own_jobs_never_have_slides_open_at_the_same_time(self):
+        """一覧に入れてすぐ印刷すると、ページ数を数えるほうが先に終わって、印刷中の資料を閉じてしまう。"""
+        self.office.CoInitialize()
+        app, alerts = ppt_backend.start_powerpoint(SimpleNamespace(DispatchEx=self.office.DispatchEx))
+        counted = []
+
+        def count() -> None:
+            with ppt_backend.open_slides(app, SLIDES) as presentation:
+                counted.append(presentation.Slides.Count)
+
+        other = threading.Thread(target=count)
+        with ppt_backend.open_slides(app, SLIDES):
+            other.start()
+            other.join(0.3)  # 待たずに開くなら、このあいだに開く
+            self.assertEqual(counted, [])
+        other.join(10)
+        self.assertEqual(counted, [1])
+        ppt_backend.quit_powerpoint(app, alerts)
+        self.office.CoUninitialize()
 
 
 if __name__ == "__main__":

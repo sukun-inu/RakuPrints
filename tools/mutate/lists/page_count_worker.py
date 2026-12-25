@@ -84,11 +84,15 @@ MUTS = [
         "app.Workbooks.Open(file_path, ReadOnly=True)",
         "app.Workbooks.Open(file_path)",
     ),
-    ("資料の窓が開く", P, ", WithWindow=False)", ")"),
-    ("資料を書き込みできる形で開く", P, "ReadOnly=True, WithWindow=False", "WithWindow=False"),
+    (
+        "利用者が開いている資料を、数えたあとに閉じる",
+        P,
+        "        with open_slides(app, file_path) as presentation:\n            count = int(presentation.Slides.Count)\n",
+        "        presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)\n"
+        "        count = int(presentation.Slides.Count)\n        presentation.Close()\n",
+    ),
     ("文書を閉じない", P, "                doc.Close(False)", "                pass"),
     ("ブックを閉じない", P, "                workbook.Close(False)", "                pass"),
-    ("資料を閉じない", P, "                presentation.Close()", "                pass"),
     (
         "アプリを閉じても数え続ける（Word が残る）",
         P,

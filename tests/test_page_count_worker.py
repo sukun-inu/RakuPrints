@@ -302,6 +302,15 @@ class OfficeAppsTest(PageCountWorkerTest):
         self.assertEqual(self.count(), {slides: 2})
         self.assertNotIn("Quit", self.office.log)
 
+    def test_slides_the_user_is_working_on_are_counted_without_touching_them(self):
+        """作りかけの資料を、開いたまま一覧に入れた。開いているほうを閉じると、保存するかも聞かれずに消える。"""
+        path = self.folder / "提案書.pptx"
+        path.write_bytes(b"what was saved")
+        self.office.users_slides, self.office.users_presentations = {str(path)}, 1
+        self.office.copies["提案書.pptx"] = Presentation(slides=2)
+        self.requests.append(PageCountRequest("提案書", str(path), PPT, [], 1))
+        self.assertEqual(self.count(), {"提案書": 2})
+
 
 if __name__ == "__main__":
     unittest.main()

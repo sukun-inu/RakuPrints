@@ -7,7 +7,7 @@ from PySide6 import QtCore
 
 from app.backend.office_utils import hand_over, quit_office
 from app.backend.pdf_draw import one_at_a_time
-from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
+from app.backend.ppt_backend import open_slides, quit_powerpoint, start_powerpoint
 from app.model.print_job import FileType
 
 
@@ -229,18 +229,11 @@ def _excel_sheet_pages(sheet) -> int | None:
 
 
 def _count_ppt(file_path: str, app) -> int:
-    presentation = None
     try:
-        presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)
-        count = int(presentation.Slides.Count)
+        with open_slides(app, file_path) as presentation:
+            count = int(presentation.Slides.Count)
     except Exception as exc:
         raise RuntimeError("Failed to read PowerPoint.") from exc
-    finally:
-        if presentation is not None:
-            try:
-                presentation.Close()
-            except Exception:
-                pass
     if count <= 0:
         raise RuntimeError("No pages found.")
     return count

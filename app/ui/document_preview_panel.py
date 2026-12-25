@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from app.backend.office_utils import quit_office
 from app.backend.pdf_draw import draw_for_print, one_at_a_time
-from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
+from app.backend.ppt_backend import open_slides, quit_powerpoint, start_powerpoint
 from app.i18n import t
 from app.model.print_job import FileType, PrintJob
 from app.ui.widgets import ChoiceBox, NameLabel
@@ -411,13 +411,13 @@ def _export_office_to_pdf(file_path: str, file_type: FileType, sheet: str = "") 
         elif file_type == FileType.PPT:
             app, alerts = start_powerpoint(win32com.client)
             app_pid = _office_process_pid(app, win32process)
-            presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)
-            try:
-                # 2 = ppFixedFormatTypePDF
-                presentation.ExportAsFixedFormat(pdf_path, 2)
-            except Exception:
-                # 32 = ppSaveAsPDF
-                presentation.SaveAs(pdf_path, 32)
+            with open_slides(app, file_path) as presentation:
+                try:
+                    # 2 = ppFixedFormatTypePDF
+                    presentation.ExportAsFixedFormat(pdf_path, 2)
+                except Exception:
+                    # 32 = ppSaveAsPDF
+                    presentation.SaveAs(pdf_path, 32)
             exported = True
         else:
             return None
@@ -432,11 +432,6 @@ def _export_office_to_pdf(file_path: str, file_type: FileType, sheet: str = "") 
         try:
             if workbook is not None:
                 workbook.Close(False)
-        except Exception:
-            pass
-        try:
-            if presentation is not None:
-                presentation.Close()
         except Exception:
             pass
         try:
