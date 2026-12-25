@@ -8,7 +8,8 @@
 #   source        いま入れている版のソースの置き場。AGPL と LGPL の部品は、配っているあいだ、ソースも手に入るように
 #                 しておく決まりがある。よその場所なので、消えていないかを毎日見る（tools/watch.py）
 #   project       そこまでの決まりの無い部品の、もとの場所
-#   texts         ライセンスの文（このフォルダーのファイル）
+#   texts         ライセンスの文（このフォルダーのファイル）。MuPDF と Qt の中には、さらに小さな部品（FreeType など）が
+#                 あり、その文は MuPDF.txt と Qt.txt にまとめてある
 #   files         入っているファイル。上から順に見て、はじめに当たった部品のものとする（* は / にも当たる）
 
 [[part]]
@@ -28,7 +29,7 @@ copyright = "Copyright © 2004-2026 Artifex Software, Inc."
 version_from = "pymupdf:VersionFitz"
 source = "https://mupdf.com/downloads/archive/mupdf-{version}-source.tar.gz"
 purl = "pkg:github/ArtifexSoftware/mupdf@{version}"
-texts = ["AGPL-3.0.txt"]
+texts = ["AGPL-3.0.txt", "MuPDF.txt", "Apache-2.0.txt"]
 files = ["pymupdf/_mupdf.pyd", "pymupdf/mupdf.pyc", "pymupdf/mupdfcpp64.dll"]
 
 [[part]]
@@ -38,7 +39,7 @@ copyright = "Copyright © 2020-2022 Harald Lieder, © 2023-2026 Artifex Software
 version_from = "pymupdf:VersionBind"
 source = "https://files.pythonhosted.org/packages/source/p/pymupdf-lite/pymupdf_lite-{version}.tar.gz"
 purl = "pkg:pypi/pymupdf-lite@{version}"
-texts = ["AGPL-3.0.txt"]
+texts = ["AGPL-3.0.txt", "PyMuPDF.txt"]
 files = ["pymupdf/*"]
 
 # Qt は、部品ごとにライセンスが違う（Qt6VirtualKeyboard や Qt6Charts は GPL だけ）。だから、ファイルを 1 つずつ書く。
@@ -50,7 +51,7 @@ copyright = "Copyright © The Qt Company Ltd. and other contributors"
 version_from = "PySide6.QtCore:qVersion"
 source = "https://download.qt.io/archive/qt/{minor}/{version}/submodules/"
 purl = "pkg:generic/qt@{version}"
-texts = ["LGPL-3.0.txt", "GPL-3.0.txt"]
+texts = ["LGPL-3.0.txt", "GPL-3.0.txt", "Qt.txt", "Apache-2.0.txt"]
 files = [
     "PySide6/Qt6Core.dll",
     "PySide6/Qt6Gui.dll",
@@ -82,7 +83,8 @@ copyright = "Copyright © The Qt Company Ltd. and other contributors"
 version_from = "PySide6:__version__"
 source = "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{version}-src/"
 purl = "pkg:pypi/pyside6@{version}"
-texts = ["LGPL-3.0.txt", "GPL-3.0.txt"]
+# コードの一部（関数の書き方を読むところ）は、Python から写したもの。
+texts = ["LGPL-3.0.txt", "GPL-3.0.txt", "Python/LICENSE.txt"]
 files = [
     "PySide6/QtCore.pyd",
     "PySide6/QtGui.pyd",

@@ -67,6 +67,7 @@ run の画面で、赤いジョブを開く。いちばん下に出ている英�
 | `Format` | 整形していない、`requirements.txt` だけ直した | **待つ。** CI が直しを積んで、もう一度回す（下の 4.）。main には積まれないので、新しいブランチで整形とロックをやり直して（下の 3. と 4.）、プルリクエストにする |
 | `lint` | 使っていない変数、構文の誤り、長すぎる行 | `python -m ruff check .` |
 | `unit` | テストが落ちた、実行率が下がった | `python -m unittest テストの名前` で、手元で同じものを動かす |
+| `unit`（`the small parts inside` と出ている） | MuPDF か Qt の版が、大きく上がった | [DEVELOPMENT.ja.md の「部品を足すとき」](DEVELOPMENT.ja.md#部品を足すとき) の後ろの 3 つ |
 | `mutation` | 壊したのにテストが気づかない（`SURVIVED`）、壊す場所が見つからない（コードが変わった） | テストを足す。コードのほうを変えたなら、一覧の書き方を合わせる |
 | `installer` | 依存の入れ忘れ、Inno Setup の版 | `.\scripts\build.ps1` を手元で |
 | `installer`（`licenses/parts.toml` と出ている） | 知らない部品が混ざった、部品のソースの置き場が変わった | [DEVELOPMENT.ja.md の「部品を足すとき」](DEVELOPMENT.ja.md#部品を足すとき) |

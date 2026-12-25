@@ -3,6 +3,7 @@
 FILE = "app/licenses.py"
 TABLE = "licenses/parts.toml"
 OWN_TEXT = "licenses/RakuPrints.txt"
+QT_TEXT = "licenses/Qt.txt"
 SPEC = "RakuPrint.spec"
 
 TESTS = ["tests.test_licenses"]
@@ -37,6 +38,14 @@ MUTS = [
         'project = "https://www.qt.io/"',
     ),
     ("ライセンスの文を付け忘れる", TABLE, 'texts = ["pywin32.txt"]', "texts = []"),
+    ("MuPDF の中の、小さな部品の文を付け忘れる", TABLE, '"AGPL-3.0.txt", "MuPDF.txt", ', '"AGPL-3.0.txt", '),
+    (
+        "Qt の中の小さな部品を、古い版のまま案内する",
+        QT_TEXT,
+        "Qt の中の小さな部品（",
+        "Qt の中の小さな部品（6.0.0 と、",
+    ),
+    ("FreeType を使っていることを書かない", QT_TEXT, "\nPortions of this software are copyright ©", "\n©"),
     (
         "自分のコードの、MIT の文が欠ける",
         OWN_TEXT,

@@ -65,6 +65,20 @@ class TableTest(unittest.TestCase):
         self.assertEqual(read_text("PyInstaller.txt").split(), installed("pyinstaller", "/COPYING.txt"))
         self.assertEqual(read_text("AGPL-3.0.txt").split(), installed("pymupdf-lite", "/GNU_AFFERO_GPL_3.0.txt"))
 
+    def test_the_small_parts_inside_mupdf_and_qt_are_looked_at_again(self):
+        """中の小さな部品（FreeType など）は、版が上がると、増えたり減ったりする。古い一覧のまま配らない。"""
+        for name, installed in (("MuPDF.txt", pymupdf.VersionFitz), ("Qt.txt", QtCore.qVersion())):
+            with self.subTest(name):
+                head = read_text(name).partition("-----")[0]
+                self.assertEqual(
+                    set(re.findall(r"(\d+\.\d+)\.\d+", head)),
+                    {installed.rpartition(".")[0]},
+                    "the small parts inside have to be looked at again: docs/DEVELOPMENT.ja.md",
+                )
+                # この 2 つは、使っていることを説明に書くのが、配ってよい条件。
+                self.assertIn("software is based in part on the work of the Independent JPEG Group.\n", head)
+                self.assertRegex(head, r"Portions of this software are copyright © \d{4} The FreeType Project\n")
+
     def test_our_own_code_stays_under_the_mit_licence(self):
         """MIT の文は、写しの全部に付ける決まり。インストーラーで受け取った人にも、読めるように。"""
         self.assertIn((ROOT / "LICENSE").read_text(encoding="utf-8").strip(), read_text("RakuPrints.txt"))

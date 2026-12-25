@@ -49,7 +49,8 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 - After changing `requirements.txt`, run `python tools/lock.py`.
 - Every file inside the packaged app must belong to a part in `licenses/parts.toml` (licence, copyright, source). The build
   stops at anything else, also at what a new version of a dependency brings along. The app as a whole is AGPL-3.0 because of
-  PyMuPDF; our own code stays MIT (`LICENSE`).
+  PyMuPDF; our own code stays MIT (`LICENSE`). The small parts inside MuPDF and Qt (FreeType and so on) are in
+  `licenses/MuPDF.txt` and `licenses/Qt.txt`; a test asks for a new look when the minor version of one goes up.
 
 ## Versions and releases
 

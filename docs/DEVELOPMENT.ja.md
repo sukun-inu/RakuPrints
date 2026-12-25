@@ -69,6 +69,14 @@ python -m unittest e2e.test_in_app_update -v
 3. 合うなら、`licenses/parts.toml` に足して、ライセンスの文を `licenses/` に置く。AGPL・LGPL・GPL のものは、その版のソースの
    場所も書く
 
+MuPDF と Qt は、中にさらに小さな部品（FreeType など）を持っている。その文は `licenses/MuPDF.txt` と `licenses/Qt.txt` に
+まとめてある。2 番目の数字（6.12.1 の 12）が上がると、`tests/test_licenses.py` が落ちて知らせるので、見直す。
+
+1. その版のソースを開く。場所は `licenses/parts.toml` の `source`
+2. MuPDF は `thirdparty/` と `resources/` を、Qt は `qtbase` と `qtimageformats` の `qt_attribution.json` を見る。アプリに入る
+   ものだけでよい（Linux や Mac のもの、Qt6Network などの外したものは要らない）
+3. 増えたもの、消えたもの、文の変わったものを直して、はじめに書いてある版を新しくする
+
 ---
 
 ## ファイルの置き場
