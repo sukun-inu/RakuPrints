@@ -107,10 +107,15 @@ def _assert_word_paper_matches(doc, name: str) -> None:
     wanted = normalize_name(name)
     if not wanted:
         return
-    for section in doc.Sections:  # 縦のページと横のページが交ざっていると、書類まるごとの大きさは、答えてくれない
-        page = section.PageSetup
-        if size_key_from_points(page.PageWidth, page.PageHeight) != wanted:
-            raise RuntimeError(t("error_paper_mismatch", app="Word"))
+
+    def fits(part) -> bool:
+        page = part.PageSetup
+        return size_key_from_points(page.PageWidth, page.PageHeight) == wanted
+
+    # 先に、書類まるごとに聞く。差し込み印刷でまとめた書類には、何百も章がある。1 章に 30 ミリ秒ほどかかるので、
+    # 1 章ずつ聞くと、何秒も待たせる。縦のページと横のページが交ざっていると、まるごとでは、答えてくれない。
+    if not fits(doc) and not all(fits(section) for section in doc.Sections):
+        raise RuntimeError(t("error_paper_mismatch", app="Word"))
 
 
 def _apply_word_centering(doc) -> None:

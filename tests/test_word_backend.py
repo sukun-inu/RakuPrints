@@ -160,6 +160,14 @@ class PaperSizeTest(WordBackendTest):
         self.print(paper_size="A4")
         self.assertEqual(len(self.printed()), 1)
 
+    def test_a_long_merged_document_is_asked_only_once(self):
+        """差し込み印刷でまとめた書類は、1 人が 1 章。本物の Word は、1 章に 30 ミリ秒ほどかかる。"""
+        document = Document(papers=[self.PAPERS["A4"]] * 300)
+        document.Sections = None  # 1 章ずつ聞きに行くと、エラーになる
+        self.put(document)
+        self.print(paper_size="A4")
+        self.assertEqual(len(self.printed()), 1)
+
     def test_a_document_made_for_another_paper_is_refused(self):
         """A3 の図面を A4 に出すと切れる。用紙が入り交じった書類も、選んだ 1 つの用紙では出せない。
 
