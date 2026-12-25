@@ -22,12 +22,12 @@ from app.ui.printer_selector import PrinterSelectorDialog
 from app.ui.progress_dialog import ProgressDialog
 from app.ui.update_prompt_dialog import UpdatePromptDialog
 from app.ui.usage_dialog import UsageDialog
+from app.ui.widgets import CheckColumn
 from app.version import __version__
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, Button, UiTestCase
 from tests.update_samples import make_update
 
 Checked = QtCore.Qt.Checked
-Unchecked = QtCore.Qt.Unchecked
 
 
 class DialogTestCase(UiTestCase):
@@ -312,12 +312,13 @@ class ExcelOrientationDialogTest(DialogTestCase):
     def test_the_sheets_are_shown_and_the_ticked_files_are_returned(self):
         """どのブックを横にするかを、シートの名前を見て決められる。印を外したものは返らない。"""
 
-        def untick(dialog):
+        def untick(dialog):  # 開いてすぐ Space を押すと、1 件目の印が外れる
             table = dialog.table
             rows = [[table.item(row, column).text() for column in range(2)] for row in range(table.rowCount())]
             self.assertEqual(rows, [list(item[1:]) for item in self.ITEMS])
             self.assertEqual(dialog.selected_job_ids(), ["id1", "id2"], "はじめは全部に印")
-            table.item(0, 2).setCheckState(Unchecked)
+            self.assertIsInstance(table.itemDelegateForColumn(2), CheckColumn)
+            QtTest.QTest.keyClick(table, QtCore.Qt.Key_Space)
             self.press(dialog, Button.Ok)
 
         self.answer(ExcelOrientationDialog, untick)

@@ -229,6 +229,18 @@ MUTS = [
         "            checkbox.setCheckState(QtCore.Qt.Checked)\n",
         "            checkbox.setCheckState(QtCore.Qt.Unchecked)\n",
     ),
+    (
+        "Space を押しても、印が変わらない",
+        ORIENTATION,
+        "self.table.setCurrentCell(0, 2,",
+        "self.table.setCurrentCell(0, 1,",
+    ),
+    (
+        "印が、列の左の端に付く",
+        ORIENTATION,
+        "        self.table.setItemDelegateForColumn(2, CheckColumn(self.table))\n",
+        "",
+    ),
     ("向きの「全て解除」が効かない", ORIENTATION, "        self.clear_button.clicked.connect(self._clear_all)\n", ""),
     (
         "向きの「全て適用」が効かない",
@@ -281,7 +293,7 @@ MUTS = [
     (
         "使い方の、違う所が太字になる",
         "app/i18n.py",
-        "**原始尺寸**。“自动”按原来的大小打印",
+        "**原始尺寸**。勾选**居中**时，“自动”按原来的大小打印",
         "**原始尺寸**。**自动（仅在超出时缩小）**按原来的大小打印",
     ),
     ("使い方が [閉じる] で閉じない", USAGE, "        self.close_button.clicked.connect(self.accept)\n", ""),
