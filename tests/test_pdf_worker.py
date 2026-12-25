@@ -232,6 +232,14 @@ class ScaleTest(PdfWorkerTestCase):
         half = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode="fit", pdf_scale_percent=50)
         self.assert_near(half.content_size, (A4[0] * 0.48, A4[1] * 0.48), 3)
 
+    def test_only_auto_holds_back_a_percentage_that_is_too_large_for_the_paper(self):
+        """「原寸」の 120% は、端が切れても、その大きさがほしい人が選ぶ。黙って 100% で出すと、寸法が合わない。"""
+        source = self.pdf((A4, "magenta"))
+        for mode, factor in (("none", 1.2), ("auto", 575 / 595)):
+            with self.subTest(mode=mode):
+                sheet = self.print_sheet(source, pdf_scale_mode=mode, pdf_scale_percent=120)
+                self.assert_near(sheet.content_size, (A4[0] * factor, A4[1] * factor), 3)
+
     def test_a_percentage_outside_10_to_200_is_brought_back_into_range(self):
         """設定ファイルの打ち間違い（1000% や 0%）で、巨大な画像を作って固まったり、白紙が出たりする。"""
         source = self.pdf((CARD, "cyan"))
