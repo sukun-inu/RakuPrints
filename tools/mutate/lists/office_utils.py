@@ -26,8 +26,20 @@ MUTS = [
     (
         "UserControl を変えられない Word を、断られたと思って、30 秒待つ",
         P,
+        '    if not hasattr(app, "Documents"):',
+        "    if True:",
+    ),
+    (
+        "名前を引く段で断られると、手を放したとたんに終わる Excel を渡す",
+        P,
+        '    if not hasattr(app, "Documents"):',
         "    with contextlib.suppress(AttributeError):",
-        "    with contextlib.nullcontext():",
+    ),
+    (
+        "プリンターを戻すのを断られると、この印刷のプリンターのまま渡す",
+        P,
+        "    if printer:\n        app.ActivePrinter = printer\n",
+        "    if printer:\n        with contextlib.suppress(Exception):\n            app.ActivePrinter = printer\n",
     ),
     (
         "この印刷のプリンターを選んだまま渡す",

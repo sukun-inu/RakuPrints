@@ -6,7 +6,7 @@ from PySide6 import QtCore
 
 from app.controller.excel_orientation_analyzer import ExcelOrientationAnalyzer, ExcelOrientationResult
 from app.model.print_job import FileType, PrintJob
-from tests.fake_office import ComError, OfficeTestCase, Sheet, Workbook
+from tests.fake_office import ComError, OfficeTestCase, Sheet, Workbook, Worksheets
 from tests.support import wait_until
 
 WIDE = {"size": (400, 200), "pages": (2, 1)}  # 縦向きだと 2 枚に分かれ、横向きにすると 1 枚に入る
@@ -132,6 +132,26 @@ class ExcelOrientationAnalyzerTest(OfficeTestCase):
         self.app.processEvents()
         self.assertEqual(len(self.office.opened), 1)
         self.assertEqual(completed, [], "途中までの見立てで、印刷を始めない")
+        self.assert_order("Open", "Close", "Quit", "CoUninitialize")
+
+    def test_a_workbook_with_many_sheets_does_not_hold_up_the_closing(self):
+        """1 枚に 1 秒近くかかる。12 か月ぶんを見終えるまで待たせると、アプリは 5 秒で諦めて消え、Excel だけが残る。"""
+        asked = []
+
+        class ClosedMeanwhile(Worksheets):
+            def __call__(self, name: str) -> Sheet:
+                asked.append(name)
+                QtCore.QThread.currentThread().requestInterruption()  # 1 枚目の途中で、アプリが閉じられた
+                return super().__call__(name)
+
+        job = self.book("月別.xlsx", *[WIDE] * 12)
+        book = self.office.files[job.file_path]
+        book.Worksheets = ClosedMeanwhile(tuple(book.Worksheets))
+        analyzer, completed = self.analyzer(job)
+        analyzer.start()
+        self.assertTrue(analyzer.wait(10000))
+        self.app.processEvents()
+        self.assertEqual((asked, completed), (["Sheet1"], []))
         self.assert_order("Open", "Close", "Quit", "CoUninitialize")
 
 

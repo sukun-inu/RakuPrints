@@ -9,7 +9,7 @@ from PySide6 import QtCore
 
 from app.controller.page_count_worker import PageCountRequest, PageCountWorker
 from app.model.print_job import FileType
-from tests.fake_office import ComError, Document, OfficeTestCase, Presentation, Sheet, Workbook
+from tests.fake_office import ComError, Document, OfficeTestCase, Presentation, Sheet, Workbook, Worksheets
 from tests.support import wait_until
 
 PDF, WORD, EXCEL, PPT = FileType.PDF, FileType.WORD, FileType.EXCEL, FileType.PPT
@@ -304,6 +304,26 @@ class OfficeAppsTest(PageCountWorkerTest):
         wait_until(lambda: bool(self.answers))
         self.assertEqual(self.answers, [(first, 2, 100)])
         self.assertEqual(len(self.office.opened), 1)
+        self.assert_order("Open", "Close", "Quit", "CoUninitialize")
+
+    def test_a_workbook_with_many_sheets_does_not_hold_up_the_closing(self):
+        """ブックを足してすぐ閉じた。全部のシートを数えるまで待たせると、アプリは 5 秒で諦めて、Excel だけが残る。"""
+        asked = []
+
+        class ClosedMeanwhile(Worksheets):
+            def __call__(self, name: str) -> Sheet:
+                asked.append(name)
+                QtCore.QThread.currentThread().requestInterruption()  # 1 枚目の途中で、アプリが閉じられた
+                return super().__call__(name)
+
+        book = Workbook(*(Sheet(f"{month}月") for month in range(1, 13)))
+        book.Worksheets = ClosedMeanwhile(tuple(book.Worksheets))
+        job = self.ask(EXCEL, book)
+        worker = self.worker()
+        worker.start()
+        self.assertTrue(worker.wait(10000))
+        wait_until(lambda: bool(self.answers))
+        self.assertEqual((asked, self.answers), (["1月"], [(job, FAILED, 100)]))
         self.assert_order("Open", "Close", "Quit", "CoUninitialize")
 
     def test_a_document_the_user_opens_meanwhile_is_handed_over_at_once(self):

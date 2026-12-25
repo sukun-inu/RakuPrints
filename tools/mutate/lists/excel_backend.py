@@ -147,18 +147,18 @@ MUTS = [
     (
         "シートを選んで印刷すると、横向きにしない",
         P,
-        "                        turn_sideways_if_better(sheet)\n"
-        "                    _apply_sheet_centering(sheet)\n                    sheet.PrintOut(",
-        "                        pass\n"
-        "                    _apply_sheet_centering(sheet)\n                    sheet.PrintOut(",
+        "                            turn_sideways_if_better(sheet)\n"
+        "                        _apply_sheet_centering(sheet)\n                    sheet.PrintOut(",
+        "                            pass\n"
+        "                        _apply_sheet_centering(sheet)\n                    sheet.PrintOut(",
     ),
     (
         "ブックまるごとの印刷だと、横向きにしない",
         P,
-        "                        turn_sideways_if_better(sheet)\n"
-        "                    _apply_sheet_centering(sheet)\n                workbook.PrintOut(",
-        "                        pass\n"
-        "                    _apply_sheet_centering(sheet)\n                workbook.PrintOut(",
+        "                            turn_sideways_if_better(sheet)\n"
+        "                        _apply_sheet_centering(sheet)\n                workbook.PrintOut(",
+        "                            pass\n"
+        "                        _apply_sheet_centering(sheet)\n                workbook.PrintOut(",
     ),
     (
         "横向きで保存してある表を、縦に戻す",
@@ -229,6 +229,19 @@ MUTS = [
         "    app.EnableEvents = False  # 前に",
         "    pass  # 前に",
     ),
+    (
+        "空のシートを前に出したまま、印刷する",
+        P,
+        "            _bring_to_front(front)\n",
+        "            pass\n",
+    ),
+    (
+        "前に戻せないシートがあると、印刷が止まる",
+        P,
+        "        with contextlib.suppress(Exception):\n            _bring_to_front(front)\n",
+        "        _bring_to_front(front)\n",
+    ),
+    ("列ごと選んだ印刷範囲を、百万行の縦長と見る", P, "if cells.Rows.Count == sheet.Rows.Count:", "if False:"),
     ("左右の中央に寄せない", P, "        sheet.PageSetup.CenterHorizontally = True", "        pass"),
     (
         "中央に寄せさせないシートを、印刷できない",

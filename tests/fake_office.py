@@ -33,7 +33,10 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
 - Excel は、プリンターを自分の書き方（「名前 on Ne01:」）で答える。番号は、Windows が利用者ごとに付けたもので、
   プリンターのポート（USB001 など）とは違う。ほかの書き方を受け取るかは、PC によって違う（`refused_printers`）
 - Excel は、「ページ レイアウト」の表示で保存したブックの、前に出ていないシートを、書いてあっても 0 枚と答える
-  （国の様式で確かめた）。`Sheet(pages=0, in_front=4)` と書く。前に出すと、そのシートのマクロが動く
+  （国の様式で確かめた）。`Sheet(pages=0, in_front=4)` と書く。前に出すと、そのシートのマクロが動く。印刷の前に動く
+  マクロは「前に出ているシート」に書くことがあるので、刷った瞬間に前にあったものを `Printout.front` に残す
+- 印刷範囲を A:N のように列ごと選ぶと、Excel は、いちばん下の行までの高さを答える（国の様式で確かめた）。
+  `Sheet(print_area=(幅, WHOLE_COLUMN))` と書く
 - Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
@@ -82,6 +85,10 @@ WORD_CONSTANTS = {
 }
 
 
+ROWS = 1_048_576  # 1 枚のシートの、いちばん下の行
+WHOLE_COLUMN = ROWS * 17.25  # いちばん下の行までの高さ（ポイント）
+
+
 class ComError(Exception):
     """pywintypes.com_error の代わり（COM が断ったときに飛んでくるもの）。"""
 
@@ -106,6 +113,7 @@ class Printout:
     printer: str
     setup: dict[str, Any] = field(default_factory=dict)
     background: bool = False
+    front: str = ""  # 前に出ていたシート（Excel だけ）
 
 
 class FakeWin32Print:
@@ -223,12 +231,13 @@ class OfficeFile:
         if self.close_error is not None:
             raise self.close_error
 
-    def _print(self, part: str, copies: int, setup: dict[str, Any], background: bool = False) -> None:
+    def _print(self, part: str, copies: int, setup: dict[str, Any], background: bool = False, front: str = "") -> None:
         office = self.app.office
         office.log.append(f"PrintOut {part}".rstrip())
         if self.print_error is not None:
             raise self.print_error
-        office.printouts.append(Printout(self.path, part, copies, self.app.effective_printer(), setup, background))
+        printer = self.app.effective_printer()
+        office.printouts.append(Printout(self.path, part, copies, printer, setup, background, front))
 
 
 class Count:
@@ -283,6 +292,7 @@ class Sheet:
         if breaks is not None:
             self.HPageBreaks, self.VPageBreaks = (Count(self.PageSetup, answer) for answer in breaks)
         self._in_front = in_front
+        self.Rows = SimpleNamespace(Count=ROWS)
         self.book: Workbook | None = None
 
     @property
@@ -294,14 +304,16 @@ class Sheet:
             self.Application.office.problems.append("シートのマクロを動かした（窓を出されると、返事を待って固まる）")
         if self._in_front is not None:
             self.PageSetup.Pages = Count(self.PageSetup, self._in_front)
+        self.book.ActiveSheet = self
 
     def Range(self, address: str) -> SimpleNamespace:
         if not address or address != self.PageSetup.PrintArea:
             raise ComError(f"{address} という範囲はありません")
-        return SimpleNamespace(Width=self._print_area[0], Height=self._print_area[1])
+        width, height = self._print_area
+        return SimpleNamespace(Width=width, Height=height, Rows=SimpleNamespace(Count=round(height / 17.25)))
 
     def PrintOut(self, Copies: int = 1) -> None:
-        self.book._print(self.Name, Copies, self.PageSetup.snapshot())
+        self.book._print(self.Name, Copies, self.PageSetup.snapshot(), front=self.book.ActiveSheet.Name)
 
 
 class Worksheets:
@@ -329,13 +341,14 @@ class Workbook(OfficeFile):
         self._charts = tuple(charts)
         self.Charts = SimpleNamespace(Count=len(self._charts))
         self.print_error = print_error
+        self.ActiveSheet = next(iter(sheets), None)
         for sheet in sheets:
             sheet.book = self
 
     def PrintOut(self, Copies: int = 1) -> None:
         for sheet in self.Worksheets:
             if sheet.Visible == Sheet.VISIBLE:
-                self._print(sheet.Name, Copies, sheet.PageSetup.snapshot())
+                self._print(sheet.Name, Copies, sheet.PageSetup.snapshot(), front=self.ActiveSheet.Name)
         for name in self._charts:
             self._print(name, Copies, {})
 
@@ -524,6 +537,12 @@ class ExcelApp(SeparateApp):
         raise ComError("ActivePrinter プロパティを設定できません。")
 
     ActivePrinter = property(active_printer, choose)
+
+    @staticmethod
+    def Intersect(first: SimpleNamespace, second: SimpleNamespace) -> SimpleNamespace:
+        """重なるところ。どちらも、左上から始まっていることにする。"""
+        return SimpleNamespace(Width=min(first.Width, second.Width), Height=min(first.Height, second.Height))
+
     UserControl = False  # このままだと、手を放したときに終わる
     EnableEvents = True  # False だと、ブックやシートのマクロが、ひとりでに動かない
 

@@ -192,6 +192,9 @@ def _count_excel(file_path: str, app, sheet_names: list[str], turn_sheets: bool)
             sheets = [sheet.Name for sheet in workbook.Worksheets if sheet.Visible == -1]
             total = int(workbook.Charts.Count)
         for name in sheets:
+            # アプリが閉じられた。シートの多いブックは、数え終えるまで待ってもらえず、Excel が残る。
+            if QtCore.QThread.currentThread().isInterruptionRequested():
+                raise RuntimeError("Stopped.")
             sheet = workbook.Worksheets(name)
             if turn_sheets:
                 turn_sideways_if_better(sheet)

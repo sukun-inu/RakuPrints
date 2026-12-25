@@ -91,16 +91,20 @@ class QuitOfficeTest(OfficeTestCase):
         """セルに打っている途中の Excel は、何を頼んでも断る。1 度で諦めると、確認の窓を止めたままなので、利用者があとで
         × を押したときに、保存するかを聞かれずに消える。打ち始めるのは、どの頼みの前かもしれない。
         """
-        for code in (-2147418111, -2147417846, -2146777998):
-            for answered in range(6):
-                with self.subTest(code=code, answered=answered):
+        looks_missing = AttributeError("Property 'Excel.Application.EnableEvents' can not be set.")
+        refusals = [Refused(code) for code in (-2147418111, -2147417846, -2146777998)] + [looks_missing]
+        for refusal, (printer, requests) in itertools.product(refusals, ((USUAL, 8), ("", 7))):
+            for answered in range(requests):
+                with self.subTest(refusal=refusal, printer=printer, answered=answered):
                     app, self.office.waited = self.used("Excel", "書類"), 0.0
-                    app.printer = SLIPS
-                    app.refusal, app.answers = Refused(code), iter([True] * answered + [False] * 3)
-                    self.assertFalse(quit_office(app, printer=USUAL))
+                    app.printer, app.EnableEvents = printer and SLIPS, False
+                    app.refusal, app.answers = refusal, iter([True] * answered + [False] * 3)
+                    self.assertFalse(quit_office(app, printer=printer))
                     self.assertTrue(app.running)
                     self.assertIsNone(next(app.answers, None), "断られたまま、終わりにした")
                     self.assertLess(self.office.waited, 1, "次のセルへ移る短い間を、のがす")
+            last = "ActivePrinter" if printer else "EnableEvents"
+            self.assertIn(f"Refused {last}", self.office.log, "最後の頼みまで、試していない")
 
     def test_it_is_handed_over_with_the_printer_of_the_user(self):
         """印刷のために選んだ伝票プリンターのまま渡すと、利用者が自分の書類を印刷したときに、そちらへ出る。"""

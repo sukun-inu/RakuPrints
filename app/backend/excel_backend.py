@@ -121,19 +121,21 @@ class ExcelBackend:
                 # 先に全部そろえる。印刷しながら探すと、無いシートに着く前の分だけ紙に出て、やり直すと二重になる。
                 sheets = [_find_sheet(workbook, name) for name in job.excel_sheets]
                 for sheet in sheets:
-                    if paper_const is not None:
-                        sheet.PageSetup.PaperSize = paper_const
-                    if auto_orientation:
-                        turn_sideways_if_better(sheet)
-                    _apply_sheet_centering(sheet)
+                    with _front_sheet_kept(workbook):
+                        if paper_const is not None:
+                            sheet.PageSetup.PaperSize = paper_const
+                        if auto_orientation:
+                            turn_sideways_if_better(sheet)
+                        _apply_sheet_centering(sheet)
                     sheet.PrintOut(Copies=job.copies)
             else:
-                for sheet in workbook.Worksheets:
-                    if paper_const is not None:
-                        sheet.PageSetup.PaperSize = paper_const
-                    if auto_orientation:
-                        turn_sideways_if_better(sheet)
-                    _apply_sheet_centering(sheet)
+                with _front_sheet_kept(workbook):
+                    for sheet in workbook.Worksheets:
+                        if paper_const is not None:
+                            sheet.PageSetup.PaperSize = paper_const
+                        if auto_orientation:
+                            turn_sideways_if_better(sheet)
+                        _apply_sheet_centering(sheet)
                 workbook.PrintOut(Copies=job.copies)
             _wait_for_print_queue(app)
         finally:
@@ -217,7 +219,10 @@ def printed_range(sheet):
     try:
         area = sheet.PageSetup.PrintArea
         if area:
-            return sheet.Range(area)
+            cells = sheet.Range(area)
+            if cells.Rows.Count == sheet.Rows.Count:  # 列ごと選んである（A:N など）。出るのは、書いてある行まで
+                cells = sheet.Application.Intersect(cells, sheet.UsedRange) or cells
+            return cells
     except Exception:
         pass
     return sheet.UsedRange
@@ -227,7 +232,8 @@ def turn_sideways_if_better(sheet) -> bool:
     """縦向きのままだと右の列が別の紙に分かれる、横長の表だけを、横向きにする。したら True。
 
     ほかは、ファイルの向きのまま。形だけを見て決めると、縦向きに作ってある様式が、横向きの紙の上のほうに小さく出る。
-    印刷・印刷の前の確認・一覧の枚数が、同じこの関数で決める。違うと、見せたものと違う紙が出る。
+    印刷・印刷の前の確認・一覧の枚数が、同じこの関数で決める。違うと、見せたものと違う紙が出る。（確認と一覧は、
+    Windows の既定のプリンターで数える。用紙の種類が違うプリンターへ刷るときは、まれに違う）
     """
     try:
         setup, area = sheet.PageSetup, printed_range(sheet)
@@ -261,11 +267,31 @@ def pages_in_front(sheet) -> int:
 
     「ページ レイアウト」の表示で保存したブックは、前に出ていないシートを、書いてあっても 0 枚と答える。
     """
+    _bring_to_front(sheet)
+    return int(sheet.PageSetup.Pages.Count)
+
+
+def _bring_to_front(sheet) -> None:
     app = sheet.Application
     events = app.EnableEvents
     app.EnableEvents = False  # 前に出すと動くマクロが窓を出すと、見えないまま返事を待って、止まる
     try:
         sheet.Activate()
-        return int(sheet.PageSetup.Pages.Count)
     finally:
         app.EnableEvents = events
+
+
+@contextlib.contextmanager
+def _front_sheet_kept(workbook):
+    """数えるために前に出したシートを、元に戻す。
+
+    印刷の前に動くマクロには、「いま前に出ているシート」へ日付などを書くものがある。空のシートが前に残っていると、そこへ
+    書いて、様式のほうは空欄のまま出る。
+    """
+    front = None
+    with contextlib.suppress(Exception):
+        front = workbook.ActiveSheet
+    yield
+    if front is not None:
+        with contextlib.suppress(Exception):
+            _bring_to_front(front)

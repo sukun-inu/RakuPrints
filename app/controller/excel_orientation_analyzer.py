@@ -52,7 +52,12 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
                     workbook = app.Workbooks.Open(job.file_path, ReadOnly=True)
                     # 隠したシートは紙に出ない（-1 は xlSheetVisible）。
                     sheets = job.excel_sheets or [s.Name for s in workbook.Worksheets if s.Visible == -1]
-                    turned = [name for name in sheets if turn_sideways_if_better(workbook.Worksheets(name))]
+                    turned = []
+                    for name in sheets:
+                        if self.isInterruptionRequested():  # シートの多いブックは、1 冊に 10 秒かかる
+                            return
+                        if turn_sideways_if_better(workbook.Worksheets(name)):
+                            turned.append(name)
                     results.append(ExcelOrientationResult(job.id, job.file_name, turned))
                 except Exception:
                     results.append(ExcelOrientationResult(job.id, job.file_name, []))

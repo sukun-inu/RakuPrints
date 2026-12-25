@@ -125,6 +125,12 @@ MUTS = [
         "                if self.isInterruptionRequested():\n                    break\n",
         "",
     ),
+    (
+        "シートの多いブックの途中でアプリを閉じると、Excel が残る",
+        P,
+        "if QtCore.QThread.currentThread().isInterruptionRequested():",
+        "if False:",
+    ),
     ("Word を 1 件ごとに起こす", P, "                        if word_app is None:", "                        if True:"),
     ("Word を終わらせない", P, "                quit_office(word_app)", "                pass"),
     ("Excel を終わらせない", P, "                quit_office(excel_app)", "                pass"),

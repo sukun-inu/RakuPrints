@@ -6,8 +6,8 @@ MUTS = [
     (
         "そのままでよいシートのことまで聞く",
         P,
-        "[name for name in sheets if turn_sideways_if_better(",
-        "[name for name in sheets if (True,) or (",
+        "if turn_sideways_if_better(workbook.Worksheets(name)):",
+        "if workbook.Worksheets(name):",
     ),
     ("選んでいないシートまで見る", P, "job.excel_sheets or [s.Name for s in", "[s.Name for s in"),
     ("紙に出ない、隠したシートのことまで聞く", P, " if s.Visible == -1]", "]"),
@@ -54,6 +54,12 @@ MUTS = [
         P,
         "                if self.isInterruptionRequested():\n                    return\n",
         "",
+    ),
+    (
+        "シートの多いブックの途中でアプリを閉じると、Excel が残る",
+        P,
+        "if self.isInterruptionRequested():  # シート",
+        "if False:  # シート",
     ),
     (
         "1 冊を閉じるときのエラーで、残りを見ない",
