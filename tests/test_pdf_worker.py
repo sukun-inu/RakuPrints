@@ -854,6 +854,10 @@ class PrinterSettingsTest(PdfWorkerTestCase):
                 # 名前を変えると、部数と両面の設定は新しいプリンターの既定に戻る。だから名前が必ず先。
                 self.assertEqual(told, [("name", SLIPS), ("copies", 3), ("sorted", True), ("duplex", duplex)])
 
+    def test_two_copies_are_sorted_too(self):
+        """いちばん多い 2 部で「そろえる」を言い忘れると、同じページが 2 枚ずつ続けて出る。"""
+        self.assertEqual(self.told(copies=2), [("copies", 2), ("sorted", True), ("duplex", Printer.DuplexNone)])
+
     def test_without_a_name_the_default_printer_is_left_selected(self):
         """空の名前を渡すと、Qt は「プリンターなし」にして、PDF ファイルへ書き出してしまう。"""
         self.assertEqual(self.told(copies=1), [("copies", 1), ("duplex", Printer.DuplexNone)])

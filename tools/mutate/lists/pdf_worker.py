@@ -301,6 +301,7 @@ MUTS = [
     ("部数を渡さない", W, "        printer.setCopyCount(copies)\n", "        pass\n"),
     ("0 部を渡す", W, "if copies > 0:", "if True:"),
     ("何部か頼むと、同じページが続けて出る", W, "        printer.setCollateCopies(True)\n", "        pass\n"),
+    ("2 部のときだけ、同じページが続けて出る", W, "    if copies > 1:\n", "    if copies > 2:\n"),
     ("長辺とじと短辺とじを取り違える", W, 'if duplex == "長辺とじ":', 'if duplex == "短辺とじ":'),
     ("短辺とじが片面になる", W, 'elif duplex == "短辺とじ":', 'elif duplex == "短辺綴じ":'),
     (

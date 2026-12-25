@@ -399,7 +399,11 @@ class PrintOptions(PageSetup):
 
 
 class Presentation(OfficeFile):
-    """大きさはポイント。はじめの値は、PowerPoint の「A4 210x297 mm」（横）。`saved` は、保存してある刷り方。"""
+    """大きさはポイント。はじめの値は、PowerPoint の「A4 210x297 mm」（横）。`saved` は、保存してある刷り方。
+
+    書いていないものは、刷り方を 1 つでも保存した資料に、本物が答えた値にする（用紙に合わせない、非表示スライドは
+    出さない）。何も保存していない資料なら、本物は、どちらも「する」と答える。
+    """
 
     def __init__(
         self,
