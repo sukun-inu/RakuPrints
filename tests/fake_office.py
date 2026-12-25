@@ -43,6 +43,8 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
 - Word の用紙の番号（`PageSetup.PaperSize`）は、当てにならない。日本の B4 の書類を、B4（10）ではなく「ユーザー設定」
   （41）と答え、縦のページと横のページが交ざった A4 の書類は、9999999 と答える（どちらも国の様式で確かめた）。前は、
   それで断っていた。だから、ここには置いていない。大きさ（`PageWidth`・`PageHeight`）を、章（`Sections`）ごとに聞く
+- Excel の用紙の番号は、A3・A4・A5・B4 なら、そのとおり答える。ただし、A4 なのに 256（ユーザー設定）と答える様式がある
+  （どちらも国の様式で確かめた）。複合機が、自分の番号で保存したもの。大きさを聞く口は、Excel には無い
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
 - `win32print` に `DC_PAPERNAMES` は無く（あるのは win32con）、`DeviceCapabilities` はポートに None を受け取らない
 """

@@ -85,7 +85,26 @@ MUTS = [
         "sheets = [_find_sheet(workbook, name) for name in job.excel_sheets]",
         "sheets = [sheet for sheet in workbook.Worksheets if sheet.Name in job.excel_sheets]",
     ),
-    ("用紙が違っても印刷する", P, "        if current != paper_const:", "        if False:"),
+    (
+        "用紙が違っても印刷する",
+        P,
+        "        if current != paper_const and 0 < current <= _LAST_KNOWN_PAPER:",
+        "        if False:",
+    ),
+    (
+        "複合機が自分の番号で保存した A4 の様式を断る",
+        P,
+        "        if current != paper_const and 0 < current <= _LAST_KNOWN_PAPER:",
+        "        if current != paper_const:",
+    ),
+    (
+        "番号の無い用紙を断る",
+        P,
+        "        if current != paper_const and 0 < current <= _LAST_KNOWN_PAPER:",
+        "        if current != paper_const and current <= _LAST_KNOWN_PAPER:",
+    ),
+    ("封筒や、はがきの様式を、A4 に刷る", P, "_LAST_KNOWN_PAPER = 118", "_LAST_KNOWN_PAPER = 41"),
+    ("決まった番号の終わりを、1 つ間違える", P, "_LAST_KNOWN_PAPER = 118", "_LAST_KNOWN_PAPER = 119"),
     (
         "用紙を確かめるシートを、選んだものに限らない",
         P,

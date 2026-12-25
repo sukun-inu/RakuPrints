@@ -261,10 +261,27 @@ class PaperSizeTest(ExcelBackendTest):
         """A3 で作った表を A4 に出すと、右側が切れたまま客先に渡る。出さずに、どのシートかを伝える。"""
         for name, constant in self.NAMES.items():
             with self.subTest(name=name):
-                other = 256 if constant == "xlPaperA3" else EXCEL_CONSTANTS["xlPaperA3"]
+                other = EXCEL_CONSTANTS["xlPaperA4" if constant == "xlPaperA3" else "xlPaperA3"]
                 self.put(Sheet("売上", paper=EXCEL_CONSTANTS[constant]), Sheet("図面", paper=other))
                 with self.assertRaisesRegex(RuntimeError, "用紙サイズが選択したサイズと一致しません.*図面"):
                     self.print(paper_size=name)
+                self.assertEqual(self.printed(), [])
+
+    def test_a_number_made_up_by_a_printer_does_not_stop_the_job(self):
+        """A4 の様式を、256（ユーザー設定）で保存する複合機がある。国の様式にもあり、A4 を選ぶと「一致しません」と
+        断られた。どの紙のことか決まっている番号（118 まで）なら、名前を知らなくても、違う紙だと分かる。"""
+        for number in (256, 119, 0):
+            with self.subTest(number=number):
+                self.office.printouts.clear()
+                self.put(Sheet("申請書", paper=number), Sheet("別紙"))
+                self.print(paper_size="A4")
+                self.assertEqual([out.setup["PaperSize"] for out in self.office.printouts], [9, 9], "選んだ用紙で出る")
+        for number in (1, 43, 118):  # レター、はがき、中国の封筒
+            with self.subTest(number=number):
+                self.office.printouts.clear()
+                self.put(Sheet("申請書", paper=number))
+                with self.assertRaisesRegex(RuntimeError, "一致しません.*申請書"):
+                    self.print(paper_size="A4")
                 self.assertEqual(self.printed(), [])
 
     def test_only_the_selected_sheets_have_to_match_the_paper(self):

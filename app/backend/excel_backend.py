@@ -22,6 +22,8 @@ from app.model.print_job import PrintJob
 
 _LOG = logging.getLogger(__name__)
 _PORTRAIT, _LANDSCAPE = 1, 2  # XlPageOrientation
+# 用紙の番号のうち、どの紙のことか決まっているのは、ここまで（Windows の DMPAPER_LAST）。先は、プリンターごとに違う。
+_LAST_KNOWN_PAPER = 118
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
@@ -193,7 +195,9 @@ def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: i
             current = int(sheet.PageSetup.PaperSize)
         except Exception as exc:
             raise RuntimeError(t("error_excel_paper")) from exc
-        if current != paper_const:
+        # A4 の様式を、256（ユーザー設定）で保存する複合機がある（国の様式にもあった）。本当の大きさは、Excel からは
+        # 聞けない。断ると、正しい書類が出せなくなるので、選んだ用紙で刷る。
+        if current != paper_const and 0 < current <= _LAST_KNOWN_PAPER:
             raise RuntimeError(f"{t('error_paper_mismatch', app='Excel')} {t('error_at_sheet', sheet=name)}")
 
 
