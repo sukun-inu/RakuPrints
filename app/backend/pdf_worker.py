@@ -43,14 +43,17 @@ def _draw_page(pymupdf, page, matrix, factor: float, width: int, height: int) ->
     try:
         pix = draw_for_print(pymupdf, page, matrix * pymupdf.Matrix(shrink, shrink))
         image = QtGui.QImage(pix.samples, pix.width, pix.height, pix.stride, QtGui.QImage.Format_RGB888).copy()
-        scaled = image.scaled(width, height, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation)
+        # 縮めたページは、もう刷る大きさで描けている（端数のぶん、1 点大きいことがある）。その 1 点を合わせ直すと、
+        # ページ全体の細い線と字が、ぼける。
+        if factor > 1.0:
+            image = image.scaled(width, height, QtCore.Qt.IgnoreAspectRatio, QtCore.Qt.SmoothTransformation)
         # メモリーが足りないと、Qt は何も言わずに空の画像を返す。そのまま刷ると白紙になる。
-        if scaled.isNull():
+        if image.isNull():
             raise MemoryError(f"{width} x {height}")
     except MemoryError as exc:
         number = page.number + 1
         raise Refusal("pdf_refused_memory", f"Not enough memory to draw page {number}: {exc}", number) from exc
-    return scaled
+    return image
 
 
 # 名前（キー）は、足すだけにして、変えない。更新のあいだ開いたままだった前の版の窓が、新しい版のこれを始めることがある。

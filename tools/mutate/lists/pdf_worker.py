@@ -231,8 +231,10 @@ MUTS = [
     ("終了コードを親に返さない", W, "    raise SystemExit(main())", "    main()"),
     ("プリンターに断られたページを、出たことにする", W, "if not printer.newPage():", "if printer.newPage() is None:"),
     ("途中で切れた PDF を刷る（無くなったページが白紙で出る）", W, "        if lost:\n", "        if False:\n"),
-    ("メモリーが足りないページを、白紙で出す", W, "        if scaled.isNull():\n", "        if False:\n"),
-    ("大きな図面を、原寸で描いてから縮める", W, "    shrink = min(1.0, factor)\n", "    shrink = 1.0\n"),
+    ("メモリーが足りないページを、白紙で出す", W, "        if image.isNull():\n", "        if False:\n"),
+    ("大きな図面を、原寸で描く", W, "    shrink = min(1.0, factor)\n", "    shrink = 1.0\n"),
+    ("縮めたページを、もう一度合わせ直して、細い線がぼける", W, "        if factor > 1.0:\n", "        if True:\n"),
+    ("小さいページが、広げたはずの大きさにならない", W, "        if factor > 1.0:\n", "        if False:\n"),
     ("描けなかったページの番号が 1 つずれる", W, "number = page.number + 1", "number = page.number"),
     (
         "断った理由が、画面の言葉にならない",

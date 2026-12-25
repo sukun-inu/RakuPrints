@@ -371,12 +371,27 @@ class PlacementTest(PdfWorkerTestCase):
                 self.print_sheet(str(source), pdf_scale_mode="fit", dpi=dpi)
                 self.assertEqual(self.contrast() > 200, separate)
 
-    def contrast(self) -> int:
-        """刷った画像の真ん中の行の、いちばん明るいところと暗いところの差。"""
+    def test_fine_lines_stay_sharp_when_the_page_is_shrunk(self):
+        """A4 の PDF も、余白のぶん縮めて刷る。端数の 1 点を合わせ直すだけで、細い線が消えかけ、小さな字がぼける。"""
+        source = self.folder / "lines.pdf"
+        with pymupdf.open() as doc:
+            # 幅は、紙に載る 593 点のちょうど 2 倍。高さは奇数なので、半分にすると、端数が出る。
+            page = doc.new_page(width=593 * 2, height=1601)
+            for y in range(0, 1601, 4):  # 半分になると、太さも間も 1 点の横線
+                page.draw_rect(pymupdf.Rect(0, y, 593 * 2, y + 2), color=None, fill=(0, 0, 0))
+            doc.save(source)
+        self.print_sheet(str(source), pdf_scale_mode="auto", pdf_use_paper_rect=True)
+        self.assertGreater(self.contrast(across=False), 200)
+
+    def contrast(self, across: bool = True) -> int:
+        """刷った画像の真ん中の行（across でなければ、列）の、いちばん明るいところと暗いところの差。"""
         with pymupdf.open(self.output) as printed:
             image = pymupdf.Pixmap(printed, printed[0].get_images()[0][0])
-        row = [image.pixel(x, image.height // 2)[0] for x in range(image.width // 4, image.width * 3 // 4)]
-        return max(row) - min(row)
+        if across:
+            line = [image.pixel(x, image.height // 2)[0] for x in range(image.width // 4, image.width * 3 // 4)]
+        else:
+            line = [image.pixel(image.width // 2, y)[0] for y in range(image.height // 4, image.height * 3 // 4)]
+        return max(line) - min(line)
 
     def test_a_driver_that_reports_no_printable_area_still_gets_a_full_page(self):
         """印刷できる範囲を返さないドライバーがある。大きさ 0 のまま計算すると、白紙か点だけの紙が出る。"""
@@ -743,9 +758,10 @@ class FailureTest(PdfWorkerTestCase):
 
     def test_a_page_that_does_not_fit_in_memory_is_reported(self):
         """メモリーが足りないと、Qt は空の画像を返すだけで何も言わない。白紙が出て「完了」になる。"""
-        source = self.pdf((A4, "cyan"))
-        self.patch(QtGui.QImage, "scaled", lambda *_args: QtGui.QImage())
-        self.assert_fails({"file_path": source}, 10, "Not enough memory to draw page 1")
+        for size, step in ((A4, "copy"), (CARD, "scaled")):  # 縮めて刷るページと、広げて刷るページ
+            source = self.pdf((size, "cyan"))
+            with self.subTest(step=step), mock.patch.object(QtGui.QImage, step, lambda *_args: QtGui.QImage()):
+                self.assert_fails({"file_path": source}, 10, "Not enough memory to draw page 1")
 
     def test_a_page_too_large_to_draw_is_reported(self):
         """何メートルもある図面を原寸で刷ろうとしたとき。「Overly large image」では、何を直せばよいか分からない。"""
