@@ -69,7 +69,9 @@ MUTS = [
         "書類の用紙を書き換えて、横のページまで縦にする",
         P,
         "            _apply_word_centering(doc)\n",
-        "            doc.PageSetup.PaperSize = 7\n            _apply_word_centering(doc)\n",
+        # 0.3.3 と同じ形。いつも書き込む形だと、ページ設定を持たない書類のテストでも落ちて、見張りの役に立たない。
+        "            if job.paper_size:\n                doc.PageSetup.PaperSize = 7\n"
+        "            _apply_word_centering(doc)\n",
     ),
     ("「B5 (JIS)」のような書き方を読めない", P, "    wanted = normalize_name(name)", "    wanted = name.upper()"),
     ("プリンターに無い用紙でも送る", P, "    if sizes and not is_supported_name(paper_size, sizes):", "    if False:"),
