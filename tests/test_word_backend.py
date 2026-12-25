@@ -154,11 +154,15 @@ class PaperSizeTest(WordBackendTest):
                     self.assertEqual((setup["PageWidth"], setup["PageHeight"]), size, "書類の用紙は、変えない")
 
     def test_pages_of_both_directions_in_one_document_are_printed(self):
-        """縦の文章に、横の表が 1 枚はさまった書類。用紙は、どのページも同じ。"""
+        """縦の文章に、横の表が 1 枚はさまった書類。用紙は、どのページも同じ。
+
+        Word に用紙を書き込んではいけない。横のページまで、縦になる（国の様式で確かめた）。
+        """
         wide, tall = self.PAPERS["A4"][::-1], self.PAPERS["A4"]
         self.put(Document(papers=[tall, wide, tall]))
         self.print(paper_size="A4")
-        self.assertEqual(len(self.printed()), 1)
+        [printed] = self.office.printouts
+        self.assertNotIn("PaperSize", printed.setup)
 
     def test_a_long_merged_document_is_asked_only_once(self):
         """差し込み印刷でまとめた書類は、1 人が 1 章。本物の Word は、1 章に 30 ミリ秒ほどかかる。"""

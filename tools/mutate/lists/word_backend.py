@@ -53,6 +53,12 @@ MUTS = [
         "    if not all(fits(section) for section in doc.Sections):",
     ),
     ("用紙を選んでいない人の書類まで断る", P, "    if not wanted:\n        return\n", ""),
+    (
+        "書類の用紙を書き換えて、横のページまで縦にする",
+        P,
+        "            _apply_word_centering(doc)\n",
+        "            doc.PageSetup.PaperSize = 7\n            _apply_word_centering(doc)\n",
+    ),
     ("「B5 (JIS)」のような書き方を読めない", P, "    wanted = normalize_name(name)", "    wanted = name.upper()"),
     ("プリンターに無い用紙でも送る", P, "    if sizes and not is_supported_name(paper_size, sizes):", "    if False:"),
     (
