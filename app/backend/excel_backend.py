@@ -197,8 +197,22 @@ def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: i
             raise RuntimeError(t("error_excel_paper")) from exc
         # A4 の様式を、256（ユーザー設定）で保存する複合機がある（国の様式にもあった）。本当の大きさは、Excel からは
         # 聞けない。断ると、正しい書類が出せなくなるので、選んだ用紙で刷る。
-        if current != paper_const and 0 < current <= _LAST_KNOWN_PAPER:
+        if current == paper_const or not 0 < current <= _LAST_KNOWN_PAPER:
+            continue
+        with _front_sheet_kept(workbook):
+            blank = _gives_no_paper(sheet)
+        if not blank:
             raise RuntimeError(f"{t('error_paper_mismatch', app='Excel')} {t('error_at_sheet', sheet=name)}")
+
+
+def _gives_no_paper(sheet) -> bool:
+    """何も書いていなくて、紙に出ないシートか。分からなければ、出るとみなす。
+
+    昔の Excel で作ったブックには、使っていない Sheet2・Sheet3 が付いている。A3 の表のブックでも、それは A4 のまま。
+    """
+    with contextlib.suppress(Exception):
+        return not (int(sheet.PageSetup.Pages.Count) or pages_in_front(sheet))
+    return False
 
 
 def _excel_paper_constant(name: str) -> int | None:
