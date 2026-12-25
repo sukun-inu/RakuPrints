@@ -25,8 +25,11 @@ from tests.company_network import GITHUB, STORAGE, Answer
 from tests.update_samples import make_key, make_manifest, make_update
 
 INSTALLER = b"MZ" + bytes(range(256)) * 2000
-UPDATE = make_update(INSTALLER, "0.4.0")
-SETUP = "RakuPrint_Setup_0.4.0.exe"
+# 見つかる版と、そのあとに出る版。どちらも、アプリの版が追いつかない番号にする。いまの版に近いと、次の版を出す日に、
+# 「もう見た版より古い」と断られて落ちる（0.4.1 で起きた）。
+NEW, NEWER = "99.4.0", "99.5.0"
+UPDATE = make_update(INSTALLER, NEW)
+SETUP = f"RakuPrint_Setup_{NEW}.exe"
 
 
 class Shelf:
@@ -216,15 +219,15 @@ class DownloadTest(UpdatesTestCase):
         """入れずに閉じた人の PC に、版の数だけ 50 MB ずつ溜まっていく。"""
         self.download(Shelf(INSTALLER))
         other = INSTALLER + b"2"
-        self.download(Shelf(other), make_update(other, "0.5.0"))
-        self.assertEqual(self.files(), ["RakuPrint_Setup_0.5.0.exe"])
+        self.download(Shelf(other), make_update(other, NEWER))
+        self.assertEqual(self.files(), [f"RakuPrint_Setup_{NEWER}.exe"])
 
     def test_an_older_download_in_use_does_not_stop_the_new_one(self):
         """前のインストーラーを、まだ開いている・調べている最中。消せないだけで、更新まで止めない。"""
         old, _progress = self.download(Shelf(INSTALLER))
         other = INSTALLER + b"2"
         with old.open("rb"):
-            path, _progress = self.download(Shelf(other), make_update(other, "0.5.0"))
+            path, _progress = self.download(Shelf(other), make_update(other, NEWER))
         self.assertEqual(path.read_bytes(), other)
 
     def test_a_full_disk_is_explained_before_it_is_full(self):
@@ -496,7 +499,7 @@ class ThroughTheProxyTest(ClientTestCase):
     def setUp(self):
         super().setUp()
         self.patch(updates, "PUBLIC_KEYS", (make_key().public,))
-        self.files = self.github.publish("0.4.0", {"update.json": make_manifest(UPDATE), SETUP: INSTALLER})
+        self.files = self.github.publish(NEW, {"update.json": make_manifest(UPDATE), SETUP: INSTALLER})
         self.inspector = self.proxy(login="ntlm")
         self.use(self.inspector)
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -516,8 +519,8 @@ class ThroughTheProxyTest(ClientTestCase):
             [
                 f"{releases}/latest/download/update.json",
                 # GitHub が、いちばん新しい版のものへ転送する。
-                f"{releases}/download/v0.4.0/update.json",
-                f"{releases}/download/v0.4.0/{SETUP}",
+                f"{releases}/download/v{NEW}/update.json",
+                f"{releases}/download/v{NEW}/{SETUP}",
             ],
         )
 
@@ -525,7 +528,7 @@ class ThroughTheProxyTest(ClientTestCase):
         """知らせを見てから「今すぐ更新」を押すまでに、次の版が出ることがある。"""
         client, source = self.client(), GitHubSource()
         update = updates.published_update(source, client)
-        self.github.publish("0.5.0", {"update.json": b"", "RakuPrint_Setup_0.5.0.exe": b""})
+        self.github.publish(NEWER, {"update.json": b"", f"RakuPrint_Setup_{NEWER}.exe": b""})
         path = updates.download(update, source, client, self.folder / "updates", lambda _done: None)
         self.assertEqual(path.read_bytes(), INSTALLER)
 
