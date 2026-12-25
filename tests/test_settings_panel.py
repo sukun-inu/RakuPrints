@@ -370,10 +370,24 @@ class RulesTableTest(SettingsPanelTestCase):
         self.assertEqual(self.asked, [])
         self.panel.rules_table.doubleClicked.emit(model.index(1, 1))
         self.assertEqual(self.take(), [("rule_printer_changed", ".pdf", COLOR)])
+        self.assertEqual(self.rows(), [(".doc", "自動"), (".pdf", COLOR), (".xlsx", "自動")], "表も、選んだとおり")
         self.answer(PrinterSelectorDialog, self.choose_printer(None))
         self.panel.rules_table.doubleClicked.emit(model.index(1, 1))
         self.panel.rules_table.doubleClicked.emit(model.index(9, 1))
         self.assertEqual(self.take(), [])
+
+    def test_the_table_may_be_built_again_while_a_printer_is_being_chosen(self):
+        """プリンター選びの窓が開いているあいだに、更新の確認が終わると、設定が読み直されて、表も作り直される。"""
+        choose = self.choose_printer(COLOR)
+
+        def choose_later(dialog) -> None:
+            self.panel.set_rules({".csv": {}, ".doc": {}, ".pdf": {"printer": SLIPS}, ".xlsx": {}}, DEFAULT)
+            choose(dialog)
+
+        self.answer(PrinterSelectorDialog, choose_later)
+        self.panel.rules_table.doubleClicked.emit(self.panel.rules_table.model().index(1, 1))
+        self.assertEqual(self.take(), [("rule_printer_changed", ".pdf", COLOR)])
+        self.assertEqual(self.rows()[1:3], [(".doc", "自動"), (".pdf", COLOR)])
 
     def test_a_new_kind_can_be_typed_loosely(self):
         """点の有無・大文字・前後の空白を気にせずに足せる。空やキャンセルでは足さない。"""

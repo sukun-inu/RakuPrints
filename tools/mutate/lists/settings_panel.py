@@ -211,8 +211,26 @@ MUTS = [
     (
         "ルールのプリンター選びをやめても変わる",
         P,
-        "        if ok:\n            self.rule_printer_changed.emit(ext_item.text(), selected)\n",
-        "        self.rule_printer_changed.emit(ext_item.text(), selected)\n",
+        '        selected, ok = PrinterSelectorDialog.get_printer(self, "")\n        if not ok:\n            return\n',
+        '        selected, ok = PrinterSelectorDialog.get_printer(self, "")\n',
+    ),
+    (
+        "ルールのプリンターを窓で選ぶと、表には前のプリンターが残る",
+        P,
+        "                combo.setCurrentIndex(combo.findData(selected))\n",
+        "                self.rule_printer_changed.emit(ext, selected)\n",
+    ),
+    (
+        "窓で選んだプリンターを、表の欄が知らないと、選べない",
+        P,
+        "                if combo.findData(selected) == -1:\n                    combo.addItem(selected, selected)\n",
+        "",
+    ),
+    (
+        "選んでいるあいだに表が作り直されると、別の種類のルールが変わる",
+        P,
+        "            if self.rules_table.item(row, 0).text() == ext:\n",
+        "            if row == index.row():\n",
     ),
     (
         "消す行を選んでいないのに、[削除] を押せる",
