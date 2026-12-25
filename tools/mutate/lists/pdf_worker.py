@@ -62,6 +62,18 @@ MUTS = [
     ),
     ("B5 の下の端の細い線が、紙に出ない", W, "adjusted(0, 0, -too_wide, -too_high)", "adjusted(0, 0, -too_wide, 0)"),
     ("A5 の右の端の細い線が、紙に出ない", W, "adjusted(0, 0, -too_wide, -too_high)", "adjusted(0, 0, 0, -too_high)"),
+    (
+        "ちょうど余白だけあけて作ってある B5 の届出が、99.8% になる",
+        W,
+        '_on_real_paper(printer, paper_rect, paper_rect) if pdf_scale_mode == "auto" else paper_rect',
+        "paper_rect",
+    ),
+    (
+        "本当の紙の真ん中で測ったのに、Qt の紙の真ん中に置く",
+        W,
+        "center = sheet.center()\n                    x = ",
+        "center = paper_rect.center()\n                    x = ",
+    ),
     ("98% のとき、余白のぶんも重ねて縮める", W, "wanted / share)", "wanted)"),
     ("98% にしても、100% で出る", W, "    largest *= share\n", ""),
     ("上げた倍率のぶん、余白にかかるページが縮みすぎる", W, "min(1.0, scale_percent)", "scale_percent"),

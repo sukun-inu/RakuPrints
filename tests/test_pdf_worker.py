@@ -329,11 +329,19 @@ class AutoScaleTest(PdfWorkerTestCase):
                 self.assert_scale(self.print_sheet(source, pdf_scale_mode=mode), A4, 574 / 595)
 
     def test_a_form_that_leaves_exactly_the_margin_free_keeps_its_real_size(self):
-        """まわりを 5 mm あけて作ってあるハローワークの届出を、余白 5 mm のプリンターで刷る。測り方の粗さで縮めない。"""
-        edge, page = 5 / 25.4 * 72, (595.276, 841.89)
-        self.resolution, self.margins = 600, (edge,) * 4
-        sheet = self.print_sheet(self.framed(page, *self.margins), pdf_scale_mode="auto")
-        self.assert_near(sheet.content_size, page, 0.3)
+        """まわりを 5 mm あけて作ってあるハローワークの届出を、余白 5 mm のプリンターで刷る。測り方の粗さで縮めない。
+
+        B5 と B4 は、Qt の紙のほうが 0.17 mm 大きい。その真ん中に置くと、少し寄ったぶんだけ縮む。
+        """
+        self.resolution = 600
+        for name, margin in (("A4", 5), ("JisB5", 5), ("JisB4", 4.23)):
+            with self.subTest(paper=name):
+                self.loaded_paper = getattr(QtGui.QPageSize, name)
+                paper = QtGui.QPageSize(self.loaded_paper).size(QtGui.QPageSize.Millimeter) * (72 / 25.4)
+                page, self.margins = (paper.width(), paper.height()), (margin * 72 / 25.4,) * 4
+                sheet = self.print_sheet(self.framed(page, *self.margins), pdf_scale_mode="auto")
+                self.assert_near(sheet.content_size, page, 0.3)
+                self.assert_near(sheet.middle, (page[0] / 2, page[1] / 2), 0.2)
 
     def test_a_thin_line_in_the_margin_is_not_lost(self):
         """見逃してよいのは、線の外側の、ほんの少しだけ。細い罫線が丸ごと余白に入ると、紙に出ない。"""

@@ -229,6 +229,9 @@ def main() -> int:
         safe_scale_rect = scale_rect
         if safe_scale_rect.width() > 2 and safe_scale_rect.height() > 2:
             safe_scale_rect = safe_scale_rect.adjusted(1, 1, -1, -1)
+        # 「自動」は、本当の紙の真ん中に置く。Qt の紙の真ん中だと、0.09 mm まで右か下へ寄る。まわりを、ちょうど
+        # プリンターの余白だけあけて作ってある B5 や B4 の届出が、それだけで 99.8% になる。
+        sheet = _on_real_paper(printer, paper_rect, paper_rect) if pdf_scale_mode == "auto" else paper_rect
         for page_index in range(page_start, page_end + 1):
             if page_index > page_start:
                 _next_sheet(printer, page_index + 1)
@@ -246,7 +249,7 @@ def main() -> int:
             max_width = int(max(1, safe_scale_rect.width()))
             max_height = int(max(1, safe_scale_rect.height()))
             if pdf_center and paper_rect != scale_rect:
-                center = paper_rect.center()
+                center = sheet.center()
                 left_space = center.x() - safe_scale_rect.left()
                 right_space = safe_scale_rect.right() - center.x()
                 top_space = center.y() - safe_scale_rect.top()
@@ -262,7 +265,7 @@ def main() -> int:
             base_factor = _scale_factor(pdf_scale_mode, full_size.width, full_size.height, max_width, max_height)
             if pdf_scale_mode == "auto" and pdf_center and base_factor < 1.0:
                 area, share = _on_real_paper(printer, paper_rect, scale_rect), min(1.0, scale_percent)
-                wanted = _auto_factor(pymupdf, page, matrix, paper_rect, area, target_dpi / 150, share)
+                wanted = _auto_factor(pymupdf, page, matrix, sheet, area, target_dpi / 150, share)
                 # 測りようのないときも、ページの端まで入る倍率よりは、小さくしない。
                 base_factor = max(base_factor, wanted / share)
             final_factor = base_factor * scale_percent
@@ -274,7 +277,7 @@ def main() -> int:
             scaled = _draw_page(pymupdf, page, matrix, final_factor, scaled_w, scaled_h)
             if pdf_center:
                 if paper_rect != scale_rect:
-                    center = paper_rect.center()
+                    center = sheet.center()
                     x = center.x() - (scaled.width() // 2)
                     y = center.y() - (scaled.height() // 2)
                 else:
