@@ -20,7 +20,6 @@ import hashlib
 import http.client
 import json
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -32,6 +31,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app import licenses
 from app.update_assets import (
     MANIFEST_NAME,
     ManifestProblem,
@@ -53,6 +53,8 @@ KEYS_FILE = "app/update_keys.py"
 VERSION_PATTERN = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)")
 RELEASE_BRANCH = re.compile(r"release/v(.+)")
 TODO = "TODO"
+# リリースの説明の、リリースノートのうしろに足すところ。毎日の見張り（tools/watch.py）が、ここから下のリンクを見る。
+SOURCES_HEADING = "## ライセンスとソース"
 NOTES_TEMPLATE = """# らーく印刷 v{version} リリースノート
 
 ## 概要
@@ -291,22 +293,37 @@ def command_prepare(version: str) -> int:
 # --- 配るファイル ---------------------------------------------------------------------------------------------------
 
 
-def locked_packages(lock_text: str) -> list[tuple[str, str]]:
-    return re.findall(r"^([A-Za-z0-9._-]+)==([^\s\\;]+)", lock_text, re.MULTILINE)
+def locked_packages(lock_text: str) -> dict[str, str]:
+    return dict(re.findall(r"^([A-Za-z0-9._-]+)==([^\s\\;]+)", lock_text, re.MULTILINE))
 
 
-def sbom(version: str, lock_text: str, python_version: str) -> dict:
-    """部品の一覧（CycloneDX）。ロックにある依存の全部と、exe に入る Python 本体。
+def component(part: licenses.Part, locked: dict[str, str]) -> dict:
+    """部品の一覧の 1 つ。版は、ロックにあるものはロックに、ほかは、いま入っているものに聞く。"""
+    package = re.match(r"pkg:pypi/([^@]+)@", part.purl)
+    version = locked[package[1]] if package else part.version()
+    about = {
+        "type": "library",
+        "name": part.name,
+        "version": version,
+        "purl": part.purl.format(version=version),
+        "licenses": [{"expression": part.license}],
+        "copyright": part.copyright,
+    }
+    if part.source:
+        about["externalReferences"] = [{"type": "source-distribution", "url": part.link(version)}]
+    return {name: value for name, value in about.items() if value}
+
+
+def sbom(version: str, lock_text: str) -> dict:
+    """部品の一覧（CycloneDX）。配るアプリに入っているもの（licenses/parts.toml）の全部と、そのライセンス。
 
     あとから脆弱性が見つかったときに、「その版のインストーラーに、その部品が入っていたか」を、作り直さずに調べるため。
+    リリースの説明に書くソースの場所も、ここから取る（release_text）。
     """
-    components = [
-        {"type": "library", "name": name, "version": number, "purl": f"pkg:pypi/{name.lower()}@{number}"}
-        for name, number in locked_packages(lock_text)
-    ]
-    python = {"type": "platform", "name": "CPython", "version": python_version}
-    python["purl"] = f"pkg:generic/python@{python_version}"
+    app, *parts = licenses.load()
     product = {"type": "application", "name": "RakuPrint", "version": version}
+    product |= {"licenses": [{"expression": app.license}], "copyright": app.copyright}
+    locked = locked_packages(lock_text)
     return {
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
@@ -315,7 +332,7 @@ def sbom(version: str, lock_text: str, python_version: str) -> dict:
         "serialNumber": uuid.uuid4().urn,
         "version": 1,
         "metadata": {"component": product},
-        "components": [python, *components],
+        "components": [component(part, locked) for part in parts],
     }
 
 
@@ -324,7 +341,7 @@ def write_assets(folder: Path, version: str, lock_text: str) -> None:
     installer = folder / installer_name(version)
     if not installer.is_file():
         raise SystemExit(f"{installer} was not built")
-    listing = json.dumps(sbom(version, lock_text, platform.python_version()), ensure_ascii=False, indent=2)
+    listing = json.dumps(sbom(version, lock_text), ensure_ascii=False, indent=2)
     (folder / sbom_name(version)).write_bytes(listing.encode("utf-8"))
     (folder / CHECKSUMS_NAME).write_bytes(checksum_list(folder, version))
 
@@ -586,6 +603,32 @@ def download_problems(repo: str, version: str) -> list[str]:
     return problems
 
 
+def release_text(folder: Path, version: str, repo: str) -> str:
+    """リリースの説明。リリースノートのうしろに、ライセンスと、部品のソースの場所を足す。
+
+    AGPL と LGPL の部品を、ネットで落とせるようにして配るときは、そのすぐ隣に、ソースの場所を書いておく決まり。
+    リリースノートに書かないのは、アプリの更新の窓が、それをそのまま見せるから。
+    """
+    place = f"https://github.com/{repo}"
+    links = [f"- [らーく印刷 {version}]({place}/tree/v{version})"]
+    for part in json.loads((folder / sbom_name(version)).read_text(encoding="utf-8"))["components"]:
+        links += [f"- [{part['name']} {part['version']}]({at['url']})" for at in part.get("externalReferences", [])]
+    lines = [
+        notes_path(version).read_text(encoding="utf-8-sig").rstrip(),
+        "",
+        SOURCES_HEADING,
+        "",
+        f"配っているアプリは、全体で [GNU AGPL 3.0]({place}/blob/v{version}/licenses/AGPL-3.0.txt) です。"
+        "だれでも使えて、この条件で、直したり配ったりできます。保証はありません。",
+        "",
+        f"入っている部品と、それぞれのライセンスは、[licenses]({place}/tree/v{version}/licenses) と、"
+        "アプリの［ヘルプ］→［このアプリについて］→［ライセンス］にあります。ソースの場所:",
+        "",
+        *links,
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def command_publish(folder: Path, env: dict[str, str]) -> int:
     """下書きを作る → ファイルを置く → 置けたものを確かめる → 公開する → もう一度、使う人の道で確かめる。
 
@@ -614,7 +657,7 @@ def command_publish(folder: Path, env: dict[str, str]) -> int:
         if sha not in git("ls-remote", "--tags", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}").split():
             raise SystemExit(f"tag {tag} no longer points to {sha}, which was built and tested")
     files = [str(folder / name) for name in asset_names(version)]
-    text = ["--title", tag, "--notes-file", str(notes_path(version))]
+    text = ["--title", tag, "--notes", release_text(folder, version, repo)]
     # タグがまだ無いとき（main から）は、公開した瞬間に GitHub がこの commit にタグを打つ。
     place = ["--target", sha] if ref == "refs/heads/main" else ["--verify-tag"]
     if any(item["tag_name"] == tag for item in fetch_releases(repo)):

@@ -3,6 +3,7 @@
     python -m tools.watch vulnerabilities    # 依存に、新しく見つかった脆弱性がないか（main と、公開中の版）
     python -m tools.watch updates            # いちばん新しい版が、使う人に届く形になっているか（Windows で動かす）
     python -m tools.watch inno-setup         # インストーラーを作る道具に、新しい版が出ていないか
+    python -m tools.watch sources            # 配っている部品のソースが、書いた場所にまだあるか
     python -m tools.watch weekly             # 月曜に自動で回した main の検査が、落ちていないか
 
 **どれも、コードを触っていない日に壊れる。** 脆弱性は毎日見つかるし、配布元（GitHub）の番地や証明書も変わる。CI は、
@@ -18,17 +19,21 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from app.update_assets import is_newer, parse_version
 from tools import audit
 from tools.audit import ROOT, Finding
+from tools.licenses import trouble
+from tools.release import SOURCES_HEADING
 
 LABEL = "watch"
 TITLES = {
     "vulnerabilities": "依存に既知の脆弱性があります（自動の見張り）",
     "updates": "公開中のアプリが、更新を取りに行けません（自動の見張り）",
     "inno-setup": "Inno Setup に新しい版があります（自動の見張り）",
+    "sources": "配っている部品のソースが、見つかりません（自動の見張り）",
     "weekly": "週に 1 回の main の検査が落ちています（自動の見張り）",
 }
 # ここまでの版には、更新の点検（--check-update）が無い。
@@ -189,6 +194,35 @@ def inno_setup() -> str:
     )
 
 
+# ---- 部品のソース ----------------------------------------------------------------------------------------------------
+
+
+def sources() -> str:
+    """リリースの説明に書いた、ソースの場所。どれもよその置き場なので、こちらが何もしていない日に消える。"""
+    pages = json.loads(run("gh", "api", "repos/{owner}/{repo}/releases?per_page=100", "--paginate", "--slurp"))
+    where: dict[str, list[str]] = {}
+    for release in (release for page in pages for release in page):
+        for link in re.findall(r"\]\((https://[^)\s]+)\)", (release["body"] or "").partition(SOURCES_HEADING)[2]):
+            where.setdefault(link, []).append(release["tag_name"])
+    lost = dict.fromkeys(where, "")
+    for attempt in range(3):
+        if attempt:
+            # 置き場の一時の不調で、Issue を立てない。
+            time.sleep(60)
+        with ThreadPoolExecutor(8) as pool:
+            lost = {link: reason for link, reason in zip(lost, pool.map(trouble, lost)) if reason}
+        if not lost:
+            return ""
+    listed = "\n".join(f"- {link} … {reason}（{'、'.join(where[link])}）" for link, reason in lost.items())
+    return (
+        "リリースの説明に書いた、ソースの場所が開けません。\n"
+        "**AGPL と LGPL の部品は、配っているあいだ、ソースも手に入るようにしておく決まりです。**\n\n" + listed + "\n\n"
+        "**直し方**: 同じ版のソースが置いてある、別の場所を探す（どこからも消えていても、"
+        "[Software Heritage](https://archive.softwareheritage.org/) には残っていることがある）。見つけたら、"
+        "上の版のリリースの説明と、`licenses/parts.toml` を直す。"
+    )
+
+
 # ---- 週に 1 回の検査 -------------------------------------------------------------------------------------------------
 
 
@@ -217,7 +251,13 @@ def weekly() -> str:
     )
 
 
-WATCHES = {"vulnerabilities": vulnerabilities, "updates": updates, "inno-setup": inno_setup, "weekly": weekly}
+WATCHES = {
+    "vulnerabilities": vulnerabilities,
+    "updates": updates,
+    "inno-setup": inno_setup,
+    "sources": sources,
+    "weekly": weekly,
+}
 
 
 def main(argv: list[str], env: dict[str, str]) -> int:

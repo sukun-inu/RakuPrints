@@ -15,6 +15,7 @@ from unittest import mock
 
 from tools import audit, watch
 from tools.audit import Finding
+from tools.release import SOURCES_HEADING
 
 FINDING = Finding("wheel", "1.0", "PYSEC-2026-1", ("CVE-2026-1", "GHSA-aaaa"), ("1.1",))
 RUN = {"GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}
@@ -39,6 +40,7 @@ class FakeGitHub:
         self.files = {"v0.4.0:requirements.lock": "wheel==1.0 --hash=sha256:00\n"}
         self.assets = ["RakuPrint_Setup_0.4.0.exe", "SHA256SUMS.txt", "update.json"]
         self.runs: list[dict] = []
+        self.texts: dict[str, str | None] = {}
         self.labels: set[str] = set()
         self.issues: list[dict] = []
         self.down = False
@@ -71,6 +73,11 @@ class FakeGitHub:
                 return "".join(f"{ref['ref']}\n" for ref in refs) if given["--jq"] == ".[].ref" else json.dumps(refs)
             case ("gh", "api", "repos/jrsoftware/issrc/releases/latest"):
                 return f"{self.inno_setup}\n" if given == {"--jq": ".tag_name"} else "{}"
+            case ("gh", "api", "repos/{owner}/{repo}/releases?per_page=100"):
+                # どの版も、別のページにあることにする。
+                pages = [json.dumps([{"tag_name": tag, "body": text}]) for tag, text in self.texts.items()]
+                shown = pages if "--paginate" in given else pages[:1]
+                return f"[{','.join(shown)}]" if "--slurp" in given else "".join(shown)
             case ("gh", "run", "list"):
                 asked = {name: given.get(f"--{name}") for name in ("workflow", "branch", "event", "status")}
                 found = [
@@ -374,6 +381,54 @@ class InnoSetupTest(WatchTestCase):
         self.assertIn("scripts/ci/install-inno-setup.ps1", text)
 
 
+class SourcesTest(WatchTestCase):
+    """配っている版の全部について、ソースが、書いた場所にまだあるか。"""
+
+    OLD, NEW, QT = (f"https://example.com/{name}" for name in ("mupdf-1.27.tar.gz", "mupdf-1.28.tar.gz", "qt/6.12/"))
+
+    def setUp(self):
+        super().setUp()
+        self.github.texts = {
+            "v0.5.0": f"# ノート\n\n[よそ](https://example.com/notes)\n\n{SOURCES_HEADING}\n\n"
+            f"- [MuPDF 1.28]({self.NEW})\n- [Qt 6.12]({self.QT})\n",
+            "v0.4.0": f"# ノート\n\n{SOURCES_HEADING}\n\n- [MuPDF 1.27]({self.OLD})\n- [Qt 6.12]({self.QT})\n",
+            "v0.3.3": "# 場所を書いていない版",
+            "v0.3.2": None,
+        }
+        self.sleep = self.enterContext(mock.patch("time.sleep"))
+
+    def look(self, **answers) -> str:
+        """`answers` は、場所ごとの、返事の並び（空なら、ある）。"""
+        self.asked = []
+        replies = {getattr(self, name): list(given) for name, given in answers.items()}
+
+        def trouble(url: str) -> str:
+            self.asked.append(url)
+            return replies[url].pop(0) if replies.get(url) else ""
+
+        self.patch(watch, "trouble", trouble)
+        return watch.sources()
+
+    def test_the_sources_of_all_releases_are_asked_for(self):
+        """「最新」でない版も、置いてあるかぎり、配っている。同じ場所には、1 度だけ聞く。"""
+        self.assertEqual(self.look(), "")
+        self.assertEqual(sorted(self.asked), sorted([self.OLD, self.NEW, self.QT]))
+        self.sleep.assert_not_called()
+
+    def test_a_source_that_is_gone_is_reported_with_the_versions_that_need_it(self):
+        found = self.look(QT=["HTTP 404"] * 3, OLD=["HTTP 410"] * 3)
+        self.assertIn(f"- {self.QT} … HTTP 404（v0.5.0、v0.4.0）\n", found)
+        self.assertIn(f"- {self.OLD} … HTTP 410（v0.4.0）\n", found)
+        self.assertNotIn(self.NEW, found)
+        self.assertIn("**直し方**", found)
+
+    def test_a_passing_trouble_opens_no_issue(self):
+        self.assertEqual(self.look(NEW=["timed out", "HTTP 503"]), "")
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(60,)] * 2)
+        # もう答えたところには、聞き直さない。
+        self.assertEqual((self.asked.count(self.NEW), len(self.asked)), (3, 5))
+
+
 class WeeklyTest(WatchTestCase):
     """月曜の検査を始めるのは機械なので、落ちても、GitHub からは誰にもメールが来ない。"""
 
@@ -435,7 +490,7 @@ class MainTest(WatchTestCase):
         for topic in watch.WATCHES:
             with self.subTest(topic=topic), self.assertRaises(SystemExit):
                 self.main(topic)
-        self.assertEqual(self.open_issues(), [1, 2, 3, 4])
+        self.assertEqual(self.open_issues(), [1, 2, 3, 4, 5])
 
 
 class CommandTest(unittest.TestCase):
