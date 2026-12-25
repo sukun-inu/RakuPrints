@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import re
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.win32.versioninfo import (
@@ -56,6 +57,10 @@ a = Analysis(
         ('RELEASE_NOTES', 'RELEASE_NOTES'),
         # 矢印とチェックの印の絵（app/ui/theme.py）。無くてもエラーにはならず、印の見えない画面になる。
         ('app/ui/icons', 'app/ui/icons'),
+        # 部品の表と、ライセンスの文。いっしょに渡す決まりで、アプリの［ライセンス］の画面が読む（app/licenses.py）。
+        ('licenses', 'licenses'),
+        # Python の文は、版によって変わる（いっしょに入る小さな部品の分も書いてある）。いま入れる Python のものを使う。
+        (str(Path(sys.base_prefix, 'LICENSE.txt')), 'licenses/Python'),
     ],
     hiddenimports=[
         'win32print',
@@ -72,13 +77,42 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        # 更新は Windows の部品（WinHTTP）で取る。入れると、Qt の通信の部品と、2 つ目の OpenSSL が付いてくる。
+        'PySide6.QtNetwork',
+        # Office を呼び出す部品に付いている、開発者のための窓。入れると、Microsoft の MFC が付いてくる。
+        'pywin',
+        'win32ui',
+    ],
     # Python の部品を exe の中に入れず、版ごとのフォルダーに置く。PDF や Office の部品は、使うときに初めて読む。exe の中だと、
     # 窓を開いたまま更新されたとき（ほかの人の画面や、会社が裏で配ったとき）に、新しい版の exe を読んでしまう。
     noarchive=True,
     optimize=0,
     cipher=block_cipher,
 )
+
+# PyInstaller は、Qt の部品を、使うかどうかを見ずに種類ごと入れる。入れたぶん、インストーラーが太り、守る決まりも増える。
+UNUSED_QT = (
+    # 画面のキーボード。これは LGPL では使えず（GPL だけ）、使わない Qt Quick の一式まで連れてくる。
+    'plugins/platforminputcontexts/',
+    'Qt6VirtualKeyboard.dll',
+    'Qt6Quick',
+    'Qt6Qml',
+    'Qt6OpenGL.dll',
+    # PDF を絵として読む部品。PDF は PyMuPDF で読む。
+    'plugins/imageformats/qpdf.dll',
+    'Qt6Pdf.dll',
+    # 離れたところのタッチパネルを使う部品。Qt の通信の部品を連れてくる。
+    'plugins/generic/',
+    'Qt6Network.dll',
+    # グラフィックの部品が無い PC で、代わりに 3D を描くもの（20 MB）。画面は 3D を使わずに描いている。
+    'opengl32sw.dll',
+)
+a.binaries = [
+    item
+    for item in a.binaries
+    if not item[0].replace('\\', '/').removeprefix('PySide6/').startswith(UNUSED_QT)
+]
 
 pyz = PYZ(a.pure, cipher=block_cipher)
 

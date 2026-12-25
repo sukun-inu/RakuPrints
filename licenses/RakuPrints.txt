@@ -1,0 +1,49 @@
+らーく印刷（RakuPrints）
+Copyright (c) 2026 Hibiki Suzuki
+
+配っているアプリ（インストーラーと、それで入るもの）は、全体で GNU Affero
+General Public License のバージョン 3 です（この下に続く AGPL-3.0.txt）。
+PDF を扱う部品（PyMuPDF と MuPDF）が、この条件で配られているためです。
+だれでも使えて、この条件で、直したり配ったりできます。保証はありません。
+部品は、どれも手を加えずに入れています。
+
+らーく印刷のために書いたコードだけなら、下の MIT License でも使えます。
+
+ソース: https://github.com/sukun-inu/RakuPrints
+
+
+The app that is given out (the installer and everything it installs) is
+licensed as a whole under the GNU Affero General Public License, version 3
+(AGPL-3.0.txt), because it contains PyMuPDF and MuPDF. You may use it, and you
+may change it and pass it on under that license. There is no warranty. All
+parts are included unmodified.
+
+The code that was written for RakuPrints itself is also available under the
+MIT License below.
+
+Source: https://github.com/sukun-inu/RakuPrints
+
+
+--------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 Hibiki Suzuki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

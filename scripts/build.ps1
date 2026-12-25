@@ -40,6 +40,8 @@ try {
 
     Write-Host "[2/3] Building the exe with PyInstaller" -ForegroundColor Cyan
     Invoke-Checked "PyInstaller" { & $Python -m PyInstaller "RakuPrint.spec" --noconfirm }
+    # 部品の新しい版が連れてきたものを、ライセンスを見ないまま配らない（licenses/parts.toml）。
+    Invoke-Checked "Checking what is inside" { & $Python -m tools.licenses check "dist\RakuPrint" }
 
     if ($SkipInstaller) {
         Write-Host "[3/3] Skipping the installer (-SkipInstaller)" -ForegroundColor Yellow

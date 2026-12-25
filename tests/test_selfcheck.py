@@ -16,7 +16,7 @@ from unittest import mock
 
 from PySide6 import QtCore, QtGui
 
-from app import i18n, selfcheck, updates
+from app import i18n, licenses, selfcheck, updates
 from app import main as app_main
 from app.app_context import AppContext
 from app.backend import printer_utils
@@ -151,8 +151,8 @@ class ReportTest(SelfCheckTestCase):
 class EachCheckTest(SelfCheckTestCase):
     def test_every_part_of_the_app_is_checked(self):
         """配る前の確かめ（smoke-test.ps1）は、この一覧を順に動かすだけ。抜けた部品は、壊れたまま配られる。"""
-        expected = {"modules", "pdf_engine", "printing_api", "office_automation", "updates", "release_notes", "window"}
-        self.assertEqual(set(selfcheck.CHECKS), expected)
+        expected = {"modules", "pdf_engine", "printing_api", "office_automation", "updates", "window"}
+        self.assertEqual(set(selfcheck.CHECKS), expected | {"release_notes", "licenses"})
 
     def test_all_the_checks_pass_on_a_healthy_app(self):
         """本物の画面と PDF の部品で、通しで動かす。壊れていないのに失敗すると、リリースが止まる。"""
@@ -232,6 +232,16 @@ class EachCheckTest(SelfCheckTestCase):
         with mock.patch.object(release_notes_dialog, "load_notes", return_value=[]):
             with self.assertRaisesRegex(RuntimeError, f"no release notes for {__version__}"):
                 selfcheck.check_release_notes()
+
+    def test_a_missing_licence_text_is_found(self):
+        """文を付けずに配ると、その部品を配ってよい条件を満たさない。"""
+        self.assertEqual(selfcheck.check_licenses(), f"{len(licenses.load())} parts")
+        with mock.patch.object(licenses, "read_text", side_effect=FileNotFoundError("pywin32.txt")):
+            with self.assertRaisesRegex(FileNotFoundError, "pywin32.txt"):
+                selfcheck.check_licenses()
+        with mock.patch.object(licenses.Part, "version", side_effect=ImportError("not bundled")):
+            with self.assertRaisesRegex(ImportError, "not bundled"):
+                selfcheck.check_licenses()
 
 
 class WindowCheckTest(SelfCheckTestCase):

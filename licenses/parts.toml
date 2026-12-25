@@ -1,0 +1,165 @@
+# 配っているアプリ（インストーラー）に入っているもの。はじめの 1 つが、アプリそのもの。
+#
+# ここから、アプリの［ライセンス］の画面・部品の一覧（SBOM）・リリースの説明の「ライセンスとソース」を作る。ここに無い
+# ファイルが混ざると、ビルドが止まる（python -m tools.licenses check）。
+#
+#   license       SPDX の書き方
+#   version_from  版を聞く先（モジュール:名前）。数字をここに書き写すと、部品を上げたときに直し忘れる
+#   source        いま入れている版のソースの置き場。AGPL と LGPL の部品は、配っているあいだ、ソースも手に入るように
+#                 しておく決まりがある。よその場所なので、消えていないかを毎日見る（tools/watch.py）
+#   project       そこまでの決まりの無い部品の、もとの場所
+#   texts         ライセンスの文（このフォルダーのファイル）
+#   files         入っているファイル。上から順に見て、はじめに当たった部品のものとする（* は / にも当たる）
+
+[[part]]
+name = "らーく印刷"
+license = "AGPL-3.0-only"
+copyright = "Copyright © 2026 Hibiki Suzuki"
+version_from = "app.version:__version__"
+# 公開した版には、同じ名前のタグがある。
+project = "https://github.com/sukun-inu/RakuPrints/tree/v{version}"
+texts = ["RakuPrints.txt", "AGPL-3.0.txt"]
+files = ["app/*", "icon.ico", "icon.png", "licenses/*", "RELEASE_NOTES/*"]
+
+[[part]]
+name = "MuPDF"
+license = "AGPL-3.0-or-later"
+copyright = "Copyright © 2004-2026 Artifex Software, Inc."
+version_from = "pymupdf:VersionFitz"
+source = "https://mupdf.com/downloads/archive/mupdf-{version}-source.tar.gz"
+purl = "pkg:github/ArtifexSoftware/mupdf@{version}"
+texts = ["AGPL-3.0.txt"]
+files = ["pymupdf/_mupdf.pyd", "pymupdf/mupdf.pyc", "pymupdf/mupdfcpp64.dll"]
+
+[[part]]
+name = "PyMuPDF"
+license = "AGPL-3.0-only"
+copyright = "Copyright © 2020-2022 Harald Lieder, © 2023-2026 Artifex Software, Inc."
+version_from = "pymupdf:VersionBind"
+source = "https://files.pythonhosted.org/packages/source/p/pymupdf-lite/pymupdf_lite-{version}.tar.gz"
+purl = "pkg:pypi/pymupdf-lite@{version}"
+texts = ["AGPL-3.0.txt"]
+files = ["pymupdf/*"]
+
+# Qt は、部品ごとにライセンスが違う（Qt6VirtualKeyboard や Qt6Charts は GPL だけ）。だから、ファイルを 1 つずつ書く。
+# 足すときは、https://doc.qt.io/qt-6/licensing.html で、LGPL で使えるものかを確かめる。
+[[part]]
+name = "Qt"
+license = "LGPL-3.0-only"
+copyright = "Copyright © The Qt Company Ltd. and other contributors"
+version_from = "PySide6.QtCore:qVersion"
+source = "https://download.qt.io/archive/qt/{minor}/{version}/submodules/"
+purl = "pkg:generic/qt@{version}"
+texts = ["LGPL-3.0.txt", "GPL-3.0.txt"]
+files = [
+    "PySide6/Qt6Core.dll",
+    "PySide6/Qt6Gui.dll",
+    "PySide6/Qt6PrintSupport.dll",
+    "PySide6/Qt6Svg.dll",
+    "PySide6/Qt6Widgets.dll",
+    "PySide6/plugins/iconengines/qsvgicon.dll",
+    "PySide6/plugins/imageformats/qgif.dll",
+    "PySide6/plugins/imageformats/qicns.dll",
+    "PySide6/plugins/imageformats/qico.dll",
+    "PySide6/plugins/imageformats/qjpeg.dll",
+    "PySide6/plugins/imageformats/qsvg.dll",
+    "PySide6/plugins/imageformats/qtga.dll",
+    "PySide6/plugins/imageformats/qtiff.dll",
+    "PySide6/plugins/imageformats/qwbmp.dll",
+    "PySide6/plugins/imageformats/qwebp.dll",
+    "PySide6/plugins/platforms/qdirect2d.dll",
+    "PySide6/plugins/platforms/qminimal.dll",
+    "PySide6/plugins/platforms/qoffscreen.dll",
+    "PySide6/plugins/platforms/qwindows.dll",
+    "PySide6/plugins/styles/qmodernwindowsstyle.dll",
+    "PySide6/translations/*.qm",
+]
+
+[[part]]
+name = "Qt for Python (PySide6, Shiboken6)"
+license = "LGPL-3.0-only"
+copyright = "Copyright © The Qt Company Ltd. and other contributors"
+version_from = "PySide6:__version__"
+source = "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{version}-src/"
+purl = "pkg:pypi/pyside6@{version}"
+texts = ["LGPL-3.0.txt", "GPL-3.0.txt"]
+files = [
+    "PySide6/QtCore.pyd",
+    "PySide6/QtGui.pyd",
+    "PySide6/QtPrintSupport.pyd",
+    "PySide6/QtSvg.pyd",
+    "PySide6/QtWidgets.pyd",
+    "PySide6/pyside6.abi3.dll",
+    "PySide6/*.pyc",
+    "shiboken6/Shiboken.pyd",
+    "shiboken6/shiboken6.abi3.dll",
+    "shiboken6/*.pyc",
+]
+
+[[part]]
+name = "Python"
+license = "PSF-2.0"
+copyright = "Copyright © 2001-2024 Python Software Foundation"
+version_from = "platform:python_version"
+project = "https://github.com/python/cpython"
+purl = "pkg:generic/python@{version}"
+# いっしょに入る小さな部品（bzip2・libffi など）の文も、この 1 つにまとまっている。ビルドが、入れる Python に付いて
+# いるものを置く（RakuPrint.spec）。
+texts = ["Python/LICENSE.txt"]
+# 標準ライブラリの名前は、Python に聞く（tools/licenses.py）。
+files = ["python3*.dll", "libffi-8.dll"]
+
+[[part]]
+name = "OpenSSL"
+license = "Apache-2.0"
+copyright = "Copyright © 1998-2026 The OpenSSL Project Authors, © 1995-1998 Eric A. Young, Tim J. Hudson"
+version_from = "ssl:OPENSSL_VERSION"
+project = "https://github.com/openssl/openssl"
+purl = "pkg:generic/openssl@{version}"
+texts = ["Apache-2.0.txt"]
+files = ["libcrypto-3.dll", "libssl-3.dll"]
+
+[[part]]
+name = "pywin32"
+license = "BSD-3-Clause"
+copyright = "Copyright © 1994-2008 Mark Hammond, © 1996-2008 Greg Stein and Mark Hammond"
+project = "https://github.com/mhammond/pywin32"
+purl = "pkg:pypi/pywin32@{version}"
+texts = ["pywin32.txt"]
+files = [
+    "pywin32_system32/*",
+    "win32/*",
+    "win32com/*",
+    "commctrl.pyc",
+    "pythoncom.pyc",
+    "pywintypes.pyc",
+    "win32con.pyc",
+    "win32timezone.pyc",
+    "win32traceutil.pyc",
+    "winerror.pyc",
+]
+
+# exe の始まりの部分（RakuPrint.exe）と、Qt を探す小さな部品。
+[[part]]
+name = "PyInstaller"
+license = "(GPL-2.0-or-later WITH Bootloader-exception) AND Apache-2.0"
+copyright = "Copyright © 2010-2023 PyInstaller Development Team, © 2005-2009 Giovanni Bajo, © 2002 McMillan Enterprises, Inc."
+project = "https://github.com/pyinstaller/pyinstaller"
+purl = "pkg:pypi/pyinstaller@{version}"
+texts = ["PyInstaller.txt", "Apache-2.0.txt"]
+files = ["RakuPrint.exe", "_pyi_rth_utils/*"]
+
+[[part]]
+name = "Microsoft Visual C++ Runtime"
+license = "LicenseRef-Microsoft-Distributable-Code"
+copyright = "© Microsoft Corporation. All rights reserved."
+texts = ["Microsoft.txt"]
+files = [
+    "api-ms-win-*.dll",
+    "ucrtbase.dll",
+    "VCRUNTIME140*.dll",
+    "PySide6/MSVCP140*.dll",
+    "PySide6/VCRUNTIME140*.dll",
+    "shiboken6/MSVCP140*.dll",
+    "shiboken6/VCRUNTIME140*.dll",
+]
