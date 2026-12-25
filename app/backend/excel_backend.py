@@ -126,8 +126,7 @@ class ExcelBackend:
                 sheets = [_find_sheet(workbook, name) for name in job.excel_sheets]
                 for sheet in sheets:
                     with _front_sheet_kept(workbook):
-                        if paper_const is not None:
-                            sheet.PageSetup.PaperSize = paper_const
+                        _apply_sheet_paper(sheet, paper_const)
                         if auto_orientation:
                             turn_sideways_if_better(sheet)
                         _apply_sheet_centering(sheet)
@@ -135,8 +134,7 @@ class ExcelBackend:
             else:
                 with _front_sheet_kept(workbook):
                     for sheet in workbook.Worksheets:
-                        if paper_const is not None:
-                            sheet.PageSetup.PaperSize = paper_const
+                        _apply_sheet_paper(sheet, paper_const)
                         if auto_orientation:
                             turn_sideways_if_better(sheet)
                         _apply_sheet_centering(sheet)
@@ -223,6 +221,13 @@ def _gives_no_paper(sheet) -> bool:
 
 def _excel_paper_constant(name: str) -> int | None:
     return _PAPER_NUMBERS.get(normalize_name(name))
+
+
+def _apply_sheet_paper(sheet, paper_const: int | None) -> None:
+    """選んだ用紙を書き込む。A4 を自分の番号で持つプリンターだと、Excel は 9 番を断る。大きさは、もう確かめてある。"""
+    if paper_const is not None:
+        with contextlib.suppress(Exception):
+            sheet.PageSetup.PaperSize = paper_const
 
 
 def _apply_sheet_centering(sheet) -> None:

@@ -413,4 +413,16 @@ MUTS = [
         "sheets = [sheet.Name for sheet in workbook.Worksheets if sheet.Visible == -1]",
         "sheets = [sheet.Name for sheet in workbook.Worksheets]",
     ),
+    (
+        "選んだ用紙を、Excel に伝えない",
+        P,
+        "            sheet.PageSetup.PaperSize = paper_const\n",
+        "            pass\n",
+    ),
+    (
+        "A4 を自分の番号で持つプリンターで、Excel が全部「失敗」になる",
+        P,
+        "        with contextlib.suppress(Exception):\n            sheet.PageSetup.PaperSize",
+        "        with contextlib.suppress(ZeroDivisionError):\n            sheet.PageSetup.PaperSize",
+    ),
 ]

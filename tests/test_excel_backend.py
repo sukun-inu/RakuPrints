@@ -286,6 +286,15 @@ class PaperSizeTest(ExcelBackendTest):
                     self.print(paper_size="A4")
                 self.assertEqual(self.printed(), [])
 
+    def test_a_printer_that_has_the_paper_under_its_own_number_still_prints(self):
+        """A4 があるのに、Excel が 9 番を断るプリンターがある。A4 を選ぶたびに、A4 の表が全部「失敗」になる。"""
+        for selected in ([], ["売上"]):
+            with self.subTest(selected=selected):
+                self.office.printouts.clear()
+                self.put(Sheet("売上", refuse=["PaperSize"]))
+                self.print(paper_size="A4", excel_sheets=selected)
+                self.assertEqual(len(self.office.printouts), 1)
+
     def test_only_the_selected_sheets_have_to_match_the_paper(self):
         """印刷しないシートの用紙が違っても、止める理由は無い。"""
         self.put(Sheet("売上"), Sheet("図面", paper=EXCEL_CONSTANTS["xlPaperA3"]))
