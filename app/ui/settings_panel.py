@@ -502,9 +502,18 @@ class SettingsPanel(QtWidgets.QWidget):
             return
         from app.ui.printer_selector import PrinterSelectorDialog
 
+        ext = ext_item.text()
         selected, ok = PrinterSelectorDialog.get_printer(self, "")
-        if ok:
-            self.rule_printer_changed.emit(ext_item.text(), selected)
+        if not ok:
+            return
+        # 欄のほうを変える。ルールは、そこから伝わる。ルールだけを変えると、表には、前のプリンターが出たままになる。
+        # 選んでいるあいだに、表が作り直されていることもあるので、種類の名前で探し直す。
+        for row in range(self.rules_table.rowCount()):
+            if self.rules_table.item(row, 0).text() == ext:
+                combo = self.rules_table.cellWidget(row, 1)
+                if combo.findData(selected) == -1:
+                    combo.addItem(selected, selected)
+                combo.setCurrentIndex(combo.findData(selected))
 
     def _on_rule_add(self) -> None:
         text, ok = QtWidgets.QInputDialog.getText(

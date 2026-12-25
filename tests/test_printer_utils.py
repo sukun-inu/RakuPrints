@@ -155,6 +155,21 @@ class PaperListTest(PrinterUtilsTest):
         self.assertEqual(printer_utils.list_paper_sizes(USUAL), ["A3", "A4", "B5 (JIS)"])
 
 
+class SortedCopiesTest(PrinterUtilsTest):
+    def test_only_a_printer_that_can_sort_that_many_copies_is_trusted(self):
+        """そろえないプリンターに 30 部を 1 件で頼むと、1 ページ目が 30 枚、2 ページ目が 30 枚…と出てくる。"""
+        self.windows.papers = {USUAL: ["A4"]}
+        for sorts, most, trusted in ((1, 999, True), (1, 30, True), (1, 29, False), (0, 999, False), (-1, -1, False)):
+            with self.subTest(sorts=sorts, most=most):
+                self.windows.sorts, self.windows.most_copies = sorts, most
+                self.assertIs(printer_utils.sorts_copies(USUAL, 30), trusted)
+
+    def test_a_printer_that_does_not_answer_is_not_trusted(self):
+        """電源の切れた共有プリンターなど。分からなければ、こちらで 1 部ずつ送る。"""
+        self.windows.papers = {}
+        self.assertIs(printer_utils.sorts_copies(USUAL, 2), False)
+
+
 class CachePlaceTest(PrinterUtilsTest):
     def test_the_installed_app_writes_under_the_users_own_folder(self):
         """Program Files には書けない。書ける場所に置かないと、控えが効かず毎回待たされる。"""

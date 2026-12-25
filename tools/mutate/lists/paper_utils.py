@@ -48,9 +48,10 @@ MUTS = [
     (
         "ポイントのときに許すずれが効かない",
         FILE,
-        "height_pt * mm_per_point, tolerance_mm=tolerance_mm",
-        "height_pt * mm_per_point",
+        "height_pt * _MM_PER_POINT, tolerance_mm=tolerance_mm",
+        "height_pt * _MM_PER_POINT",
     ),
+    ("名前の無い大きさを言わない", FILE, "    return key or f", "    return key and f"),
     (
         "大きさの無いページを紙とみなす",
         FILE,

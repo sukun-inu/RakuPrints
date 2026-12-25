@@ -40,6 +40,11 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
   `Sheet(print_area=(WHOLE_ROW, 高さ))` と書く
 - Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
+- Word の用紙の番号（`PageSetup.PaperSize`）は、当てにならない。日本の B4 の書類を、B4（10）ではなく「ユーザー設定」
+  （41）と答え、縦のページと横のページが交ざった A4 の書類は、9999999 と答える（どちらも国の様式で確かめた）。前は、
+  それで断っていた。だから、ここには置いていない。大きさ（`PageWidth`・`PageHeight`）を、章（`Sections`）ごとに聞く
+- Excel の用紙の番号は、A3・A4・A5・B4 なら、そのとおり答える。ただし、A4 なのに 256（ユーザー設定）と答える様式がある
+  （どちらも国の様式で確かめた）。複合機が、自分の番号で保存したもの。大きさを聞く口は、Excel には無い
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
 - `win32print` に `DC_PAPERNAMES` は無く（あるのは win32con）、`DeviceCapabilities` はポートに None を受け取らない
 """
@@ -74,16 +79,8 @@ EXCEL_CONSTANTS = {
     "xlPortrait": 1,
     "xlLandscape": 2,
 }
-WORD_CONSTANTS = {
-    "wdPaperLetter": 2,
-    "wdPaperLegal": 4,
-    "wdPaperA3": 6,
-    "wdPaperA4": 7,
-    "wdPaperA5": 9,
-    "wdPaperB4": 10,
-    "wdPaperB5": 11,
-    "wdStatisticPages": 2,
-}
+WORD_CONSTANTS = {"wdStatisticPages": 2}
+WORD_UNDEFINED = 9999999  # 章ごとに違うとき
 
 
 ROWS, COLUMNS = 1_048_576, 16_384  # 1 枚のシートの、いちばん下の行と、いちばん右の列
@@ -128,6 +125,7 @@ class FakeWin32Print:
         self.default = USUAL
         self.papers: dict[str, list[str]] = {}
         self.refused_as_default: set[str] = set()
+        self.most_copies, self.sorts = 999, 1  # 1 件で頼める部数と、1 部ずつそろえられるか（1 か 0）
         self.capability_calls: list[str] = []
         self.open_handles: list[str] = []
         self.port_is_required = True
@@ -175,15 +173,16 @@ class FakeWin32Print:
     def ClosePrinter(self, handle: str) -> None:
         self.open_handles.remove(handle)
 
-    def DeviceCapabilities(self, name: str, port: str, capability: int) -> list[str]:
+    def DeviceCapabilities(self, name: str, port: str, capability: int) -> Any:
         if port is None and self.port_is_required:
             raise TypeError("None is not a valid string in this context")
         self.capability_calls.append(name)
-        if capability != 16:
-            raise ComError("聞いているものが違います")
         if name not in self.papers:
             raise ComError("プリンター名が無効です")
-        return list(self.papers[name])
+        answers = {16: list(self.papers[name]), 18: self.most_copies, 22: self.sorts}
+        if capability not in answers:
+            raise ComError("聞いているものが違います")
+        return answers[capability]
 
 
 class PageSetup:
@@ -360,9 +359,22 @@ class Workbook(OfficeFile):
 
 
 class Document(OfficeFile):
-    def __init__(self, pages: int = 1, print_error: Exception | None = None, **setup: Any) -> None:
-        values = {"PaperSize": WORD_CONSTANTS["wdPaperA4"], "LeftMargin": 85.0, "RightMargin": 85.0}
-        self.PageSetup = PageSetup(**{**values, "MirrorMargins": False, **setup})
+    """`papers` は、章ごとの用紙の大きさ（ポイント）。はじめの値は、Word が A4 の縦の書類に答えるもの。"""
+
+    def __init__(
+        self,
+        pages: int = 1,
+        papers: Iterable[tuple[float, float]] = ((595.3, 841.9),),
+        print_error: Exception | None = None,
+        **setup: Any,
+    ) -> None:
+        sizes = [PageSetup(PageWidth=width, PageHeight=height) for width, height in papers]
+        self.Sections = [SimpleNamespace(PageSetup=size) for size in sizes]
+        values: dict[str, Any] = {"LeftMargin": 85.0, "RightMargin": 85.0, "MirrorMargins": False}
+        for name in ("PageWidth", "PageHeight"):
+            answers = {getattr(size, name) for size in sizes}
+            values[name] = answers.pop() if len(answers) == 1 else WORD_UNDEFINED
+        self.PageSetup = PageSetup(**{**values, **setup})
         self._pages = pages
         self.print_error = print_error
 
@@ -377,15 +389,48 @@ class Document(OfficeFile):
         self._close(SaveChanges)
 
 
+class PrintOptions(PageSetup):
+    """資料といっしょに保存してある刷り方。本物に無い名前へ書くと断る（あるものは、PowerPoint の部品の目録で見た）。"""
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name not in self.__dict__:
+            raise AttributeError(name)
+        super().__setattr__(name, value)
+
+
+class Slides:
+    """`comments` は、前のスライドから順に、付いているコメントの数。None なら、聞いても答えない。"""
+
+    def __init__(self, count: int, comments: Iterable[int] | None) -> None:
+        self.Count = count
+        self._comments = comments
+
+    def __iter__(self) -> Iterator[Any]:
+        if self._comments is None:
+            raise ComError("コメントを読めません")
+        return iter([SimpleNamespace(Comments=SimpleNamespace(Count=number)) for number in self._comments])
+
+
 class Presentation(OfficeFile):
-    """大きさはポイント。はじめの値は、PowerPoint の「A4 210x297 mm」（横）。"""
+    """大きさはポイント。はじめの値は、PowerPoint の「A4 210x297 mm」（横）。`saved` は、保存してある刷り方。
+
+    書いていないものは、刷り方を 1 つでも保存した資料に、本物が答えた値にする（用紙に合わせない、非表示スライドは
+    出さない）。何も保存していない資料なら、本物は、どちらも「する」と答える。コメントは、どちらの資料でも「刷る」。
+    """
 
     def __init__(
-        self, slides: int = 1, size: tuple[float, float] = (841.89, 595.28), print_error: Exception | None = None
+        self,
+        slides: int = 1,
+        size: tuple[float, float] = (841.89, 595.28),
+        print_error: Exception | None = None,
+        refuse: Iterable[str] = (),
+        comments: Iterable[int] | None = (),
+        **saved: Any,
     ) -> None:
         self.PageSetup = SimpleNamespace(SlideWidth=size[0], SlideHeight=size[1])
-        self.PrintOptions = SimpleNamespace(ActivePrinter="", PrintInBackground=True)
-        self.Slides = SimpleNamespace(Count=slides)
+        usual = {"OutputType": 1, "RangeType": 1, "PrintHiddenSlides": False, "FitToPage": False, "PrintComments": True}
+        self.PrintOptions = PrintOptions(refuse, ActivePrinter="", PrintInBackground=True, **{**usual, **saved})
+        self.Slides = Slides(slides, comments)
         self.with_window: Any = True
         self.print_error = print_error
 
@@ -396,7 +441,7 @@ class Presentation(OfficeFile):
     def PrintOut(self, Copies: int = 1) -> None:
         if self.PrintOptions.ActivePrinter:
             self.app.printer = self.PrintOptions.ActivePrinter
-        self._print("", Copies, {}, bool(self.PrintOptions.PrintInBackground))
+        self._print("", Copies, self.PrintOptions.snapshot(), bool(self.PrintOptions.PrintInBackground))
 
     # PowerPoint の Close は「保存するか」を受け取らない（渡すと落ちる）。
     def Close(self) -> None:

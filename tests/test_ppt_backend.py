@@ -48,6 +48,49 @@ class PrintingTest(PptBackendTest):
         self.print()
         self.assertFalse(self.office.printouts[0].background)
 
+    def test_every_slide_is_fitted_to_the_paper(self):
+        """頼まないと、スライドの大きさのまま出る。いまの資料（16:9）は A4 より広く、左右が 2 センチずつ切れる。"""
+        self.put(Presentation(size=(960, 540)))
+        self.print()
+        self.assertIs(self.office.printouts[0].setup["FitToPage"], True)
+
+    def test_all_the_slides_come_out_however_they_were_printed_last_time(self):
+        """「1 枚に 6 スライド」や「3 枚目だけ」で刷って保存した資料が、その形で出る。一覧の枚数とも見本とも違う。"""
+        six_on_a_page, some_slides = 4, 4
+        self.put(Presentation(slides=12, OutputType=six_on_a_page, RangeType=some_slides, PrintHiddenSlides=False))
+        self.print()
+        setup = self.office.printouts[0].setup
+        self.assertEqual((setup["OutputType"], setup["RangeType"], setup["PrintHiddenSlides"]), (1, 1, True))
+
+    def test_review_comments_do_not_come_out_on_sheets_of_their_own(self):
+        """「値引きは 2 割まで」のような社内のメモが、別の紙になって、客に配る束に混ざる。一覧の枚数とも合わない。"""
+        self.put(Presentation(slides=3, comments=[0, 2, 0]))
+        self.print()
+        self.assertIs(self.office.printouts[0].setup["PrintComments"], False)
+
+    def test_comments_are_left_out_when_powerpoint_does_not_tell_whether_there_are_any(self):
+        """分からないまま出すと、メモが混ざっても気づけない。出さないほうなら、スライドは全部そろう。"""
+        self.put(Presentation(comments=None))
+        self.print()
+        self.assertEqual(self.printed(), [("提案書.pptx", 1, USUAL)])
+        self.assertIs(self.office.printouts[0].setup["PrintComments"], False)
+
+    def test_slides_without_comments_are_not_asked_to_leave_anything_out(self):
+        """古い PowerPoint では、設定が「コメントおよびインク注釈」で 1 つ。止めると、手書きの線まで消えかねない。"""
+        self.put(Presentation(slides=3, comments=[0, 0, 0]))
+        self.print()
+        self.assertIs(self.office.printouts[0].setup["PrintComments"], True)
+
+    def test_a_setting_that_powerpoint_refuses_does_not_stop_the_slides(self):
+        """会社の PowerPoint の版は、まちまち。1 つ断られただけで、資料が 1 件も刷れなくなってはいけない。"""
+        self.put(Presentation(refuse=["OutputType"]))
+        with self.assertLogs("app.backend.ppt_backend", "WARNING") as told:
+            self.print(copies=2)
+        self.assertEqual(len(told.output), 1)
+        self.assertIn("refused OutputType", told.output[0])
+        self.assertEqual(self.printed(), [("提案書.pptx", 2, USUAL)])
+        self.assertIs(self.office.printouts[0].setup["FitToPage"], True)
+
     def test_the_original_is_opened_read_only(self):
         """共有フォルダーの資料が、印刷している間「使用中」になり、開いている人が保存できなくなる。"""
         self.print()
@@ -66,7 +109,8 @@ class SlideSizeTest(PptBackendTest):
     def test_slides_made_for_another_paper_are_refused(self):
         """A3 で作ったポスターを A4 に出すと、読めない大きさに縮む。出さずに伝える。"""
         self.put(Presentation(size=paper(420, 297)))
-        with self.assertRaisesRegex(RuntimeError, "PowerPoint の用紙サイズが選択したサイズと一致しません"):
+        told = r"PowerPoint の用紙サイズが選択したサイズと一致しません。 \(A3, 選択: A4\)$"
+        with self.assertRaisesRegex(RuntimeError, told):
             self.print(paper_size="A4")
         self.assertEqual(self.printed(), [])
 

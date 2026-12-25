@@ -22,6 +22,10 @@ from app.model.print_job import PrintJob
 
 _LOG = logging.getLogger(__name__)
 _PORTRAIT, _LANDSCAPE = 1, 2  # XlPageOrientation
+# XlPaperSize の番号。win32com.client.constants から名前（xlPaperA4 など）で引けるのは、makepy を動かした PC だけ。
+_PAPER_NUMBERS = {"A3": 8, "A4": 9, "A5": 11, "B4": 12, "B5": 13, "LETTER": 1, "LEGAL": 5}
+# 用紙の番号のうち、どの紙のことか決まっているのは、ここまで（Windows の DMPAPER_LAST）。先は、プリンターごとに違う。
+_LAST_KNOWN_PAPER = 118
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
@@ -122,8 +126,7 @@ class ExcelBackend:
                 sheets = [_find_sheet(workbook, name) for name in job.excel_sheets]
                 for sheet in sheets:
                     with _front_sheet_kept(workbook):
-                        if paper_const is not None:
-                            sheet.PageSetup.PaperSize = paper_const
+                        _apply_sheet_paper(sheet, paper_const)
                         if auto_orientation:
                             turn_sideways_if_better(sheet)
                         _apply_sheet_centering(sheet)
@@ -131,8 +134,7 @@ class ExcelBackend:
             else:
                 with _front_sheet_kept(workbook):
                     for sheet in workbook.Worksheets:
-                        if paper_const is not None:
-                            sheet.PageSetup.PaperSize = paper_const
+                        _apply_sheet_paper(sheet, paper_const)
                         if auto_orientation:
                             turn_sideways_if_better(sheet)
                         _apply_sheet_centering(sheet)
@@ -193,14 +195,42 @@ def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: i
             current = int(sheet.PageSetup.PaperSize)
         except Exception as exc:
             raise RuntimeError(t("error_excel_paper")) from exc
-        if current != paper_const:
-            raise RuntimeError(f"{t('error_paper_mismatch', app='Excel')} {t('error_at_sheet', sheet=name)}")
+        # A4 の様式を、256（ユーザー設定）で保存する複合機がある（国の様式にもあった）。本当の大きさは、Excel からは
+        # 聞けない。断ると、正しい書類が出せなくなるので、選んだ用紙で刷る。
+        if current == paper_const or not 0 < current <= _LAST_KNOWN_PAPER:
+            continue
+        with _front_sheet_kept(workbook):
+            blank = _gives_no_paper(sheet)
+        if not blank:
+            place = t("error_at_sheet", sheet=name)
+            names = {number: paper for paper, number in _PAPER_NUMBERS.items()}
+            if current in names:  # はがきなど、名前を知らない紙もある
+                place += " " + t("error_paper_found", found=names[current], chosen=names[paper_const])
+            raise RuntimeError(f"{t('error_paper_mismatch', app='Excel')} {place}")
+
+
+def _gives_no_paper(sheet) -> bool:
+    """何も書いていなくて、紙に出ないシートか。分からなければ、出るとみなす。
+
+    昔の Excel で作ったブックには、使っていない Sheet2・Sheet3 が付いている。A3 の表のブックでも、それは A4 のまま。
+    """
+    with contextlib.suppress(Exception):
+        return not (int(sheet.PageSetup.Pages.Count) or pages_in_front(sheet))
+    return False
 
 
 def _excel_paper_constant(name: str) -> int | None:
-    # XlPaperSize の番号。win32com.client.constants から名前（xlPaperA4 など）で引けるのは、makepy を動かした PC だけ。
-    numbers = {"A3": 8, "A4": 9, "A5": 11, "B4": 12, "B5": 13, "LETTER": 1, "LEGAL": 5}
-    return numbers.get(normalize_name(name))
+    return _PAPER_NUMBERS.get(normalize_name(name))
+
+
+def _apply_sheet_paper(sheet, paper_const: int | None) -> None:
+    if paper_const is None:
+        return
+    try:
+        sheet.PageSetup.PaperSize = paper_const
+    except Exception as exc:
+        # A4 を自分の番号で持つプリンターだと、Excel は 9 番を断る。シートの用紙は確かめてあるので、そのまま刷る。
+        _LOG.warning("Excel refused the paper %s: %s", paper_const, exc)
 
 
 def _apply_sheet_centering(sheet) -> None:

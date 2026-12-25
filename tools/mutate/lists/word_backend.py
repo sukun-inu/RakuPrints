@@ -27,10 +27,53 @@ MUTS = [
     ("1 回聞いただけで先へ進む", P, "            time.sleep(0.1)", "            time.sleep(0.1)\n            break"),
     ("休まずに聞き続ける", P, "time.sleep(0.1)", "time.sleep(0)"),
     ("待つのが 10 倍長い", P, "for _ in range(300):", "for _ in range(3000):"),
-    ("用紙が違っても印刷する", P, "                if doc_const != paper_const:", "                if False:"),
-    ("A4 と A5 を取り違える", P, '"A4": 7', '"A4": 9'),
-    ("B5 を知らない", P, '"B5": 11, ', ""),
-    ("「B5 (JIS)」のような書き方を読めない", P, "numbers.get(normalize_name(name))", "numbers.get(name)"),
+    (
+        "用紙が違っても印刷する",
+        P,
+        "        if size_key_from_points(*size) != wanted:",
+        "        if False:",
+    ),
+    (
+        "Word の用紙の番号で比べて、B4 の書類を断る",
+        P,
+        "        return page.PageWidth, page.PageHeight",
+        "        return {7: (595.3, 841.9), 10: (728.6, 1031.95)}.get(page.PaperSize, (0, 0))",
+    ),
+    (
+        "縦と横のページが交ざった書類を断る",
+        P,
+        "map(size_of, doc.Sections)",
+        "map(size_of, [doc])",
+    ),
+    ("はじめの章の用紙しか見ない", P, "map(size_of, doc.Sections)", "map(size_of, list(doc.Sections)[:1])"),
+    (
+        "差し込み印刷でまとめた長い書類を、1 章ずつ確かめる",
+        P,
+        "    if size_key_from_points(*size_of(doc)) == wanted:\n        return\n",
+        "",
+    ),
+    (
+        "断るときに、見つけた大きさを言わない",
+        P,
+        """{t('error_paper_mismatch', app='Word')} {place}""",
+        """{t('error_paper_mismatch', app='Word')}""",
+    ),
+    (
+        "断るときに、はじめの章の大きさを言う",
+        P,
+        "size_text_from_points(*size)",
+        "size_text_from_points(*size_of(doc.Sections[0]))",
+    ),
+    ("用紙を選んでいない人の書類まで断る", P, "    if not wanted:\n        return\n", ""),
+    (
+        "書類の用紙を書き換えて、横のページまで縦にする",
+        P,
+        "            _apply_word_centering(doc)\n",
+        # 0.3.3 と同じ形。いつも書き込む形だと、ページ設定を持たない書類のテストでも落ちて、見張りの役に立たない。
+        "            if job.paper_size:\n                doc.PageSetup.PaperSize = 7\n"
+        "            _apply_word_centering(doc)\n",
+    ),
+    ("「B5 (JIS)」のような書き方を読めない", P, "    wanted = normalize_name(name)", "    wanted = name.upper()"),
     ("プリンターに無い用紙でも送る", P, "    if sizes and not is_supported_name(paper_size, sizes):", "    if False:"),
     (
         "用紙を答えないプリンターに出さない",

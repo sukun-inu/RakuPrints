@@ -5,7 +5,12 @@ import time
 
 from app.app_context import AppContext
 from app.backend.office_utils import quit_office
-from app.backend.paper_utils import is_supported_name, normalize_name
+from app.backend.paper_utils import (
+    is_supported_name,
+    normalize_name,
+    size_key_from_points,
+    size_text_from_points,
+)
 from app.backend.printer_utils import (
     default_printer_lent_to,
     get_default_printer_name,
@@ -68,12 +73,7 @@ class WordBackend:
             if job.printer_name:
                 remember_usual_printer()
                 app.ActivePrinter = job.printer_name
-            paper_const = _word_paper_constant(job.paper_size)
-            if paper_const is not None:
-                doc_const = doc.PageSetup.PaperSize
-                if doc_const != paper_const:
-                    raise RuntimeError(t("error_paper_mismatch", app="Word"))
-                doc.PageSetup.PaperSize = paper_const
+            _assert_word_paper_matches(doc, job.paper_size)
             _apply_word_centering(doc)
             doc.PrintOut(Copies=job.copies, Background=False)
             _wait_for_print_queue(app)
@@ -103,10 +103,29 @@ def _wait_for_print_queue(app) -> None:
             time.sleep(0.1)
 
 
-def _word_paper_constant(name: str) -> int | None:
-    # WdPaperSize の番号。win32com.client.constants から名前（wdPaperA4 など）で引けるのは、makepy を動かした PC だけ。
-    numbers = {"A3": 6, "A4": 7, "A5": 9, "B4": 10, "B5": 11, "LETTER": 2, "LEGAL": 4}
-    return numbers.get(normalize_name(name))
+def _assert_word_paper_matches(doc, name: str) -> None:
+    """選んだ用紙と大きさの違う書類は、刷らずに断る。
+
+    Word の番号（PageSetup.PaperSize）では比べない。日本の B4（257 x 364 mm）の書類を、Word は B4 ではなく
+    「ユーザー設定」と答える（国の様式で確かめた）ので、B4 を選んだ人の、B4 の書類を断ってしまう。
+    """
+    wanted = normalize_name(name)
+    if not wanted:
+        return
+
+    def size_of(part) -> tuple[float, float]:
+        page = part.PageSetup
+        return page.PageWidth, page.PageHeight
+
+    # 先に、書類まるごとに聞く。差し込み印刷でまとめた書類には、何百も章がある。1 章に 30 ミリ秒ほどかかるので、
+    # 1 章ずつ聞くと、何秒も待たせる。縦のページと横のページが交ざっていると、まるごとでは、答えてくれない。
+    if size_key_from_points(*size_of(doc)) == wanted:
+        return
+    for size in map(size_of, doc.Sections):
+        if size_key_from_points(*size) != wanted:
+            # 見つけた大きさも言う。レターで作った書類は、画面では A4 と見分けがつかない。
+            place = t("error_paper_found", found=size_text_from_points(*size), chosen=wanted)
+            raise RuntimeError(f"{t('error_paper_mismatch', app='Word')} {place}")
 
 
 def _apply_word_centering(doc) -> None:

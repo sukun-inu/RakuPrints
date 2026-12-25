@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import logging
 import shutil
 import tempfile
 import threading
@@ -12,7 +13,33 @@ from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
 from app.i18n import t
 from app.model.print_job import PrintJob
 
+_LOG = logging.getLogger(__name__)
 _in_use = threading.RLock()
+
+# 資料には、前に刷ったときの選び方が残っている。配布資料や一部のスライドだけで出ると、一覧の枚数ともプレビューとも違う。
+# 用紙に合わせないと、16:9 のスライドは、A4 の左右が 2 センチずつ切れる（PowerPoint の画面では、もともと合わせてある）。
+_PRINT_OPTIONS = {
+    "OutputType": 1,  # ppPrintOutputSlides
+    "RangeType": 1,  # ppPrintAll
+    "PrintHiddenSlides": True,  # 一覧の枚数にも入れている。PowerPoint の画面から刷っても、ふつうは出る
+    "FitToPage": True,
+}
+
+
+def _has_comments(presentation) -> bool:
+    try:
+        return any(slide.Comments.Count for slide in presentation.Slides)
+    except Exception:
+        return True  # 分からないときは、出さないほうへ。配ったあとでは、取り返せない
+
+
+def _print_options(presentation) -> dict:
+    """スライドだけを、1 枚に 1 つずつ、全部出す頼み方。
+
+    コメントの付いた資料は、何も言わないと、コメントだけの紙も出る。社内のメモが、客に配る束に混ざる。
+    付いていない資料では、この設定に触らない。古い PowerPoint では、手書きの線まで消えるおそれがある。
+    """
+    return {**_PRINT_OPTIONS, "PrintComments": False} if _has_comments(presentation) else _PRINT_OPTIONS
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
@@ -111,10 +138,16 @@ class PptBackend:
                         height_pt = float(presentation.PageSetup.SlideHeight)
                         slide_key = size_key_from_points(width_pt, height_pt)
                         if slide_key and slide_key != target_key:
-                            raise RuntimeError(t("error_paper_mismatch", app="PowerPoint"))
+                            place = t("error_paper_found", found=slide_key, chosen=target_key)
+                            raise RuntimeError(f"{t('error_paper_mismatch', app='PowerPoint')} {place}")
                 # PowerPoint の app.ActivePrinter は読み取り専用。出る先は、資料の側の PrintOptions で選ぶ。
                 if job.printer_name:
                     presentation.PrintOptions.ActivePrinter = job.printer_name
+                for name, value in _print_options(presentation).items():
+                    try:
+                        setattr(presentation.PrintOptions, name, value)
+                    except Exception as exc:  # 1 つ断られても、刷るのはやめない
+                        _LOG.warning("PowerPoint refused %s: %s", name, exc)
                 # 印刷が終わったかを聞く口も無い。裏で印刷させると、送り終わる前に Quit してしまう。
                 presentation.PrintOptions.PrintInBackground = False
                 presentation.PrintOut(Copies=job.copies)

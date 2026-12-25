@@ -6,7 +6,13 @@
 
 import unittest
 
-from app.backend.paper_utils import is_supported_name, normalize_name, size_key_from_mm, size_key_from_points
+from app.backend.paper_utils import (
+    is_supported_name,
+    normalize_name,
+    size_key_from_mm,
+    size_key_from_points,
+    size_text_from_points,
+)
 
 
 class PaperNameTest(unittest.TestCase):
@@ -105,6 +111,17 @@ class PaperSizeTest(unittest.TestCase):
         # 許すずれは、ミリで比べるときと同じ 3 mm。
         self.assertEqual(size_key_from_points(212.9 / 25.4 * 72, 841.89), "A4")
         self.assertEqual(size_key_from_points(213.1 / 25.4 * 72, 841.89), "")
+
+    def test_the_size_is_told_by_its_name_or_in_millimetres(self):
+        """ポイントのまま見せても、だれにも分からない。はがきのように名前を知らない紙は、ミリで言う。"""
+        for size, told in (
+            ((841.89, 1190.55), "A3"),
+            ((841.89, 595.276), "A4"),
+            ((612, 792), "LETTER"),
+            ((283.45, 419.55), "100 x 148 mm"),
+        ):
+            with self.subTest(size=size):
+                self.assertEqual(size_text_from_points(*size), told)
 
 
 if __name__ == "__main__":

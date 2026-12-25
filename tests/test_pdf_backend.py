@@ -42,6 +42,8 @@ class PdfBackendTest(AppTestCase):
         self.patch(pdf_backend, "get_default_printer_name", lambda: USUAL)
         self.papers: dict[str, list[str]] = {USUAL: [], SLIPS: []}
         self.patch(pdf_backend, "list_paper_sizes", lambda name: self.papers[name])
+        self.sorts = {USUAL: 0, SLIPS: 0}  # 何部まで、プリンターのほうで 1 部ずつそろえられるか
+        self.patch(pdf_backend, "sorts_copies", lambda name, copies: copies <= self.sorts[name])
 
     def fake_run(self, command, **options):
         self.runs.append(SimpleNamespace(command=command, payload=json.loads(options["input"]), options=options))
@@ -200,12 +202,35 @@ class ChunkTest(PdfBackendTest):
 
     def test_several_copies_of_a_long_pdf_come_out_as_complete_sets(self):
         """100 ページを 3 部頼むと、1〜10 ページが 3 回、11〜20 ページが 3 回…と出て、手で組み直すことになる。"""
-        self.print(self.pdf(*[A4] * 25), copies=3)
-        paper = []
-        for run in self.runs:
-            piece = list(range(run.payload["page_start"], run.payload["page_end"] + 1))
-            paper += piece * run.payload["copies"]
-        self.assertEqual(paper, list(range(25)) * 3)
+        self.sorts = {USUAL: 0, SLIPS: 30}
+        cases = (
+            (SLIPS, 12, 30, 1),
+            (SLIPS, 50, 2, 1),
+            (SLIPS, 51, 2, 12),  # 1 件が大きくなりすぎる
+            (SLIPS, 12, 31, 62),  # プリンターが受け取れる部数より多い
+            (SLIPS, 12, 1, 2),
+            (USUAL, 25, 3, 9),  # そろえられないプリンター
+        )
+        for printer, pages, copies, jobs in cases:
+            with self.subTest(printer=printer, pages=pages, copies=copies):
+                self.runs.clear()
+                self.print(self.pdf(*[A4] * pages), printer_name=printer, copies=copies)
+                paper = []
+                for run in self.runs:
+                    piece = range(run.payload.get("page_start", 0), run.payload.get("page_end", pages - 1) + 1)
+                    paper += list(piece) * run.payload["copies"]
+                self.assertEqual(paper, list(range(pages)) * copies)
+                self.assertEqual(len(self.runs), jobs)
+
+    def test_a_long_job_gets_as_much_time_as_its_pieces_would(self):
+        """10 ページで 5 分まで待つ。30 ページを 1 件で送るときも同じだけ待たないと、途中で「タイムアウト」になる。"""
+        self.sorts = {USUAL: 2}
+        times = []
+        for pages, copies in ((10, 2), (30, 1), (30, 2)):
+            self.runs.clear()
+            self.print(self.pdf(*[A4] * pages), copies=copies)
+            times.append([run.options["timeout"] for run in self.runs])
+        self.assertEqual(times, [[300], [300] * 3, [900]])
 
 
 class WorkerFailureTest(PdfBackendTest):

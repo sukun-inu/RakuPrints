@@ -258,14 +258,44 @@ class PaperSizeTest(ExcelBackendTest):
                 self.assertEqual([out.setup["PaperSize"] for out in self.office.printouts], [EXCEL_CONSTANTS[constant]])
 
     def test_a_sheet_made_for_another_paper_is_refused_and_named(self):
-        """A3 で作った表を A4 に出すと、右側が切れたまま客先に渡る。出さずに、どのシートかを伝える。"""
+        """A3 で作った表を A4 に出すと、右側が切れたまま客先に渡る。出さずに、どのシートが、何の紙なのかを伝える。"""
         for name, constant in self.NAMES.items():
             with self.subTest(name=name):
-                other = 256 if constant == "xlPaperA3" else EXCEL_CONSTANTS["xlPaperA3"]
-                self.put(Sheet("売上", paper=EXCEL_CONSTANTS[constant]), Sheet("図面", paper=other))
-                with self.assertRaisesRegex(RuntimeError, "用紙サイズが選択したサイズと一致しません.*図面"):
+                other = "A4" if constant == "xlPaperA3" else "A3"
+                drawing = Sheet("図面", paper=EXCEL_CONSTANTS[f"xlPaper{other}"])
+                self.put(Sheet("売上", paper=EXCEL_CONSTANTS[constant]), drawing)
+                told = rf"\(シート: 図面\) \({other}, 選択: {constant.removeprefix('xlPaper').upper()}\)$"
+                with self.assertRaisesRegex(RuntimeError, "用紙サイズが選択したサイズと一致しません。 " + told):
                     self.print(paper_size=name)
                 self.assertEqual(self.printed(), [])
+
+    def test_a_number_made_up_by_a_printer_does_not_stop_the_job(self):
+        """A4 の様式を、256（ユーザー設定）で保存する複合機がある。国の様式にもあり、A4 を選ぶと「一致しません」と
+        断られた。どの紙のことか決まっている番号（118 まで）なら、名前を知らなくても、違う紙だと分かる。"""
+        for number in (256, 119, 0):
+            with self.subTest(number=number):
+                self.office.printouts.clear()
+                self.put(Sheet("申請書", paper=number), Sheet("別紙"))
+                self.print(paper_size="A4")
+                self.assertEqual([out.setup["PaperSize"] for out in self.office.printouts], [9, 9], "選んだ用紙で出る")
+        for number, told in ((1, r" \(LETTER, 選択: A4\)"), (43, ""), (118, "")):  # レター、はがき、中国の封筒
+            with self.subTest(number=number):
+                self.office.printouts.clear()
+                self.put(Sheet("申請書", paper=number))
+                with self.assertRaisesRegex(RuntimeError, rf"一致しません。 \(シート: 申請書\){told}$"):
+                    self.print(paper_size="A4")
+                self.assertEqual(self.printed(), [])
+
+    def test_a_printer_that_has_the_paper_under_its_own_number_still_prints(self):
+        """A4 があるのに、Excel が 9 番を断るプリンターがある。A4 を選ぶたびに、A4 の表が全部「失敗」になる。"""
+        for selected in ([], ["売上"]):
+            with self.subTest(selected=selected):
+                self.office.printouts.clear()
+                self.put(Sheet("売上", refuse=["PaperSize"]))
+                with self.assertLogs("app.backend.excel_backend", "WARNING") as told:
+                    self.print(paper_size="A4", excel_sheets=selected)
+                self.assertIn("refused the paper 9", told.output[0])
+                self.assertEqual(len(self.office.printouts), 1)
 
     def test_only_the_selected_sheets_have_to_match_the_paper(self):
         """印刷しないシートの用紙が違っても、止める理由は無い。"""
@@ -278,6 +308,29 @@ class PaperSizeTest(ExcelBackendTest):
         self.put(Sheet("売上"), Sheet("旧様式", paper=EXCEL_CONSTANTS["xlPaperA3"], hidden=True))
         self.print(paper_size="A4")
         self.assertEqual(len(self.office.printouts), 1)
+
+    def test_an_empty_sheet_does_not_have_to_match_the_paper(self):
+        """昔の Excel で作ったブックには、使っていない Sheet2・Sheet3 が、A4 のまま付いている。A3 の表のブックで A3 を
+        選ぶと、その空のシートの用紙が違うと言って、断っていた（国の様式 9 冊を、本物の Excel に開かせて確かめた）。"""
+        table = Sheet("工程表", paper=EXCEL_CONSTANTS["xlPaperA3"])
+        for chosen in ([], ["工程表", "Sheet2"]):
+            with self.subTest(chosen=chosen):
+                self.office.printouts.clear()
+                self.put(table, Sheet("Sheet2", pages=0), Sheet("Sheet3", pages=0))
+                self.print(paper_size="A3", excel_sheets=chosen)
+                self.assertEqual(self.office.printouts[0].part, "工程表")
+                self.assertEqual(self.office.printouts[0].front, "工程表", "確かめるために前に出した、空のシートのまま")
+
+    def test_a_sheet_that_may_give_paper_has_to_match(self):
+        """「ページ レイアウト」の表示で保存したブックは、前に出ていないシートを、書いてあっても 0 枚と答える。枚数を
+        答えない古い Excel もある。空だと決めつけて出すと、A3 の図面が、A4 の紙で切れる。"""
+        for pages, in_front in ((0, 2), (None, None)):
+            with self.subTest(pages=pages):
+                drawing = Sheet("図面", paper=EXCEL_CONSTANTS["xlPaperA3"], pages=pages, in_front=in_front)
+                self.put(Sheet("売上"), drawing)
+                with self.assertRaisesRegex(RuntimeError, "一致しません.*図面"):
+                    self.print(paper_size="A4")
+                self.assertEqual(self.printed(), [])
 
     def test_a_sheet_whose_paper_cannot_be_read_is_not_printed(self):
         """分からないまま出すより、確かめられなかったと伝える。"""

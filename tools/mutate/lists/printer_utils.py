@@ -278,4 +278,12 @@ MUTS = [
         "    with contextlib.suppress(pywintypes.error):",
         "    with contextlib.nullcontext():",
     ),
+    ("そろえないプリンターに、まとめて頼む", P, 'ask(printer_name, "", _DC_COLLATE) == 1 and ', ""),
+    ("受け取れない部数を、まとめて頼む", P, ' and ask(printer_name, "", _DC_COPIES) >= copies', ""),
+    (
+        "答えないプリンターに、まとめて頼む",
+        P,
+        "_DC_COPIES) >= copies\n    return False\n",
+        "_DC_COPIES) >= copies\n    return True\n",
+    ),
 ]

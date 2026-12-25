@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import json
+import math
 import re
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from app.model.print_job import PrintJob
 from app.backend.pdf_draw import first_lost_page, one_at_a_time
 from app.backend.pdf_options import resolve_pdf_options
 from app.backend.paper_utils import is_supported_name, normalize_name, size_key_from_points
-from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
+from app.backend.printer_utils import get_default_printer_name, list_paper_sizes, sorts_copies
 
 # ワーカーが断った理由（pdf_worker.py の Refusal）。「[pdf_refused_page 12] 英語の説明」の形で届く。
 _REFUSAL = re.compile(r"^\[(pdf_refused_\w+) (\d+)\]", re.MULTILINE)
@@ -123,8 +124,11 @@ class PdfBackend:
             }
         )
         max_pages = 10
-        if page_count <= max_pages:
-            self._run_worker(payload)
+        pieces = math.ceil(page_count / max_pages)
+        # 何部かのときは、そろえてくれるプリンターなら、部数ごと 1 件で頼む。1 部ずつ送ると、12 ページの 30 部で、100 MB
+        # の絵を 360 枚描くことになる。そのあいだ PC がふさがり、ディスクの空きも足りなくなる。
+        if pieces == 1 or (job.copies > 1 and pieces <= 5 and sorts_copies(printer_name, job.copies)):
+            self._run_worker(payload, pieces)
             return
 
         # 1 部ずつ、最後のページまで送る。区切りごとに部数ぶん出すと、1〜10 ページが 2 部、11〜20 ページが 2 部…と
@@ -138,7 +142,7 @@ class PdfBackend:
                 self._run_worker(chunk_payload)
 
     @staticmethod
-    def _run_worker(payload: dict) -> None:
+    def _run_worker(payload: dict, pieces: int = 1) -> None:
         try:
             if getattr(sys, "frozen", False):
                 cmd = [sys.executable, "--pdf-worker"]
@@ -149,7 +153,7 @@ class PdfBackend:
                 input=json.dumps(payload),
                 text=True,
                 capture_output=True,
-                timeout=300,
+                timeout=300 * pieces,
             )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError(t("error_pdf_timeout")) from exc
