@@ -111,7 +111,8 @@ class PptBackend:
                         height_pt = float(presentation.PageSetup.SlideHeight)
                         slide_key = size_key_from_points(width_pt, height_pt)
                         if slide_key and slide_key != target_key:
-                            raise RuntimeError(t("error_paper_mismatch", app="PowerPoint"))
+                            place = t("error_paper_found", found=slide_key, chosen=target_key)
+                            raise RuntimeError(f"{t('error_paper_mismatch', app='PowerPoint')} {place}")
                 # PowerPoint の app.ActivePrinter は読み取り専用。出る先は、資料の側の PrintOptions で選ぶ。
                 if job.printer_name:
                     presentation.PrintOptions.ActivePrinter = job.printer_name

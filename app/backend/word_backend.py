@@ -5,7 +5,12 @@ import time
 
 from app.app_context import AppContext
 from app.backend.office_utils import quit_office
-from app.backend.paper_utils import is_supported_name, normalize_name, size_key_from_points
+from app.backend.paper_utils import (
+    is_supported_name,
+    normalize_name,
+    size_key_from_points,
+    size_text_from_points,
+)
 from app.backend.printer_utils import (
     default_printer_lent_to,
     get_default_printer_name,
@@ -108,14 +113,19 @@ def _assert_word_paper_matches(doc, name: str) -> None:
     if not wanted:
         return
 
-    def fits(part) -> bool:
+    def size_of(part) -> tuple[float, float]:
         page = part.PageSetup
-        return size_key_from_points(page.PageWidth, page.PageHeight) == wanted
+        return page.PageWidth, page.PageHeight
 
     # 先に、書類まるごとに聞く。差し込み印刷でまとめた書類には、何百も章がある。1 章に 30 ミリ秒ほどかかるので、
     # 1 章ずつ聞くと、何秒も待たせる。縦のページと横のページが交ざっていると、まるごとでは、答えてくれない。
-    if not fits(doc) and not all(fits(section) for section in doc.Sections):
-        raise RuntimeError(t("error_paper_mismatch", app="Word"))
+    if size_key_from_points(*size_of(doc)) == wanted:
+        return
+    for size in map(size_of, doc.Sections):
+        if size_key_from_points(*size) != wanted:
+            # 見つけた大きさも言う。レターで作った書類は、画面では A4 と見分けがつかない。
+            place = t("error_paper_found", found=size_text_from_points(*size), chosen=wanted)
+            raise RuntimeError(f"{t('error_paper_mismatch', app='Word')} {place}")
 
 
 def _apply_word_centering(doc) -> None:

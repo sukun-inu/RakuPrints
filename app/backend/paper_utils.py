@@ -12,6 +12,7 @@ STANDARD_SIZES_MM: dict[str, tuple[float, float]] = {
     "LETTER": (215.9, 279.4),
     "LEGAL": (215.9, 355.6),
 }
+_MM_PER_POINT = 25.4 / 72.0
 
 
 # 「SRA3」「A3ノビ」「A4 Extra」「封筒 B5」「B5 (ISO)」は、名前は似ていても、大きさの違う別の紙。
@@ -39,8 +40,13 @@ def size_key_from_mm(width_mm: float, height_mm: float, tolerance_mm: float = 3.
 
 
 def size_key_from_points(width_pt: float, height_pt: float, tolerance_mm: float = 3.0) -> str:
-    mm_per_point = 25.4 / 72.0
-    return size_key_from_mm(width_pt * mm_per_point, height_pt * mm_per_point, tolerance_mm=tolerance_mm)
+    return size_key_from_mm(width_pt * _MM_PER_POINT, height_pt * _MM_PER_POINT, tolerance_mm=tolerance_mm)
+
+
+def size_text_from_points(width_pt: float, height_pt: float) -> str:
+    """利用者に見せる大きさ。「A3」か、名前の無い大きさなら「200 x 280 mm」。"""
+    key = size_key_from_points(width_pt, height_pt)
+    return key or f"{width_pt * _MM_PER_POINT:.0f} x {height_pt * _MM_PER_POINT:.0f} mm"
 
 
 def is_supported_name(target_name: str, names: Iterable[str]) -> bool:

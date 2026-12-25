@@ -1,6 +1,7 @@
 """Word の印刷（app/backend/word_backend.py）。Word もプリンターも偽物（tests/fake_office.py）。"""
 
 import itertools
+import re
 import unittest
 from types import SimpleNamespace
 
@@ -186,6 +187,19 @@ class PaperSizeTest(WordBackendTest):
                     with self.assertRaisesRegex(RuntimeError, self.REFUSED):
                         self.print(paper_size=name)
         self.assertEqual(self.printed(), [])
+
+    def test_the_refusal_tells_which_paper_was_found(self):
+        """海外のソフトで作った書類は、レターになっていることがある。画面では、A4 と見分けがつかない。"""
+        letter, large, usual = self.PAPERS["Letter"], self.PAPERS["A3"], self.PAPERS["A4"]
+        for papers, told in (
+            ([letter], "(LETTER, 選択: A4)"),
+            ([usual, large], "(A3, 選択: A4)"),
+            ([(283.45, 419.55)], "(100 x 148 mm, 選択: A4)"),
+        ):
+            with self.subTest(papers=papers):
+                self.put(Document(papers=papers))
+                with self.assertRaisesRegex(RuntimeError, f"{self.REFUSED}。 {re.escape(told)}$"):
+                    self.print(paper_size="A4 210 x 297 mm")
 
     def test_the_paper_is_not_checked_when_none_is_chosen(self):
         """用紙を選んでいなければ、文書に書いてあるとおりに出す。"""

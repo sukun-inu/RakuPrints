@@ -10,6 +10,12 @@ MUTS = [
         "                    if slide_key and slide_key != target_key:",
         "                    if False:",
     ),
+    (
+        "断るときに、見つけた大きさを言わない",
+        P,
+        """{t('error_paper_mismatch', app='PowerPoint')} {place}""",
+        """{t('error_paper_mismatch', app='PowerPoint')}""",
+    ),
     ("16:9 のスライドを断る", P, "if slide_key and slide_key != target_key:", "if slide_key != target_key:"),
     ("大きさを知らない用紙では、何も印刷できない", P, "                if target_key:\n", "                if True:\n"),
     ("高さを読まない", P, "height_pt = float(presentation.PageSetup.SlideHeight)", "height_pt = width_pt"),

@@ -66,7 +66,8 @@ class SlideSizeTest(PptBackendTest):
     def test_slides_made_for_another_paper_are_refused(self):
         """A3 で作ったポスターを A4 に出すと、読めない大きさに縮む。出さずに伝える。"""
         self.put(Presentation(size=paper(420, 297)))
-        with self.assertRaisesRegex(RuntimeError, "PowerPoint の用紙サイズが選択したサイズと一致しません"):
+        told = r"PowerPoint の用紙サイズが選択したサイズと一致しません。 \(A3, 選択: A4\)$"
+        with self.assertRaisesRegex(RuntimeError, told):
             self.print(paper_size="A4")
         self.assertEqual(self.printed(), [])
 
