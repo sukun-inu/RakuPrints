@@ -105,8 +105,8 @@ MUTS = [
     (
         "言葉を変えても、「表示できません」だけが前の言葉のまま",
         P,
-        "        self._cards = []  # 次に渡されたときに",
-        "        #",
+        "        for job_id in self._items_by_job:\n            self.refresh_text(job_id)\n",
+        "",
     ),
     ("前の選択の残りを全部描く", P, "            if self.isInterruptionRequested():\n                break\n", ""),
     (

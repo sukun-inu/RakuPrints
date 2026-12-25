@@ -222,7 +222,7 @@ MUTS = [
         "Pages.Count) or pages_in_front(sheet)\n",
         "Pages.Count)\n",
     ),
-    ("前に出さずに、聞き直す", P, "        sheet.Activate()\n", ""),
+    ("前に出さずに、聞き直す", P, "        sheet.Activate()\n", "        pass\n"),
     (
         "シートのマクロを動かして、見えない窓の返事を待ち続ける",
         P,

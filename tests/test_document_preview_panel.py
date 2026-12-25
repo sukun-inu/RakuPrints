@@ -1154,10 +1154,10 @@ class LanguageTest(PreviewTestCase):
         """画面は全部変わったのに、カードの下の「表示できません」だけが、前の言葉で残る。"""
         broken = self.pdf("broken.pdf", "red")
         Path(broken.file_path).write_bytes(CORRUPT_PDF)
+        self.show_jobs(broken)
         for language in ("en", "ko"):  # この 2 つは、種類の名前（PDF）が同じ
             set_language(language)
             self.panel.retranslate()
-            self.show_jobs(broken)
             self.assertIn(TRANSLATIONS[language]["preview_failed"], self.panel.preview_list.item(0).text())
 
 

@@ -768,7 +768,8 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             index = self.mode_combo.findData(current_mode)
             self.mode_combo.setCurrentIndex(index if index >= 0 else 0)
         self.empty_label.setText(t("preview_empty"))
-        self._cards = []  # 次に渡されたときに、カードの下の文も、新しい言葉で作り直す。
+        for job_id in self._items_by_job:
+            self.refresh_text(job_id)
         self._update_summary()
 
     @staticmethod
