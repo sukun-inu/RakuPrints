@@ -6,8 +6,12 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
-from app.backend.pdf_draw import draw_for_print, first_lost_page
+from app.backend.pdf_draw import draw_for_print, first_lost_page, ink_box
 from app.backend.qt_print_utils import apply_qt_paper_size, select_printer
+
+# 紙 ÷ ページ が、これより大きいページは、100% で刷れることがある。A4 の届出のまわりに断ち落としの余白（四方 12.7 mm）が
+# 付いたページが 0.89。ワイド画面のスライドを A4 に刷るときは 0.877 で、こちらは紙に合わせて縮める。
+_PAPER_SIZED = 0.88
 
 
 class Refusal(Exception):
@@ -26,6 +30,35 @@ def _scale_factor(mode: str, source_w: int, source_h: int, target_w: int, target
     if mode in ("shrink", "auto"):
         return min(1.0, fit)
     return 1.0
+
+
+def _auto_factor(pymupdf, page, matrix, paper: QtCore.QRectF, area: QtCore.QRectF, hair: float) -> float:
+    """「自動」で、刷れる範囲（area）より大きいページの倍率。
+
+    ページの真ん中を紙の真ん中に置いて、線や字が刷れる範囲に入る、いちばん大きい倍率。100% は越えない。ページの端まで
+    入れようとすると、A4 の書類がどれも 3% ほど縮む。「拡大・縮小をしないで印刷」と決まっている届出が、それで断られる。
+
+    はみ出しが hair（0.17 mm）までなら、縮めない。端を測る粗さと、Qt が紙の大きさを丸めるぶんで、まわりを 5 mm あけて
+    作ってある届出が、余白 5 mm のプリンターで、99.8% になってしまう。切れるとしても、線の外側だけ。
+    """
+    whole, ink = page.rect * matrix, ink_box(pymupdf, page)
+    # 紙よりずっと大きいページは、紙いっぱいまで。原寸にすると、字の少ないページだけが、大きく、紙の端まで出る。
+    largest = min(paper.width() / whole.width, paper.height() / whole.height)
+    if largest >= _PAPER_SIZED:
+        largest = 1.0
+    if ink is None:
+        return largest
+    ink, middle, center = ink * matrix, (whole.tl + whole.br) / 2, paper.center()
+    sides = (
+        (center.x() - area.left(), middle.x - ink.x0),
+        (area.right() - center.x(), ink.x1 - middle.x),
+        (center.y() - area.top(), middle.y - ink.y0),
+        (area.bottom() - center.y(), ink.y1 - middle.y),
+    )
+    if all(reach * largest <= room + hair for room, reach in sides):
+        return largest
+    # 1 引くのは、置くところの端数で、線が余白へ 1 点はみ出さないように。
+    return min(largest, *((room - 1) / reach for room, reach in sides if reach > 0))
 
 
 def _next_sheet(printer: QtPrintSupport.QPrinter, number: int) -> None:
@@ -212,11 +245,14 @@ def main() -> int:
                 if max_height <= 0:
                     max_height = int(max(1, safe_scale_rect.height()))
             base_factor = _scale_factor(pdf_scale_mode, full_size.width, full_size.height, max_width, max_height)
+            if pdf_scale_mode == "auto" and pdf_center and base_factor < 1.0:
+                # 測りようのないときも、ページの端まで入る倍率よりは、小さくしない。
+                area, hair = QtCore.QRectF(scale_rect), target_dpi / 150
+                base_factor = max(base_factor, _auto_factor(pymupdf, page, matrix, paper_rect, area, hair))
             final_factor = base_factor * scale_percent
             if pdf_scale_mode == "auto":
-                max_factor = _scale_factor("fit", full_size.width, full_size.height, max_width, max_height)
-                if final_factor > max_factor:
-                    final_factor = max_factor
+                fit = _scale_factor("fit", full_size.width, full_size.height, max_width, max_height)
+                final_factor = min(final_factor, max(fit, base_factor))
             scaled_w = max(1, int(full_size.width * final_factor))
             scaled_h = max(1, int(full_size.height * final_factor))
             scaled = _draw_page(pymupdf, page, matrix, final_factor, scaled_w, scaled_h)

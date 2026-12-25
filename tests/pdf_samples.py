@@ -69,6 +69,17 @@ def make_pdf(path: Path, *pages: tuple[tuple[int, int], str], rotation: int = 0,
     return str(path)
 
 
+def make_form(path: Path, size: tuple[int, int], *blocks: tuple[tuple[float, ...], str]) -> str:
+    """白いページに、(左・上・右・下, 色) の四角だけがある PDF。色は、名前か、灰色の明るさ（0 から 255）。"""
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=size[0], height=size[1])
+        for box, colour in blocks:
+            fill = COLOURS[colour] if isinstance(colour, str) else (colour,) * 3
+            page.draw_rect(pymupdf.Rect(box), color=None, fill=tuple(value / 255 for value in fill))
+        doc.save(str(path))
+    return str(path)
+
+
 def make_cropped_pdf(path: Path, size: tuple[int, int], centre: str) -> str:
     """見えるのは `size` の 1 ページだけで、その外側（隠れているところ）を magenta で塗った PDF。"""
     width, height = size
@@ -109,6 +120,16 @@ class Sheet:
     def middle(self) -> tuple[float, float]:
         x0, y0, x1, y1 = self.box
         return (x0 + x1) / 2, (y0 + y1) / 2
+
+    @property
+    def ink(self) -> tuple[float, float, float, float]:
+        """黒いところが、紙のどこからどこまでにあるか。まわりの白は、画像の圧縮で少し濁るので、薄いものは数えない。"""
+        width, samples, white = self.pixmap.width * 3, self.pixmap.samples, bytes(range(128, 256))
+        rows = [samples[start : start + width] for start in range(0, len(samples), self.pixmap.stride)]
+        used = [y for y, row in enumerate(rows) if row.strip(white)]
+        left = min(width - len(rows[y].lstrip(white)) for y in used) // 3
+        right = max(len(rows[y].rstrip(white)) for y in used) // 3
+        return left, used[0], right, used[-1] + 1
 
     def colour(self, x: float, y: float) -> str:
         return colour_name(self.pixmap.pixel(int(x), int(y)))
