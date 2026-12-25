@@ -64,4 +64,25 @@ Detailed documentation is Japanese-only for now.
 
 ## Licence
 
-MIT. Copyright (c) 2026 Hibiki Suzuki. See [LICENSE](LICENSE).
+The app as it is distributed (the installer) is licensed as a whole under the
+[GNU AGPL 3.0](licenses/AGPL-3.0.txt), because the part that handles PDF files (PyMuPDF) is.
+**Anyone may use it free of charge, at work too.** You may also change it and pass it on under the
+AGPL. There is no warranty.
+
+The code in this repository is under the [MIT License](LICENSE). Copyright (c) 2026 Hibiki Suzuki
+
+The parts inside the app, their licences and where to get their source code are listed in
+[licenses/parts.toml](licenses/parts.toml), and in the app under Help → About → Licenses.
+
+**If you distribute a fork**
+
+The licences require you to:
+
+- keep the copyright notice and the text of the MIT License ([LICENSE](LICENSE))
+- distribute the whole app under the AGPL-3.0 if it contains PyMuPDF, and let the people who
+  receive it get the source code, including your changes
+
+Please also do this, so that users can tell the two apart:
+
+- use another name (not らーく印刷 or RakuPrint) and another icon; "based on RakuPrint" is welcome
+- put your own company and product name into the exe, and use your own update address and signing key

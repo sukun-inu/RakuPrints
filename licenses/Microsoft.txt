@@ -1,0 +1,20 @@
+Microsoft Visual C++ Runtime, Universal C Runtime
+(c) Microsoft Corporation. All rights reserved.
+
+These files (MSVCP140*.dll, VCRUNTIME140*.dll, ucrtbase.dll and
+api-ms-win-*.dll) are "Distributable Code" of Microsoft. They came with Python
+and with Qt for Python. They are not part of the work that is licensed under the
+GNU AGPL, and they are included unmodified.
+
+They may be passed on together with a program that needs them, but
+
+- the copyright, trademark and patent notices in them must stay as they are,
+- Microsoft's trademarks must not be used in a way that suggests that the
+  program comes from Microsoft or is endorsed by it,
+- they may only be passed on to run on Microsoft's operating systems and
+  platforms, and
+- they must not be part of malicious, deceptive or unlawful programs.
+
+These limits apply only to the files named above. The full terms are the licence
+terms of Microsoft Visual Studio:
+https://visualstudio.microsoft.com/license-terms/

@@ -63,6 +63,18 @@ class NotesViewTest(UiTestCase):
         self.assertGreaterEqual(blocks["次の話"].blockFormat().topMargin(), 12)
         self.assertEqual(blocks["次の話"].blockFormat().headingLevel(), 2, "見出しのまま")
 
+    def test_a_long_quoted_text_is_easy_to_read_and_quick_to_show(self):
+        """ライセンスの文は、800 行をまるごと囲んで出す。1 行ずつ並べ直すと、選ぶたびに 0.4 秒待たされる。"""
+        changes = []
+        self.view.document().contentsChange.connect(lambda *about: changes.append(about))
+        document = self.show(self.view, "```\n" + "MIT License\n" * 100 + "```")
+        for number in (0, 99):
+            cursor = QtGui.QTextCursor(document.findBlockByNumber(number))
+            cursor.movePosition(QtGui.QTextCursor.MoveOperation.EndOfBlock)
+            self.assertEqual(cursor.block().text(), "MIT License")
+            self.assertEqual(cursor.charFormat().font().families()[0], "Consolas")
+        self.assertLess(len(changes), 10)
+
     def test_a_picture_is_never_fetched(self):
         """`![絵](//server/x.png)` を取りに行くと、Windows のログイン情報がそのサーバーへ送られる。"""
         picture = self.folder / "wide.png"

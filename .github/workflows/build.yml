@@ -46,6 +46,10 @@ jobs:
         # キャッシュは使わない（配るものを作るところに、前の run の残りを持ち込まない）。
         run: pip install -q --no-cache-dir --require-hashes -r requirements.lock
 
+      - name: Look for the source code of the parts
+        # AGPL と LGPL の部品は、ソースの場所を書いて配る（licenses/parts.toml）。版を上げた日に、そこに無ければ止める。
+        run: python -m tools.licenses sources
+
       - name: Install Inno Setup
         shell: pwsh
         run: ./scripts/ci/install-inno-setup.ps1

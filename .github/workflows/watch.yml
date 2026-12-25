@@ -2,7 +2,8 @@ name: Watch
 
 # 毎日の見張り。**誰もコードを触っていない日に壊れるもの** を調べ、見つけたら Issue を立て、直ったら閉じる。
 #
-#   vulnerabilities   main と、公開中の最新の版の依存に、新しい脆弱性が見つかっていないか。Inno Setup の新しい版
+#   vulnerabilities   main と、公開中の最新の版の依存に、新しい脆弱性が見つかっていないか。Inno Setup の新しい版。
+#                     配っている部品のソースが、まだ置いてあるか
 #   updates           公開中のアプリを入れて、いまも更新を最後まで取ってこられるか
 #   weekly            月曜だけ。main の CI と CodeQL を始める（runner や道具のほうが変わって、ビルドできなくなっていないか）。
 #                     その結果は、次の日からの vulnerabilities が見る
@@ -60,6 +61,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -m tools.watch inno-setup
+
+      - name: Look for the source code of the parts in all releases
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m tools.watch sources
 
       - name: Look at the last weekly check of main
         if: always()

@@ -298,6 +298,20 @@ MUTS = [
     ),
     ("リリースノートが開かない", ABOUT, "        self._release_button.clicked.connect(self._open_release_notes)\n", ""),
     (
+        "［ライセンス］を押しても、何も開かない",
+        ABOUT,
+        "        self._licenses_button.clicked.connect(self._open_licenses)\n",
+        "",
+    ),
+    (
+        "［ライセンス］を押すと、リリースノートが開く",
+        ABOUT,
+        "dialog = LicensesDialog(self)",
+        "dialog = ReleaseNotesDialog(self)",
+    ),
+    ("保証が無いことを、画面で知らせない", "app/i18n.py", "配ったりできます。保証はありません。", "配ったりできます。"),
+    ("ライセンスの文の読み方を、画面で知らせない", "app/i18n.py", '\\nFor details, see "Licenses".', ""),
+    (
         "使い方が記号のまま出る",
         USAGE,
         'self.body_view.setMarkdown(t("usage_body"))',

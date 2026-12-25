@@ -18,6 +18,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
+from app import licenses
 from app.update_assets import read_manifest
 from app.update_signature import is_signed_by, open_sealed, seal, signed_bytes
 from tests.update_samples import make_key, make_manifest, make_update
@@ -287,6 +288,9 @@ LOCK = """certifi==2026.1.1 \\
     --hash=sha256:aa \\
     --hash=sha256:bb
     # via x
+pyinstaller==6.1
+pymupdf-lite==2.2.9
+pyside6==6.1.2
 pywin32==312 ; sys_platform == 'win32'
 """
 
@@ -311,25 +315,61 @@ class AssetsTest(unittest.TestCase):
         self.assertEqual(raw.splitlines(keepends=True)[0], f"{digest}  RakuPrint_Setup_0.4.0.exe\n".encode())
         self.assertNotIn(b"0.3.3", raw)
 
-    def test_the_part_list_has_every_locked_package_and_python(self):
+    def test_the_part_list_says_what_is_inside_and_on_what_terms(self):
+        """あとで脆弱性が見つかったときに、その版に入っていたかを調べる。作るときにだけ使うもの（certifi）は載せない。"""
         release.write_assets(self.folder, "0.4.0", LOCK)
         listing = json.loads((self.folder / "RakuPrint_0.4.0.sbom.cdx.json").read_text(encoding="utf-8"))
         self.assertEqual((listing["bomFormat"], listing["specVersion"], listing["version"]), ("CycloneDX", "1.6", 1))
         self.assertRegex(listing["serialNumber"], r"^urn:uuid:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+        app, *parts = licenses.load()
         product = {"type": "application", "name": "RakuPrint", "version": "0.4.0"}
+        product |= {"licenses": [{"expression": "AGPL-3.0-only"}], "copyright": app.copyright}
         self.assertEqual(listing["metadata"]["component"], product)
+        listed = {item["name"]: item for item in listing["components"]}
+        self.assertEqual(
+            {name: (item["type"], item["licenses"], item["copyright"]) for name, item in listed.items()},
+            {part.name: ("library", [{"expression": part.license}], part.copyright) for part in parts},
+        )
+        # 版は、ロックにあるものはロックのもの。ほかは、いま入っているもの。
         python = platform.python_version()
-        expected = [
-            {"type": "platform", "name": "CPython", "version": python, "purl": f"pkg:generic/python@{python}"},
-            {"type": "library", "name": "certifi", "version": "2026.1.1", "purl": "pkg:pypi/certifi@2026.1.1"},
-            {"type": "library", "name": "pywin32", "version": "312", "purl": "pkg:pypi/pywin32@312"},
-        ]
-        self.assertEqual(listing["components"], expected)
+        for name, version, purl in (
+            ("PyMuPDF", "2.2.9", "pkg:pypi/pymupdf-lite@2.2.9"),
+            ("pywin32", "312", "pkg:pypi/pywin32@312"),
+            ("PyInstaller", "6.1", "pkg:pypi/pyinstaller@6.1"),
+            ("Python", python, f"pkg:generic/python@{python}"),
+        ):
+            self.assertEqual((listed[name]["version"], listed[name]["purl"]), (version, purl))
+        self.assertEqual(
+            listed["PyMuPDF"]["externalReferences"],
+            [
+                {
+                    "type": "source-distribution",
+                    "url": "https://files.pythonhosted.org/packages/source/p/pymupdf-lite/pymupdf_lite-2.2.9.tar.gz",
+                }
+            ],
+        )
+        # 空の版や、空の番地を載せると、一覧として読めなくなる。
+        self.assertEqual(listed["Microsoft Visual C++ Runtime"].keys(), {"type", "name", "licenses", "copyright"})
+
+    def test_the_release_says_where_the_source_is(self):
+        """AGPL と LGPL の部品は、落とすところのすぐ隣に、その版のソースの場所を書いて配る決まり。"""
+        release.write_assets(self.folder, "0.4.0", LOCK)
+        text = release.release_text(self.folder, "0.4.0", "o/r")
+        notes, _, after = text.partition("\n\n## ライセンスとソース\n\n")
+        self.assertEqual(notes, release.notes_path("0.4.0").read_text(encoding="utf-8").rstrip())
+        self.assertIn("全体で [GNU AGPL 3.0](https://github.com/o/r/blob/v0.4.0/licenses/AGPL-3.0.txt) です", after)
+        self.assertIn("保証はありません", after)
+        links = dict(re.findall(r"^- \[(.+)\]\((https://\S+)\)$", after, re.MULTILINE))
+        self.assertEqual(links.pop("らーく印刷 0.4.0"), "https://github.com/o/r/tree/v0.4.0")
+        given = {part.name: part for part in licenses.load() if part.source}
+        versions = {name: part.version() for name, part in given.items()}
+        versions |= {"PyMuPDF": "2.2.9", "Qt for Python (PySide6, Shiboken6)": "6.1.2"}
+        self.assertEqual(links, {f"{name} {versions[name]}": part.link(versions[name]) for name, part in given.items()})
 
     def test_the_real_lock_file_is_read_completely(self):
         """一覧から漏れた部品は、あとで脆弱性が見つかっても「入っていない」と答えることになる。"""
         lock = (release.ROOT / "requirements.lock").read_text(encoding="utf-8")
-        found = [f"{name}=={version}" for name, version in release.locked_packages(lock)]
+        found = [f"{name}=={version}" for name, version in release.locked_packages(lock).items()]
         self.assertEqual(found, [line.split()[0] for line in lock.splitlines() if re.match(r"[^\s#].*==", line)])
         names = {pin.partition("==")[0] for pin in found}
         self.assertLessEqual({"pyside6", "pymupdf-lite", "pywin32", "pyinstaller", "altgraph"}, names)
@@ -578,8 +618,9 @@ class OpensslTest(unittest.TestCase):
             (repo / folder).mkdir()
         for name in ("app/__init__.py", "app/update_assets.py", "app/update_signature.py", "tools/__init__.py"):
             shutil.copyfile(release.ROOT / name, repo / name)
-        for name in ("tools/old_apps.py", "tools/release.py", "requirements.lock"):
+        for name in ("app/licenses.py", "tools/old_apps.py", "tools/release.py", "requirements.lock"):
             shutil.copyfile(release.ROOT / name, repo / name)
+        shutil.copytree(release.ROOT / "licenses", repo / "licenses")
         (repo / "app/version.py").write_text('__version__ = "0.4.0"\n', encoding="utf-8")
         (repo / "app/update_keys.py").write_text(f"PUBLIC_KEYS = (0x{self.public:X},)\n", encoding="utf-8")
         (repo / "RELEASE_NOTES/v0.4.0.md").write_text(NOTES, encoding="utf-8")
@@ -592,8 +633,10 @@ class OpensslTest(unittest.TestCase):
         strict = ("-S", "-X", "utf8=0", "-X", "warn_default_encoding", "-W", "error::EncodingWarning")
         output = ""
         for command in ("check", "assets out", "sign out", "prepare 0.4.1"):
+            # 部品の一覧だけは、部品を入れてあるところ（build.yml）で作る。ほかは、標準ライブラリだけで動くこと（-S）。
+            flags = strict[1:] if command == "assets out" else strict
             done = subprocess.run(
-                [sys.executable, *strict, "-m", "tools.release", *command.split()],
+                [sys.executable, *flags, "-m", "tools.release", *command.split()],
                 cwd=repo,
                 env={**os.environ, **env},
                 capture_output=True,
@@ -670,7 +713,7 @@ class DecideTest(unittest.TestCase):
 class FakeGitHub:
     """GitHub の代わり。`gh`・`git ls-remote`・使う人の道（fetch）に、渡された指定のとおりに答える。"""
 
-    WITH_VALUE = {"--repo", "--title", "--notes-file", "--target"}
+    WITH_VALUE = {"--repo", "--title", "--notes", "--target"}
 
     def __init__(self):
         self.releases = [{**entry("v0.3.3"), "assets": [], "latest": True}]
@@ -791,7 +834,7 @@ class PublishTest(unittest.TestCase):
     def assert_published(self, commit: str) -> dict:
         item = self.github.find("v0.4.0")
         self.assertEqual((item["draft"], item["--title"], self.github.tags["v0.4.0"]), (False, "v0.4.0", commit))
-        self.assertEqual(Path(item["--notes-file"]), release.notes_path("0.4.0"))
+        self.assertEqual(item["--notes"], release.release_text(self.folder, "0.4.0", "o/r"))
         for name in release.asset_names("0.4.0"):
             self.assertEqual(self.github.contents["v0.4.0", name], (self.folder / name).read_bytes(), name)
         self.assertEqual(len(item["assets"]), 4)

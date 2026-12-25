@@ -15,6 +15,7 @@ from app.ui import about_dialog, printer_selector
 from app.ui.about_dialog import AboutDialog
 from app.ui.excel_orientation_dialog import ExcelOrientationDialog
 from app.ui.excel_sheet_selector import ExcelSheetSelectorDialog
+from app.ui.licenses_dialog import LicensesDialog
 from app.ui.log_summary_dialog import LogSummaryDialog
 from app.ui.pdf_options_dialog import PdfOptionSelection, PdfOptionsDialog
 from app.ui.preview_window import PreviewWindow
@@ -408,15 +409,32 @@ class HelpDialogsTest(DialogTestCase):
             close(dialog)
             self.assertFalse(dialog.isVisible())
 
-    def test_about_leads_to_the_release_notes(self):
-        """何が変わったのかを、アプリの中から読める（中身は test_release_notes_dialog.py）。"""
-        notes = type("Notes", (QtWidgets.QDialog,), {})
-        self.patch(about_dialog, "ReleaseNotesDialog", notes)
-        self.answer(notes, lambda dialog: None)
-        dialog = self.keep(AboutDialog())
-        [button] = [one for one in dialog.buttons() if one.text() == "リリースノート"]
-        button.click()
-        self.assertEqual([type(one) for one in self.asked], [notes])
+    def test_about_leads_to_the_release_notes_and_the_licences(self):
+        """何が変わったのかと、どんな条件で使えるのかを、アプリの中から読める（中身は、それぞれの窓のテスト）。"""
+        for name, label in (("ReleaseNotesDialog", "リリースノート"), ("LicensesDialog", "ライセンス")):
+            with self.subTest(label):
+                window = type(name, (QtWidgets.QDialog,), {})
+                self.patch(about_dialog, name, window)
+                self.answer(window, lambda dialog: None)
+                dialog = self.keep(AboutDialog())
+                [button] = [one for one in dialog.buttons() if one.text() == label]
+                button.click()
+                self.assertIs(type(self.asked[-1]), window)
+
+    def test_about_says_on_what_terms_the_app_may_be_used(self):
+        """AGPL が、画面で知らせるように求めていること: 著作権・保証が無いこと・配ってよいこと・文の読み方。"""
+        for language, no_warranty in {
+            "ja": "保証はありません",
+            "en": "no warranty",
+            "ko": "보증은 없습니다",
+            "zh": "不提供任何担保",
+        }.items():
+            with self.subTest(language):
+                set_language(language)
+                dialog = self.keep(AboutDialog())
+                [button] = [one.text() for one in dialog.buttons() if one.text() == t("licenses_title")]
+                for words in ("Copyright ©", "AGPL 3.0", no_warranty, button):
+                    self.assertIn(words, dialog.informativeText())
 
     def bold(self, view: QtWidgets.QTextBrowser) -> list[str]:
         """見出しでない所の、太字。"""
@@ -466,6 +484,7 @@ class SmallScreenTest(DialogTestCase):
                 ExcelOrientationDialog(books),
                 LogSummaryDialog("app.log", failures),
                 AboutDialog(),
+                LicensesDialog(),
                 UsageDialog(),
                 UpdatePromptDialog(UpdatePromptTest.UPDATE),
             ):
@@ -492,6 +511,7 @@ class MainButtonTest(DialogTestCase):
             ExcelSheetSelectorDialog("表.xlsx", ExcelSheetSelectorTest.SHEETS),
             ExcelOrientationDialog(ExcelOrientationDialogTest.ITEMS),
             LogSummaryDialog("app.log", []),
+            LicensesDialog(),
             UsageDialog(),
             UpdatePromptDialog(UpdatePromptTest.UPDATE),
         ):

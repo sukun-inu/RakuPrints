@@ -114,6 +114,18 @@ def check_release_notes() -> str:
     return f"{len(versions)} versions"
 
 
+def check_licenses() -> str:
+    """部品の全部に、ライセンスの文が付いていること。文を付けて渡すのが、どの部品でも、配ってよい条件になっている。"""
+    from app import licenses
+
+    parts = licenses.load()
+    for part in parts:
+        part.version()
+        for name in part.texts:
+            licenses.read_text(name)
+    return f"{len(parts)} parts"
+
+
 def _picture_is_drawn(name: str) -> bool:
     from PySide6 import QtGui
 
@@ -166,6 +178,7 @@ CHECKS: dict[str, Callable[[], str]] = {
     "office_automation": check_office_automation,
     "updates": check_updates,
     "release_notes": check_release_notes,
+    "licenses": check_licenses,
     "window": check_window,
 }
 

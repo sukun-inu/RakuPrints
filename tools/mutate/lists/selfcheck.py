@@ -40,6 +40,9 @@ MUTS = [
     ),
     ("偽物と確かめる前に止まっても気づかない", FILE, 'if problem.kind != "untrusted":', "if False:"),
     ("この版のリリースノートが無くても気づかない", FILE, "    if __version__ not in versions:", "    if False:"),
+    ("ライセンスの文の入れ忘れに気づかない", FILE, "            licenses.read_text(name)\n", "            pass\n"),
+    ("［ライセンス］の画面が、版を聞けずに落ちても気づかない", FILE, "        part.version()\n", ""),
+    ("ライセンスの確かめを一覧から外す", FILE, '    "licenses": check_licenses,\n', ""),
     ("アイコンが無いことを見逃す", FILE, "    if application.windowIcon().isNull():", "    if False:"),
     ("更新の確認を始めてしまう", FILE, "    context.settings.update_check_enabled = False\n", ""),
     (

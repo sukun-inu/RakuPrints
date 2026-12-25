@@ -44,14 +44,19 @@ class NotesView(QtWidgets.QTextBrowser):
         while block.isValid():
             if block.blockFormat().headingLevel():
                 self._make_room(block)
-            pieces += [part.fragment() for part in block if part.fragment().charFormat().fontFixedPitch()]
+            quoted = block.blockFormat().hasProperty(QtGui.QTextFormat.BlockCodeFence)
+            parts = [part.fragment() for part in block]
+            pieces += [part for part in parts if quoted or part.charFormat().fontFixedPitch()]
             block = block.next()
-        # `Ctrl+O` のような語。Qt は、細くて読みにくい古い字（Courier New）で出す。
+        # `Ctrl+O` のような語と、``` で囲んだ行。Qt は、細くて読みにくい古い字（Courier New）で出す。
+        cursor = QtGui.QTextCursor(self.document())
+        # まとめて替える。1 つずつだと、そのたびに全部を並べ直して、長いライセンスの文を出すのに 0.4 秒かかる。
+        cursor.beginEditBlock()
         for piece in pieces:
-            cursor = QtGui.QTextCursor(self.document())
             cursor.setPosition(piece.position())
             cursor.setPosition(piece.position() + piece.length(), QtGui.QTextCursor.KeepAnchor)
             cursor.mergeCharFormat(code)
+        cursor.endEditBlock()
 
     @staticmethod
     def _make_room(heading: QtGui.QTextBlock) -> None:
