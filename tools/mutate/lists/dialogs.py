@@ -204,7 +204,20 @@ MUTS = [
         't("excel_sheet_prompt_fmt", file=self._file_name)',
         't("excel_sheet_prompt_fmt", file="")',
     ),
+    (
+        "シート選びで Enter を押すと、外した印が戻る",
+        SHEETS,
+        "        layout.addWidget(buttons)\n        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n",
+        "        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n        layout.addWidget(buttons)\n",
+    ),
+    ("窓の［OK］から、色が抜ける", "app/ui/widgets.py", "    button.style().polish(button)", "    pass"),
     # --- Excel の向き ---
+    (
+        "向きの確認で Enter を押すと、外した印が戻る",
+        ORIENTATION,
+        "        layout.addWidget(buttons)\n        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n",
+        "        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n        layout.addWidget(buttons)\n",
+    ),
     (
         "印を外したブックも向きを変える",
         ORIENTATION,
@@ -212,22 +225,34 @@ MUTS = [
         "            if item:\n",
     ),
     (
-        "理由が読めない",
+        "どのシートが横向きになるのか、読めない",
         ORIENTATION,
-        "            self.table.setItem(row, 2, QtWidgets.QTableWidgetItem(reason))\n",
-        '            self.table.setItem(row, 2, QtWidgets.QTableWidgetItem(""))\n',
+        "            self.table.setItem(row, 1, QtWidgets.QTableWidgetItem(sheets))\n",
+        '            self.table.setItem(row, 1, QtWidgets.QTableWidgetItem(""))\n',
     ),
     (
-        "ファイル名とおすすめの列が逆",
+        "ファイルの列に、シートの名前が出る",
         ORIENTATION,
         "self.table.setItem(row, 0, QtWidgets.QTableWidgetItem(file_name))",
-        "self.table.setItem(row, 0, QtWidgets.QTableWidgetItem(recommendation))",
+        "self.table.setItem(row, 0, QtWidgets.QTableWidgetItem(sheets))",
     ),
     (
         "はじめに印が付いていない",
         ORIENTATION,
         "            checkbox.setCheckState(QtCore.Qt.Checked)\n",
         "            checkbox.setCheckState(QtCore.Qt.Unchecked)\n",
+    ),
+    (
+        "Space を押しても、印が変わらない",
+        ORIENTATION,
+        "self.table.setCurrentCell(0, 2,",
+        "self.table.setCurrentCell(0, 1,",
+    ),
+    (
+        "印が、列の左の端に付く",
+        ORIENTATION,
+        "        self.table.setItemDelegateForColumn(2, CheckColumn(self.table))\n",
+        "",
     ),
     ("向きの「全て解除」が効かない", ORIENTATION, "        self.clear_button.clicked.connect(self._clear_all)\n", ""),
     (
@@ -277,6 +302,12 @@ MUTS = [
         USAGE,
         'self.body_view.setMarkdown(t("usage_body"))',
         'self.body_view.setPlainText(t("usage_body"))',
+    ),
+    (
+        "使い方の、違う所が太字になる",
+        "app/i18n.py",
+        "**原始尺寸**。勾选**居中**时，“自动”按原来的大小打印",
+        "**原始尺寸**。**自动（仅在超出时缩小）**按原来的大小打印",
     ),
     ("使い方が [閉じる] で閉じない", USAGE, "        self.close_button.clicked.connect(self.accept)\n", ""),
     ("プレビューを × で閉じても、本体に知らせない", PREVIEW, "        self.closed.emit()\n", ""),

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from unittest import mock
 import pymupdf
 from PySide6 import QtCore, QtGui, QtPrintSupport
 
-from app.backend import pdf_backend, pdf_worker, qt_print_utils
+from app.backend import pdf_backend, pdf_draw, pdf_worker, qt_print_utils
 from app.i18n import TRANSLATIONS, set_language
 from tests.pdf_samples import (
     A3,
@@ -34,6 +35,7 @@ from tests.pdf_samples import (
     Sheet,
     cut_off,
     make_cropped_pdf,
+    make_form,
     make_pdf,
     read_sheets,
     turned,
@@ -89,7 +91,7 @@ class FilePrinter(Printer):
 
     def pageLayout(self):
         if "printable area" in self.silent_about:
-            return SimpleNamespace(paintRectPixels=lambda _resolution: QtCore.QRect())
+            return SimpleNamespace(paintRectPixels=lambda _dpi: QtCore.QRect(), fullRect=lambda _unit: QtCore.QRectF())
         return super().pageLayout()
 
     def pageRect(self, unit):
@@ -231,6 +233,14 @@ class ScaleTest(PdfWorkerTestCase):
         half = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode="fit", pdf_scale_percent=50)
         self.assert_near(half.content_size, (A4[0] * 0.48, A4[1] * 0.48), 3)
 
+    def test_only_auto_holds_back_a_percentage_that_is_too_large_for_the_paper(self):
+        """「原寸」の 120% は、端が切れても、その大きさがほしい人が選ぶ。黙って 100% で出すと、寸法が合わない。"""
+        source = self.pdf((A4, "magenta"))
+        for mode, factor in (("none", 1.2), ("auto", 575 / 595)):
+            with self.subTest(mode=mode):
+                sheet = self.print_sheet(source, pdf_scale_mode=mode, pdf_scale_percent=120)
+                self.assert_near(sheet.content_size, (A4[0] * factor, A4[1] * factor), 3)
+
     def test_a_percentage_outside_10_to_200_is_brought_back_into_range(self):
         """設定ファイルの打ち間違い（1000% や 0%）で、巨大な画像を作って固まったり、白紙が出たりする。"""
         source = self.pdf((CARD, "cyan"))
@@ -289,6 +299,223 @@ class ScaleTest(PdfWorkerTestCase):
         self.assertGreater(sheet.content_size[0], 560)
         self.assertEqual(sheet.corners, CORNERS)
         self.assertEqual(sheet.centre, "cyan")
+
+
+class AutoScaleTest(PdfWorkerTestCase):
+    """既定の「自動」。線や字が刷れる範囲に入るなら 100%、入らないときだけ、入るところまで縮める。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.resolution = 144
+
+    def form(self, size: tuple[int, int], *blocks) -> str:
+        return make_form(self.folder / "form.pdf", size, *blocks)
+
+    def framed(self, size: tuple[int, int], left=0.0, top=0.0, right=0.0, bottom=0.0, colour="black") -> str:
+        """端からの距離で決めた、1 つの大きな四角だけがあるページ。"""
+        return self.form(size, ((left, top, size[0] - right, size[1] - bottom), colour))
+
+    def assert_scale(self, sheet: Sheet, size: tuple[int, int], factor: float) -> None:
+        self.assert_near(sheet.content_size, (size[0] * factor, size[1] * factor))
+        self.assert_near(sheet.middle, (sheet.size[0] / 2, sheet.size[1] / 2), 1)
+
+    def test_a_form_that_keeps_clear_of_the_edge_is_printed_at_its_real_size(self):
+        """「拡大・縮小をしないで印刷」と決まっている届出が、プリンターの余白のぶん 3% 縮んで出て、窓口で断られる。"""
+        source = self.framed(A4, 12, 12, 12, 12)
+        sheet = self.print_sheet(source, pdf_scale_mode="auto")
+        self.assert_scale(sheet, A4, 1)
+        self.assert_near(sheet.ink, (12, 12, A4[0] - 12, A4[1] - 12), 1)
+        for mode in ("shrink", "fit"):  # ページの端まで入れたい人が選ぶもの
+            with self.subTest(mode=mode):
+                self.assert_scale(self.print_sheet(source, pdf_scale_mode=mode), A4, 574 / 595)
+
+    def test_a_form_that_leaves_exactly_the_margin_free_keeps_its_real_size(self):
+        """まわりを 5 mm あけて作ってあるハローワークの届出を、余白 5 mm のプリンターで刷る。測り方の粗さで縮めない。
+
+        B5 と B4 は、Qt の紙のほうが 0.17 mm 大きい。その真ん中に置くと、少し寄ったぶんだけ縮む。
+        """
+        self.resolution = 600
+        for name, margin in (("A4", 5), ("JisB5", 5), ("JisB4", 4.23)):
+            with self.subTest(paper=name):
+                self.loaded_paper = getattr(QtGui.QPageSize, name)
+                paper = QtGui.QPageSize(self.loaded_paper).size(QtGui.QPageSize.Millimeter) * (72 / 25.4)
+                page, self.margins = (paper.width(), paper.height()), (margin * 72 / 25.4,) * 4
+                sheet = self.print_sheet(self.framed(page, *self.margins), pdf_scale_mode="auto")
+                self.assert_near(sheet.content_size, page, 0.3)
+                self.assert_near(sheet.middle, (page[0] / 2, page[1] / 2), 0.2)
+
+    def test_a_thin_line_in_the_margin_is_not_lost(self):
+        """見逃してよいのは、線の外側の、ほんの少しだけ。細い罫線が丸ごと余白に入ると、紙に出ない。"""
+        inner = 9.6  # 余白は 10。太さ 0.14 mm の線が、その 0.14 mm 外にある
+        sheet = self.print_sheet(self.form(A4, ((9.2, 60, inner, 700), "black")), pdf_scale_mode="auto")
+        factor = sheet.content_size[0] / A4[0]
+        self.assertGreater(A4[0] / 2 - (A4[0] / 2 - inner) * factor, 10)
+
+    def test_a_thin_line_is_not_moved_to_where_the_paper_has_already_ended(self):
+        """Qt の B5 と A5 は、本当の紙より 0.17 mm 大きい。その分まで紙と思って寄せると、細い線は紙に出ない。"""
+        self.resolution, self.margins = 600, (12,) * 4
+        for name, axis in (("JisB5", 1), ("A5", 0)):  # B5 は下、A5 は右の端
+            with self.subTest(paper=name):
+                self.loaded_paper = getattr(QtGui.QPageSize, name)
+                paper = QtGui.QPageSize(self.loaded_paper).size(QtGui.QPageSize.Millimeter) * (72 / 25.4)
+                size = (paper.width(), paper.height())
+                line = [100, 100, 200, 200]
+                line[axis], line[axis + 2] = size[axis] - 10.3, size[axis] - 10  # 太さ 0.1 mm
+                sheet = self.print_sheet(self.form(size, (line, "black")), pdf_scale_mode="auto")
+                end = sheet.box[axis] + line[axis + 2] * sheet.content_size[axis] / size[axis]
+                self.assertLess(end, size[axis] - 12 + 0.15)
+
+    def test_a_line_in_the_margin_shrinks_the_page_no_more_than_it_has_to(self):
+        """どれか 1 つの端に、プリンターが刷れないところまで罫線がある。100% で出すと、その罫線だけが無い届出になる。"""
+        clear = {"left": 60, "top": 60, "right": 60, "bottom": 60}
+        for side, half in (("left", A4[0] / 2), ("top", A4[1] / 2), ("right", A4[0] / 2), ("bottom", A4[1] / 2)):
+            with self.subTest(side=side):
+                sheet = self.print_sheet(self.framed(A4, **{**clear, side: 4}), pdf_scale_mode="auto")
+                self.assert_scale(sheet, A4, (half - 10.5) / (half - 4))
+                x0, y0, x1, y1 = sheet.ink
+                self.assertTrue(x0 >= 10 and y0 >= 10 and x1 <= A4[0] - 10 and y1 <= A4[1] - 10, sheet.ink)
+
+    def test_each_margin_of_the_printer_is_compared_with_its_own_side_of_the_page(self):
+        """下の余白だけ広いプリンターは多い。上や横の線まで、その余白に合わせて縮めると、どの書類も 100% にならない。"""
+        self.margins = (10, 20, 40, 60)
+        self.assert_scale(self.print_sheet(self.framed(A4, 12, 22, 42, 62), pdf_scale_mode="auto"), A4, 1)
+        sheet = self.print_sheet(self.framed(A4, 12, 22, 42, 30), pdf_scale_mode="auto")
+        self.assert_scale(sheet, A4, (421 - 60.5) / (421 - 30))
+
+    def test_a_turned_page_is_measured_the_way_it_lies_on_the_paper(self):
+        """横長の様式は、回して刷る。回す前の左右で余白を見ると、紙の上の端に来た線が切れる。"""
+        self.margins = (3, 30, 3, 3)
+        source = self.framed(turned(A4), left=5, top=100, right=100, bottom=100)
+        sheet = self.print_sheet(source, pdf_scale_mode="auto", pdf_auto_rotate=True)
+        self.assert_scale(sheet, A4, (421 - 30.5) / (421 - 5))
+        self.assertGreaterEqual(sheet.ink[1], 30)
+        source = self.framed(turned(A4), left=35, top=5, right=5, bottom=5)
+        self.assert_scale(self.print_sheet(source, pdf_scale_mode="auto", pdf_auto_rotate=True), A4, 1)
+
+    def test_writing_in_one_corner_only_does_not_shrink_the_page(self):
+        """宛名だけの送り状のように、紙の片側にしか字が無いもの。その字が余白にかかれば、その側のぶんだけ縮める。"""
+        for edges, factor in (((12, 12, 400, 700), 1), ((400, 700, 12, 12), 1), ((4, 12, 400, 700), 287 / 293.5)):
+            with self.subTest(edges=edges):
+                self.assert_scale(self.print_sheet(self.framed(A4, *edges), pdf_scale_mode="auto"), A4, factor)
+
+    def test_only_what_can_be_seen_on_paper_counts(self):
+        """スキャンした書類の地は、真っ白ではない。それを線と数えると、いつも縮む。目に見える薄い色は、切ってはいけない。"""
+        for shade, factor in ((252, 1), ((253, 253, 249), 1), (240, 574 / 595), ((255, 255, 153), 574 / 595)):
+            with self.subTest(shade=shade):
+                source = self.form(A4, ((0, 0, *A4), shade), ((60, 60, 535, 782), "black"))
+                self.assert_scale(self.print_sheet(source, pdf_scale_mode="auto"), A4, factor)
+
+    def test_a_button_that_is_not_printed_does_not_shrink_the_page(self):
+        """申請書の上の端にある「印刷する」のボタンは、紙に出ない。紙にだけ出る印は、端にあれば数える。"""
+        for flags, factor in ((0, 1), (4 | 32, (421 - 10.5) / 421)):  # 4 = 印刷する、32 = 画面に出さない
+            with self.subTest(flags=flags), pymupdf.open(self.framed(A4, 60, 60, 60, 60)) as doc:
+                mark = doc[0].add_rect_annot(pymupdf.Rect(200, 0, 400, 8))
+                mark.set_colors(stroke=(0, 0, 1), fill=(0, 0, 1))
+                mark.set_border(width=0)
+                mark.update()
+                doc.xref_set_key(mark.xref, "F", str(flags))
+                source = str(self.folder / "button.pdf")
+                doc.save(source)
+                self.assert_scale(self.print_sheet(source, pdf_scale_mode="auto"), A4, factor)
+
+    def test_a_page_a_little_larger_than_the_paper_also_keeps_its_real_size(self):
+        """A4 の届出のまわりに、断ち落としの余白が付いた PDF がある。紙いっぱいに縮めると、中の A4 が 89% になる。"""
+        for size, edge in (((667, 914), 50), (LETTER, 22)):
+            with self.subTest(size=size):
+                sheet = self.print_sheet(self.framed(size, edge, edge, edge, edge), pdf_scale_mode="auto")
+                self.assert_near(sheet.ink[2:], (A4[0] / 2 + size[0] / 2 - edge, A4[1] / 2 + size[1] / 2 - edge), 1)
+        sheet = self.print_sheet(self.framed((667, 914), 40, 60, 60, 60), pdf_scale_mode="auto")
+        self.assert_near((sheet.ink[0],), (10.5,), 1)
+
+    def test_a_much_larger_page_is_shrunk_onto_the_paper_even_when_little_is_written_on_it(self):
+        """字の少ないページだけが原寸で出ると、同じファイルの中で字の大きさがばらばらになり、紙の端まで字が来る。"""
+        sheet = self.print_sheet(self.framed(A3, 300, 400, 300, 400), pdf_scale_mode="auto")
+        self.assert_scale(sheet, A3, A4[0] / A3[0])
+        receipt = (400, 1400)
+        sheet = self.print_sheet(self.framed(receipt, 100, 500, 100, 500), pdf_scale_mode="auto")
+        self.assert_scale(sheet, receipt, A4[1] / 1400)
+        self.loaded_orientation = QtGui.QPageLayout.Landscape
+        slide = (960, 540)
+        sheet = self.print_sheet(self.framed(slide, 200, 100, 200, 100), pdf_scale_mode="auto")
+        self.assert_scale(sheet, slide, A4[1] / 960)
+
+    def test_the_percentage_starts_from_the_real_size_and_never_cuts(self):
+        """「98%」と決めたのに、余白のぶんと重なって 95% になる。上げたまま忘れていれば、端が切れる。"""
+        source = self.framed(A4, 12, 12, 12, 12)
+        for percent, factor in ((98, 0.98), (50, 0.5), (110, 1), (200, 1)):
+            with self.subTest(percent=percent):
+                sheet = self.print_sheet(source, pdf_scale_mode="auto", pdf_scale_percent=percent)
+                self.assert_scale(sheet, A4, factor)
+        shrunk = self.print_sheet(self.framed(A4, 4, 60, 60, 60), pdf_scale_mode="auto", pdf_scale_percent=110)
+        self.assertGreaterEqual(shrunk.ink[0], 10)
+        self.assert_scale(shrunk, A4, (297.5 - 10.5) / (297.5 - 4))
+
+    def test_a_percentage_below_100_is_not_shrunk_once_more_for_the_margin(self):
+        """端に近い線のあるページだけ 97% になると、98% に合わせたプレ印刷の用紙と、1 枚だけ文字がずれる。"""
+        for edge, percent, factor in ((8, 98, 0.98), (0, 50, 0.5), (0, 98, (297.5 - 10.5) / 297.5)):
+            with self.subTest(edge=edge, percent=percent):
+                source = self.framed(A4, edge, 60, 60, 60)
+                sheet = self.print_sheet(source, pdf_scale_mode="auto", pdf_scale_percent=percent)
+                self.assert_scale(sheet, A4, factor)
+        sheet = self.print_sheet(self.framed(A3, 300, 400, 300, 400), pdf_scale_mode="auto", pdf_scale_percent=98)
+        self.assert_scale(sheet, A3, A4[0] / A3[0] * 0.98)
+
+    def test_a_blank_page_is_printed_like_the_others(self):
+        """両面の裏にするための白いページ。測る線が無くても、止まらずに 1 枚出る。大きければ、紙に合わせる。"""
+        for size, factor in ((A4, 1), (A3, A4[0] / A3[0])):
+            with self.subTest(size=size), pymupdf.open() as doc:
+                doc.new_page(width=size[0], height=size[1])
+                doc.save(self.folder / "blank.pdf")
+                sheet = self.print_sheet(str(self.folder / "blank.pdf"), pdf_scale_mode="auto")
+                self.assert_scale(sheet, size, factor)
+
+    def test_without_centring_the_whole_page_still_fits(self):
+        """左上に寄せて刷る設定では、100% にすると、余白の 2 つぶんだけ右と下が切れる。"""
+        sheet = self.print_sheet(self.framed(A4, 12, 12, 12, 12), pdf_scale_mode="auto", pdf_center=False)
+        self.assert_near(sheet.box[:2], (10, 10), 1)
+        self.assert_inside(sheet, (10, 10, A4[0] - 10, A4[1] - 10))
+
+    def test_a_pdf_printer_saves_the_page_at_exactly_its_size(self):
+        """「PDF に保存」を通すたびに、ほんの少しずつ小さくなる。端まで色のあるページは、切らずに載せる。"""
+        self.margins = (20, 30, 40, 60)
+        sheet = self.print_sheet(self.framed(A4, 2, 2, 2, 2), pdf_scale_mode="auto", pdf_use_paper_rect=True)
+        self.assert_near(sheet.box, (0, 0, *A4), 0.3)
+        full = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode="auto", pdf_use_paper_rect=True)
+        self.assert_inside(full, (0, 0, *A4))
+        self.assertEqual(full.corners, CORNERS)
+
+    def test_a_photo_that_is_only_named_pdf_is_measured_too(self):
+        """名前だけ .pdf に変えた写真やスキャン。PDF でないファイルは、描き方が違う。"""
+        with pymupdf.open(self.framed(A4, 12, 12, 12, 12)) as doc:
+            picture = doc[0].get_pixmap(dpi=144)
+        photo = self.folder / "写真.pdf"
+        photo.write_bytes(picture.tobytes("png"))
+        self.assert_scale(self.print_sheet(str(photo), pdf_scale_mode="auto"), A4, 1)
+
+    def test_a_driver_with_a_strange_printable_area_still_gets_the_page(self):
+        """刷れる範囲が紙の片側だけ、と答えるドライバーがある。そのまま割り算すると、点だけの紙が出る。"""
+        self.margins = (320, 10, 10, 10)
+        sheet = self.print_sheet(self.framed(A4, 12, 12, 12, 12), pdf_scale_mode="auto")
+        self.assertGreater(sheet.content_size[0], 250)
+
+    def test_nothing_that_is_drawn_lies_outside_the_measured_box(self):
+        """測った四角が小さすぎると、端の線が切れる。大きすぎると、100% で出るはずの様式が縮む。"""
+        for size in (A4, (2384, 3370)):
+            drawn = pymupdf.Rect(20.1, 30.2, size[0] - 40.3, size[1] - 50.4)
+            # 見出し・表・ページ番号。左右の端は、表の行にしか無い。
+            heading, table, number = (250, drawn.y0, 300, 60), (drawn.x0, 100, drawn.x1, 400), (280, 500, 290, drawn.y1)
+            source = self.form(size, *((block, "black") for block in (heading, table, number)))
+            with self.subTest(size=size), pymupdf.open(source) as doc:
+                box = pdf_draw.ink_box(pymupdf, doc[0])
+                self.assertTrue(box.contains(drawn), f"{box} does not hold {drawn}")
+                self.assert_near(tuple(box), tuple(drawn), max(size) / 2000)
+
+    def test_a_huge_page_is_measured_coarsely(self):
+        """5 m の横断幕を、A4 と同じ細かさで描くと、測るだけで 4.5 GB を使って、印刷が止まる。"""
+        picture = SimpleNamespace(samples=b"", width=1, stride=3)
+        with pymupdf.open() as doc, mock.patch.object(pdf_draw, "draw_for_print", return_value=picture) as draw:
+            pdf_draw.ink_box(pymupdf, doc.new_page(width=14000, height=14000))
+        self.assertLess(14000 * draw.call_args.args[2].a, 2401)
 
 
 class PlacementTest(PdfWorkerTestCase):
@@ -371,20 +598,36 @@ class PlacementTest(PdfWorkerTestCase):
                 self.print_sheet(str(source), pdf_scale_mode="fit", dpi=dpi)
                 self.assertEqual(self.contrast() > 200, separate)
 
-    def contrast(self) -> int:
-        """刷った画像の真ん中の行の、いちばん明るいところと暗いところの差。"""
+    def test_fine_lines_stay_sharp_when_the_page_is_shrunk(self):
+        """A4 の PDF も、余白のぶん縮めて刷る。端数の 1 点を合わせ直すだけで、細い線が消えかけ、小さな字がぼける。"""
+        source = self.folder / "lines.pdf"
+        with pymupdf.open() as doc:
+            # 幅は、A4 の 595 点のちょうど 2 倍。高さは奇数なので、半分にすると、端数が出る。
+            page = doc.new_page(width=595 * 2, height=1601)
+            for y in range(0, 1601, 4):  # 半分になると、太さも間も 1 点の横線
+                page.draw_rect(pymupdf.Rect(0, y, 595 * 2, y + 2), color=None, fill=(0, 0, 0))
+            doc.save(source)
+        self.print_sheet(str(source), pdf_scale_mode="auto", pdf_use_paper_rect=True)
+        self.assertGreater(self.contrast(across=False), 200)
+
+    def contrast(self, across: bool = True) -> int:
+        """刷った画像の真ん中の行（across でなければ、列）の、いちばん明るいところと暗いところの差。"""
         with pymupdf.open(self.output) as printed:
             image = pymupdf.Pixmap(printed, printed[0].get_images()[0][0])
-        row = [image.pixel(x, image.height // 2)[0] for x in range(image.width // 4, image.width * 3 // 4)]
-        return max(row) - min(row)
+        if across:
+            line = [image.pixel(x, image.height // 2)[0] for x in range(image.width // 4, image.width * 3 // 4)]
+        else:
+            line = [image.pixel(image.width // 2, y)[0] for y in range(image.height // 4, image.height * 3 // 4)]
+        return max(line) - min(line)
 
     def test_a_driver_that_reports_no_printable_area_still_gets_a_full_page(self):
         """印刷できる範囲を返さないドライバーがある。大きさ 0 のまま計算すると、白紙か点だけの紙が出る。"""
         self.margins = (30, 30, 30, 30)
-        for silent_about, edge in (({"printable area"}, 30), ({"printable area", "page"}, 0)):
-            with self.subTest(silent_about=silent_about):
+        silences = (({"printable area"}, 30), ({"printable area", "page"}, 0))
+        for (silent_about, edge), mode in itertools.product(silences, ("fit", "auto")):
+            with self.subTest(silent_about=silent_about, mode=mode):
                 self.silent_about = silent_about
-                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode="fit")
+                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode=mode)
                 self.assertGreater(sheet.content_size[0], A4[0] - 2 * edge - 8)
                 self.assert_inside(sheet, (edge, edge, A4[0] - edge, A4[1] - edge))
                 self.assertEqual(sheet.corners, CORNERS)
@@ -393,9 +636,9 @@ class PlacementTest(PdfWorkerTestCase):
         """用紙の大きさを返さないドライバーでも、印刷できる範囲の真ん中に全体が載る。"""
         self.silent_about = {"paper"}
         self.margins = (10, 20, 40, 60)
-        for whole_sheet in (False, True):
-            with self.subTest(whole_sheet=whole_sheet):
-                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode="fit", pdf_use_paper_rect=whole_sheet)
+        for whole_sheet, mode in itertools.product((False, True), ("fit", "auto")):
+            with self.subTest(whole_sheet=whole_sheet, mode=mode):
+                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode=mode, pdf_use_paper_rect=whole_sheet)
                 self.assert_inside(sheet, (10, 20, A4[0] - 40, A4[1] - 60))
                 self.assertGreater(sheet.content_size[0], 480)
                 self.assertEqual(sheet.corners, CORNERS)
@@ -743,9 +986,10 @@ class FailureTest(PdfWorkerTestCase):
 
     def test_a_page_that_does_not_fit_in_memory_is_reported(self):
         """メモリーが足りないと、Qt は空の画像を返すだけで何も言わない。白紙が出て「完了」になる。"""
-        source = self.pdf((A4, "cyan"))
-        self.patch(QtGui.QImage, "scaled", lambda *_args: QtGui.QImage())
-        self.assert_fails({"file_path": source}, 10, "Not enough memory to draw page 1")
+        for size, step in ((A4, "copy"), (CARD, "scaled")):  # 縮めて刷るページと、広げて刷るページ
+            source = self.pdf((size, "cyan"))
+            with self.subTest(step=step), mock.patch.object(QtGui.QImage, step, lambda *_args: QtGui.QImage()):
+                self.assert_fails({"file_path": source}, 10, "Not enough memory to draw page 1")
 
     def test_a_page_too_large_to_draw_is_reported(self):
         """何メートルもある図面を原寸で刷ろうとしたとき。「Overly large image」では、何を直せばよいか分からない。"""

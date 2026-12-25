@@ -25,7 +25,17 @@ from app.ui.pdf_options_dialog import PdfOptionsDialog
 from app.ui.preview_window import PreviewWindow
 from app.ui.printer_selector import PrinterSelectorDialog
 from app.ui.usage_dialog import UsageDialog
+from tests.support import WindowsShown
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, Button, MainWindowTestCase, No, Yes, drop, file_urls
+
+
+class StartingTest(MainWindowTestCase):
+    def test_only_the_main_window_appears(self):
+        """起動の途中で、ほかの窓が一瞬でも見えると、使う人には「何か変なものが出た」になる。"""
+        shown = WindowsShown(self.app)
+        self.addCleanup(shown.stop)
+        window = self.open_window()
+        self.assertEqual(shown.seen, [window])
 
 
 class AddingFilesTest(MainWindowTestCase):
@@ -273,6 +283,23 @@ class ChoosingAPrinterTest(MainWindowTestCase):
         self.answer(PrinterSelectorDialog, self.choose_printer(COLOR))
         self.window.printer_selected_action.trigger()
         self.assertEqual(self.printers(), {"a.pdf": COLOR, "b.docx": DEFAULT, "c.docx": COLOR})
+
+    def test_the_row_before_keeps_the_printer_it_was_given(self):
+        """1 行ずつ決めていくとき、前の行が選ばれたままだと、次の行のプリンターが前の行にも付き、違う部屋で出る。"""
+        self.open_window()
+        for name, printer in (("a.pdf", SLIPS), ("b.docx", COLOR)):
+            self.click(name)
+            self.answer(PrinterSelectorDialog, self.choose_printer(printer))
+            self.window.printer_selected_action.trigger()
+        self.assertEqual(self.printers(), {"a.pdf": SLIPS, "b.docx": COLOR, "c.docx": DEFAULT})
+
+    def test_giving_up_in_the_dialog_keeps_the_selection(self):
+        """やめただけなら、選んだ行はそのまま。何十件も選び直しにしない。"""
+        self.open_window()
+        self.select("a.pdf", "c.docx")
+        self.answer(PrinterSelectorDialog, lambda dialog: self.press(dialog, Button.Cancel))
+        self.window.printer_selected_action.trigger()
+        self.assertEqual(len(self.files.selected_job_ids()), 2)
 
     def test_nothing_is_asked_without_a_selection(self):
         """選んでいないのにプリンター選びが開くと、どこに効くのか分からない。"""
@@ -524,7 +551,11 @@ class PdfOptionsTest(MainWindowTestCase):
         job = self.job(name)
         return job.pdf_scale_mode, job.pdf_scale_percent, job.pdf_auto_rotate, job.pdf_center
 
-    def set_options(self, mode: str, percent: str, rotate: str, center: str, value: int = 100, button=Button.Ok):
+    def set_options(self, *options, **more):
+        self.select("a.pdf", "b.docx")
+        self.press_options(*options, **more)
+
+    def press_options(self, mode: str, percent: str, rotate: str, center: str, value: int = 100, button=Button.Ok):
         def fill(dialog):
             self.pick(dialog.scale_mode_combo, mode)
             self.pick(dialog.scale_percent_combo, percent)
@@ -534,7 +565,6 @@ class PdfOptionsTest(MainWindowTestCase):
             self.press(dialog, button)
 
         self.answer(PdfOptionsDialog, fill)
-        self.select("a.pdf", "b.docx")
         self.window.pdf_options_action.trigger()
 
     def test_the_options_go_to_the_selected_pdfs_only(self):
@@ -543,6 +573,13 @@ class PdfOptionsTest(MainWindowTestCase):
         self.assertEqual(self.options("a.pdf"), ("none", 85, False, False))
         self.assertEqual(self.options("b.docx"), (None, None, None, None))
         self.assertEqual(self.options("c.pdf"), (None, None, None, None))
+
+    def test_the_file_before_keeps_the_options_it_was_given(self):
+        """1 つずつ決めていくとき、前のファイルが選ばれたままだと、次のファイルの大きさが、前のファイルにも付く。"""
+        for name, value in (("a.pdf", 70), ("c.pdf", 85)):
+            self.click(name)
+            self.press_options("none", "custom", "keep", "keep", value=value)
+        self.assertEqual([self.options(name)[1] for name in ("a.pdf", "c.pdf")], [70, 85])
 
     def test_keep_changes_nothing_and_default_goes_back_to_the_common_setting(self):
         """「変更しない」で前の指定が消えたり、「共通設定に従う」で残ったりしない。"""
@@ -889,6 +926,20 @@ class PreviewTest(MainWindowTestCase):
         window.preview_panel.zoom_spin.setValue(150)
         self.process_events()
         self.assertEqual((self.previewed(), len(self.rendered)), ([self.job("a.pdf").file_path], 1))
+
+    def test_the_number_of_pages_comes_back_to_the_preview_once_it_is_counted_again(self):
+        """「Excelの向き」を変えると、数え直す。選び直すまで枚数が消えたままだと、数えられなかったように見える。"""
+        self.manager.add_files(["C:/帳票.xlsx"])
+        window = self.open_window()
+        window.preview_toggle_action.trigger()
+        self.select("帳票.xlsx")
+        job, card = self.job("帳票.xlsx"), window.preview_panel.preview_list.item(0)
+        for mode, pages in (("ask", 2), ("auto", 3)):
+            self.pick(self.panel.excel_orientation_combo, mode)
+            self.assertEqual(card.text(), f"帳票.xlsx\n{t('label_excel')}")
+            self.manager._on_page_count_ready(job.id, pages, job.page_count_revision)
+            self.assertEqual(card.text(), f"帳票.xlsx\n{t('label_excel')}・{pages} ページ")
+        self.assertEqual(len(self.rendered), 1)
 
     def test_typing_the_number_of_copies_is_not_interrupted_by_the_preview(self):
         """プレビューを開いたまま「25」部と打つと、「2」で窓が前に出て「5」が届かず、2 部だけ印刷される。"""

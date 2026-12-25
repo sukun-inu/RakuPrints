@@ -3,6 +3,12 @@
 P = "app/ui/document_preview_panel.py"
 TESTS = ["tests.test_document_preview_panel"]
 MUTS = [
+    (
+        "起動のたびに、題名のない小さな窓が一瞬出る",
+        P,
+        "        layout.addLayout(self.stack, 1)\n        self.empty_label = QtWidgets.QLabel()\n",
+        "        QtCore.QTimer.singleShot(0, lambda: layout.addLayout(self.stack, 1))\n        self.empty_label = QtWidgets.QLabel()\n",
+    ),
     # --- 1 ページ目を描く ---
     ("2 ページ目を見せる", P, "page = doc.load_page(0)", "page = doc.load_page(-1)"),
     ("裏返しに描く", P, "pymupdf.Matrix(zoom, zoom)", "pymupdf.Matrix(-zoom, zoom)"),
@@ -60,8 +66,8 @@ MUTS = [
     (
         "ページ数を出さない",
         P,
-        "        if job.page_count is not None:\n            detail",
-        "        if False:\n            detail",
+        "        elif job.page_count is not None:\n            detail",
+        "        elif False:\n            detail",
     ),
     ("Word を Excel と呼ぶ", P, 'return t("label_word")', 'return t("label_excel")'),
     # --- 選び直し ---
@@ -84,7 +90,7 @@ MUTS = [
         "        if False:\n",
     ),
     (
-        "ページ数が分かっても、中身が変わっても、前のカードのまま",
+        "中身が変わっても、前のカードのまま",
         P,
         "cards == self._cards:",
         "[card[0] for card in cards] == [card[0] for card in self._cards]:",
@@ -99,8 +105,8 @@ MUTS = [
     (
         "言葉を変えても、「表示できません」だけが前の言葉のまま",
         P,
-        "        self._cards = []  # 次に渡されたときに",
-        "        #",
+        "        for job_id in self._items_by_job:\n            self.refresh_text(job_id)\n",
+        "",
     ),
     ("前の選択の残りを全部描く", P, "            if self.isInterruptionRequested():\n                break\n", ""),
     (
@@ -112,8 +118,8 @@ MUTS = [
     (
         "外したファイルまで、あとから描く",
         P,
-        '        self._requests.clear()\n        self._asked_edges.clear()\n        self.loading_label.setText("")\n',
-        '        self._asked_edges.clear()\n        self.loading_label.setText("")\n',
+        "        self._requests.clear()\n        self._asked_edges.clear()\n        self._failed.clear()\n",
+        "        self._asked_edges.clear()\n        self._failed.clear()\n",
     ),
     (
         "選び直しても前のカードが残る",
@@ -221,11 +227,10 @@ MUTS = [
         "if exported and Path(pdf_path).exists() and Path(pdf_path).stat().st_size > 0:",
         "if True:",
     ),
-    ("Office を終わらせない", P, "                app.Quit()\n", "                pass\n"),
+    ("Office を終わらせない", P, "FileType.PPT else quit_office(app)", "FileType.PPT else True"),
     ("COM を片付けない", P, "            pythoncom.CoUninitialize()\n", "            pass\n"),
     ("文書を閉じずに Word を終わらせる", P, "                doc.Close(False)\n", "                pass\n"),
     ("Excel に保存するか聞かせる", P, "                workbook.Close(False)\n", "                workbook.Close()\n"),
-    ("PowerPoint の文書を閉じない", P, "                presentation.Close()\n", "                pass\n"),
     (
         "Word が元のファイルを占有する",
         P,
@@ -238,7 +243,13 @@ MUTS = [
         "app.Workbooks.Open(file_path, ReadOnly=True)",
         "app.Workbooks.Open(file_path)",
     ),
-    ("PowerPoint の窓が出る", P, ", WithWindow=False)", ")"),
+    (
+        "利用者が開いている資料を、見せたあとに閉じる",
+        P,
+        "            with open_slides(app, file_path) as presentation:\n",
+        "            presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)\n"
+        "            if True:\n",
+    ),
     (
         "書き出しを断る PowerPoint で諦める",
         P,
@@ -289,8 +300,8 @@ MUTS = [
     (
         "見えている絵の下に「表示できません」と出す",
         P,
-        " and job_id not in self._images_by_job:\n",
-        ":\n",
+        "            if job_id not in self._images_by_job:\n                self._failed",
+        "            if True:\n                self._failed",
     ),
     (
         "拡大した絵が 120 枚もたまる",
@@ -413,7 +424,21 @@ MUTS = [
         "pix = draw_for_print(pymupdf, page, pymupdf.Matrix(zoom, zoom))",
         "pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)",
     ),
-    ("描けなかったのに、何も言わない", P, "item.setText(f\"{job.file_name}\\n{t('preview_failed')}\")", "pass"),
+    ("描けなかったのに、何も言わない", P, "                self._failed.add(job_id)\n", ""),
+    ("選び直したファイルに、開いてみる前から「表示できません」と出す", P, "        self._failed.clear()\n", ""),
+    ("あとから開けても、「表示できません」のまま", P, "        self._failed.discard(job_id)", "        #"),
+    (
+        "ページ数が分かっても、カードに出ない",
+        P,
+        "            item.setText(self._item_text(job))\n",
+        "            pass\n",
+    ),
+    (
+        "渡し直されても、ページ数が前のまま",
+        P,
+        "            for job in shown:\n                self.refresh_text(job.id)\n",
+        "",
+    ),
     (
         "全画面で描けなかったのに、何も言わない",
         P,
@@ -476,14 +501,13 @@ MUTS = [
         "            parent=self,\n",
     ),
     # --- PowerPoint は 1 つしか起動しない ---
-    ("PowerPoint が元のファイルを占有する", P, "ReadOnly=True, WithWindow=False", "WithWindow=False"),
     (
-        "利用者が使っている PowerPoint を、強制的に止める",
+        "利用者が使っている Office を、強制的に止める",
         P,
         "                    app_pid = None  # 利用者が",
         "                    pass  # 利用者が",
     ),
-    ("PowerPoint を終わらせない", P, "if not quit_powerpoint(app, alerts):", "if True:"),
+    ("PowerPoint を終わらせない", P, "ours = quit_powerpoint(app, alerts) if", "ours = True if"),
     # --- 待つ・手放す ---
     (
         "動いている Office の生死を取り違える",

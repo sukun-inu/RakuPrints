@@ -623,6 +623,45 @@ class PageCountTest(JobManagerTestCase):
         self.assertIsNone(job.page_count)
         self.assertEqual(FakeWorker.created[-1].requests[0].excel_sheets, ["4月"])
 
+    def test_the_setting_decides_whether_sheets_are_turned_before_counting(self):
+        """「自動で調整」だけは、聞かずに横向きにして印刷する。ほかは、ファイルの向きで何枚かを見せる。"""
+        for mode, turned in (("auto", True), ("ask", False), ("none", False)):
+            with self.subTest(mode=mode):
+                self.context.settings.excel_orientation_mode = mode
+                self.manager.clear()
+                self.add("a.xlsx")
+                self.assertEqual([request.turn_sheets for request in FakeWorker.created[-1].requests], [turned])
+                FakeWorker.created[-1].finish()
+
+    def test_another_way_to_turn_sheets_counts_only_the_workbooks_again(self):
+        """枚数が変わるのは Excel だけ。300 件の PDF まで数え直すと、そのあいだ、枚数が全部消える。"""
+        pdf, counted, failed = self.add("a.pdf", "b.xlsx", "c.xls")
+        (first,) = FakeWorker.created
+        first.page_count_ready.emit(pdf.id, 3, pdf.page_count_revision)
+        first.page_count_ready.emit(counted.id, 8, counted.page_count_revision)
+        first.page_count_failed.emit(failed.id, failed.page_count_revision)
+        first.finish()
+        self.manager.count_excel_again()
+        self.assertEqual([request.job_id for request in FakeWorker.created[-1].requests], [counted.id, failed.id])
+        self.assertEqual([job.page_count for job in (pdf, counted, failed)], [3, None, None])
+        self.assertFalse(failed.page_count_failed)
+        self.assertEqual(self.changes, 1, "古い枚数を、画面に残さない")
+
+    def test_another_way_to_turn_sheets_does_not_wait_for_the_old_count(self):
+        """もう要らない枚数を最後まで数えてから、数え直しを始めると、倍の時間がかかる。残っていた PDF も忘れない。"""
+        excel, pdf = self.add("a.xlsx", "b.pdf")
+        (first,) = FakeWorker.created
+        self.add("c.xlsx")
+        old = first.requests[0].revision
+        self.manager.count_excel_again()
+        self.assertTrue(first.interrupted)
+        first.page_count_ready.emit(excel.id, 8, old)
+        self.assertIsNone(excel.page_count, "前の決め方で数えた枚数")
+        first.finish()
+        self.assertEqual(
+            [Path(r.file_path).name for r in FakeWorker.created[-1].requests], ["a.xlsx", "b.pdf", "c.xlsx"]
+        )
+
     def test_a_file_that_could_not_be_counted_is_counted_again_after_choosing_sheets(self):
         """数えられなかった印「-」が残ったままだと、数え直しているのか、あきらめたのか分からない。"""
         (job,) = self.add("a.xlsx")

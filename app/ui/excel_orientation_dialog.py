@@ -11,9 +11,10 @@ from app.ui.widgets import CheckColumn, TextTable, button_row, dialog_layout, ma
 class ExcelOrientationDialog(QtWidgets.QDialog):
     def __init__(
         self,
-        items: Iterable[Tuple[str, str, str, str]],
+        items: Iterable[Tuple[str, str, str]],
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
+        """`items` は、ジョブの番号・ファイルの名前・横向きにするシートの名前。"""
         super().__init__(parent)
         self.resize(640, 380)
 
@@ -24,8 +25,8 @@ class ExcelOrientationDialog(QtWidgets.QDialog):
         self.label.setWordWrap(True)
         layout.addWidget(self.label)
 
-        self.table = TextTable(QtWidgets.QHeaderView.Stretch, None, QtWidgets.QHeaderView.Stretch, None)
-        self.table.setItemDelegateForColumn(3, CheckColumn(self.table))
+        self.table = TextTable(QtWidgets.QHeaderView.Stretch, QtWidgets.QHeaderView.Stretch, None)
+        self.table.setItemDelegateForColumn(2, CheckColumn(self.table))
         layout.addWidget(self.table)
 
         self._populate()
@@ -38,8 +39,8 @@ class ExcelOrientationDialog(QtWidgets.QDialog):
         self.clear_button.clicked.connect(self._clear_all)
 
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))
         layout.addWidget(buttons)
+        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -51,8 +52,7 @@ class ExcelOrientationDialog(QtWidgets.QDialog):
         self.table.setHorizontalHeaderLabels(
             [
                 t("excel_orientation_file"),
-                t("excel_orientation_recommend"),
-                t("excel_orientation_reason"),
+                t("excel_orientation_sheets"),
                 t("excel_orientation_apply"),
             ]
         )
@@ -61,41 +61,40 @@ class ExcelOrientationDialog(QtWidgets.QDialog):
 
     def _populate(self) -> None:
         self.table.setRowCount(0)
-        for row, (_job_id, file_name, recommendation, reason) in enumerate(self._items):
+        for row, (_job_id, file_name, sheets) in enumerate(self._items):
             self.table.insertRow(row)
             self.table.setItem(row, 0, QtWidgets.QTableWidgetItem(file_name))
-            self.table.setItem(row, 1, QtWidgets.QTableWidgetItem(recommendation))
-            self.table.setItem(row, 2, QtWidgets.QTableWidgetItem(reason))
+            self.table.setItem(row, 1, QtWidgets.QTableWidgetItem(sheets))
             checkbox = QtWidgets.QTableWidgetItem("")
             checkbox.setFlags(checkbox.flags() | QtCore.Qt.ItemIsUserCheckable)
             checkbox.setCheckState(QtCore.Qt.Checked)
-            self.table.setItem(row, 3, checkbox)
+            self.table.setItem(row, 2, checkbox)
         # Space で印を変えられるのは、この列だけ。矢印キーで選ぶ人が、列を探さなくて済むように、ここから始める。
-        self.table.setCurrentCell(0, 3, QtCore.QItemSelectionModel.NoUpdate)
+        self.table.setCurrentCell(0, 2, QtCore.QItemSelectionModel.NoUpdate)
 
     def _select_all(self) -> None:
         for row in range(self.table.rowCount()):
-            item = self.table.item(row, 3)
+            item = self.table.item(row, 2)
             if item:
                 item.setCheckState(QtCore.Qt.Checked)
 
     def _clear_all(self) -> None:
         for row in range(self.table.rowCount()):
-            item = self.table.item(row, 3)
+            item = self.table.item(row, 2)
             if item:
                 item.setCheckState(QtCore.Qt.Unchecked)
 
     def selected_job_ids(self) -> list[str]:
         selected: list[str] = []
-        for row, (job_id, _file, _rec, _reason) in enumerate(self._items):
-            item = self.table.item(row, 3)
+        for row, (job_id, _file, _sheets) in enumerate(self._items):
+            item = self.table.item(row, 2)
             if item and item.checkState() == QtCore.Qt.Checked:
                 selected.append(job_id)
         return selected
 
     @staticmethod
     def get_selection(
-        items: Iterable[Tuple[str, str, str, str]],
+        items: Iterable[Tuple[str, str, str]],
         parent: QtWidgets.QWidget | None = None,
     ) -> tuple[list[str], bool]:
         dialog = ExcelOrientationDialog(items, parent)

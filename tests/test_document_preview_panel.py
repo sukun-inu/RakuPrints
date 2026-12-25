@@ -35,7 +35,7 @@ from tests.pdf_samples import (
     make_pdf,
     turned,
 )
-from tests.support import wait_until
+from tests.support import WindowsShown, wait_until
 
 EXCEL_PID = 4321
 MARKS = frozenset(CORNERS[:3])  # 黒は、カードの枠と見分けがつかない
@@ -209,6 +209,16 @@ def marks_box(image: QtGui.QImage) -> tuple[int, int, int, int]:
     ]
     xs, ys = [x for x, _y in points], [y for _x, y in points]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+class BuildingTest(PreviewTestCase):
+    def test_building_the_panel_shows_no_window(self):
+        """作っている途中の部品が、題名のない小さな窓になって、起動のたびに一瞬出ていた（v0.3.3 まで）。"""
+        shown = WindowsShown(self.app)
+        self.addCleanup(shown.stop)
+        panel = DocumentPreviewPanel()
+        self.addCleanup(panel.deleteLater)
+        self.assertEqual(shown.seen, [])
 
 
 class CardTest(PreviewTestCase):
@@ -690,6 +700,15 @@ class OfficeExportTest(PreviewTestCase):
         self.assertEqual(self.killed, [])
         self.assertEqual(self.colour(job), "magenta")
 
+    def test_the_slides_that_the_user_is_working_on_are_shown_without_touching_them(self):
+        """作りかけの資料の行を選んだだけで、開いているほうが、保存するかも聞かれずに閉じてしまう。"""
+        job = self.office_file("a.pptx", PowerPointFile())
+        self.office.copies["a.pptx"] = self.office.files.pop(job.file_path)
+        self.office.users_slides, self.office.users_presentations = {job.file_path}, 1
+        self.show_jobs(job)
+        self.assertEqual(self.colour(job), "magenta")
+        self.assert_no_temporary_files()
+
     def test_a_running_office_is_told_apart_from_one_that_has_exited(self):
         """見分けられないと、固まった Excel がいつまでも残るか、終わったあとの番号を継いだ別のプロセスを止める。"""
         child = QtCore.QProcess()
@@ -764,8 +783,10 @@ class OfficeProcessTest(PreviewTestCase):
     def advance(self, seconds: float) -> None:
         self.now += seconds
 
-    def preview_excel(self) -> None:
+    def preview_excel(self, opened_by_the_user: str = "") -> None:
         job = self.office_file("a.xlsx", ExcelFile())
+        if opened_by_the_user:
+            self.office.opened_by_the_user[job.file_path] = opened_by_the_user
         self.show_jobs(job)
         self.assertEqual(self.colour(job), "magenta")
 
@@ -775,6 +796,13 @@ class OfficeProcessTest(PreviewTestCase):
         self.preview_excel()
         self.assertEqual(self.killed, [(EXCEL_PID, signal.SIGTERM)])
         self.assertGreaterEqual(self.now, 1.4)
+
+    def test_a_workbook_the_user_opens_meanwhile_is_neither_closed_nor_terminated(self):
+        """エクスプローラーから開いたブックは、プレビューの見えない Excel に入ってくる。止めると、打ちかけで消える。"""
+        self.exits_at = 999.0
+        self.preview_excel(opened_by_the_user="書類")
+        self.assertTrue(self.office.apps[0].running)
+        self.assertEqual(self.killed, [])
 
     def test_an_excel_that_exits_a_little_later_is_left_alone(self):
         """片付けの途中の Excel を止めると、次の起動で「前回は正しく終了しませんでした」と出る。"""
@@ -900,13 +928,55 @@ class ZoomTest(PreviewTestCase):
         self.assertEqual(self.renders, drawn, "開けないファイルも、開こうとし直さない（Word だと、そのたびに起動する）")
         self.assertIn(t("preview_failed"), self.panel.preview_list.item(1).text())
 
+    def test_a_number_of_pages_that_comes_later_is_written_on_the_card(self):
+        """数え終わるのは、並べたあと。並べ直すと、大きく見ている絵がぼやけて、描き直しに Excel をもう一度起こす。"""
+        job, broken = self.pdf("a.pdf", "cyan", size=A5), self.pdf("broken.pdf", "red")
+        Path(broken.file_path).write_bytes(CORRUPT_PDF)
+        self.panel.set_zoom("custom", 400)
+        self.show_jobs(job, broken)
+        drawn, view = list(self.renders), self.panel.preview_list
+        told = {
+            "数え終わった": lambda: [self.panel.refresh_text(each.id) for each in (job, broken)],
+            "渡し直された": lambda: self.panel.set_jobs([job, broken]),
+        }
+        for how, tell in told.items():
+            for pages in (3, None, 4):
+                with self.subTest(how=how, pages=pages):
+                    job.page_count = broken.page_count = pages
+                    tell()
+                    said = t("preview_pages_fmt", kind=t("label_pdf"), count=pages) if pages else t("label_pdf")
+                    self.assertEqual(view.item(0).text(), f"a.pdf\n{said}")
+                    self.assertIn(t("preview_failed"), view.item(1).text(), "開けないことまで、消えた")
+                    self.assertGreater(self.panel._images_by_job[job.id].height(), 1000)
+        self.settle()
+        self.assertEqual(self.renders, drawn)
+        self.panel.refresh_text("一覧に無いもの")
+
+    def test_a_file_that_opens_the_second_time_no_longer_says_that_it_cannot(self):
+        """まだ写している途中のファイルは、開けない。写し終わってから大きくすると、中身と「表示できません」が並ぶ。"""
+        job = self.pdf("a.pdf", "red")
+        Path(job.file_path).write_bytes(CORRUPT_PDF)
+        self.show_jobs(job)
+        self.assertIn(t("preview_failed"), self.panel.preview_list.item(0).text())
+        self.pdf("a.pdf", "cyan")
+        self.panel.set_zoom("custom", 400)
+        self.settle()
+        self.assertEqual(self.colour(job), "cyan")
+        self.assertNotIn(t("preview_failed"), self.panel.preview_list.item(0).text())
+
+    def test_a_file_chosen_again_does_not_say_that_it_cannot_before_it_was_tried(self):
+        """Word を開くには何秒もかかる。その間、前の「表示できません」が残っていると、直したファイルなのに、諦める。"""
+        job = self.pdf("a.pdf", "red")
+        Path(job.file_path).write_bytes(CORRUPT_PDF)
+        self.show_jobs(job)
+        self.pdf("a.pdf", "cyan")
+        self.panel.set_jobs([job])
+        self.assertNotIn(t("preview_failed"), self.panel.preview_list.item(0).text())
+
     def test_the_same_file_with_something_new_is_shown_anew(self):
-        """ページ数は、あとから分かる。中身を直して保存したときも、選んでいるものを渡し直せば、新しいほうが出る。"""
+        """中身を直して保存したあと、選んでいるものを渡し直せば、新しいほうが出る。"""
         job = self.pdf("a.pdf", "cyan")
         self.show_jobs(job)
-        job.page_count = 3
-        self.panel.set_jobs([job])
-        self.assertIn(t("preview_pages_fmt", kind=t("label_pdf"), count=3), self.panel.preview_list.item(0).text())
         self.pdf("a.pdf", "yellow", "yellow")
         self.show_jobs(job)
         self.assertEqual(self.colour(job), "yellow")
@@ -1084,10 +1154,10 @@ class LanguageTest(PreviewTestCase):
         """画面は全部変わったのに、カードの下の「表示できません」だけが、前の言葉で残る。"""
         broken = self.pdf("broken.pdf", "red")
         Path(broken.file_path).write_bytes(CORRUPT_PDF)
+        self.show_jobs(broken)
         for language in ("en", "ko"):  # この 2 つは、種類の名前（PDF）が同じ
             set_language(language)
             self.panel.retranslate()
-            self.show_jobs(broken)
             self.assertIn(TRANSLATIONS[language]["preview_failed"], self.panel.preview_list.item(0).text())
 
 

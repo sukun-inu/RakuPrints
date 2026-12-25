@@ -11,8 +11,9 @@ import time
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from app.backend.office_utils import quit_office
 from app.backend.pdf_draw import draw_for_print, one_at_a_time
-from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
+from app.backend.ppt_backend import open_slides, quit_powerpoint, start_powerpoint
 from app.i18n import t
 from app.model.print_job import FileType, PrintJob
 from app.ui.widgets import ChoiceBox, NameLabel
@@ -410,13 +411,13 @@ def _export_office_to_pdf(file_path: str, file_type: FileType, sheet: str = "") 
         elif file_type == FileType.PPT:
             app, alerts = start_powerpoint(win32com.client)
             app_pid = _office_process_pid(app, win32process)
-            presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)
-            try:
-                # 2 = ppFixedFormatTypePDF
-                presentation.ExportAsFixedFormat(pdf_path, 2)
-            except Exception:
-                # 32 = ppSaveAsPDF
-                presentation.SaveAs(pdf_path, 32)
+            with open_slides(app, file_path) as presentation:
+                try:
+                    # 2 = ppFixedFormatTypePDF
+                    presentation.ExportAsFixedFormat(pdf_path, 2)
+                except Exception:
+                    # 32 = ppSaveAsPDF
+                    presentation.SaveAs(pdf_path, 32)
             exported = True
         else:
             return None
@@ -434,16 +435,10 @@ def _export_office_to_pdf(file_path: str, file_type: FileType, sheet: str = "") 
         except Exception:
             pass
         try:
-            if presentation is not None:
-                presentation.Close()
-        except Exception:
-            pass
-        try:
-            if app is not None and file_type == FileType.PPT:
-                if not quit_powerpoint(app, alerts):
-                    app_pid = None  # 利用者が使っている PowerPoint は、下で止めてもいけない
-            elif app is not None:
-                app.Quit()
+            if app is not None:
+                ours = quit_powerpoint(app, alerts) if file_type == FileType.PPT else quit_office(app)
+                if not ours:
+                    app_pid = None  # 利用者が使っている Office は、下で止めてもいけない
         except Exception:
             pass
         try:
@@ -673,14 +668,15 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._fullscreen_job_id = ""
         self._fullscreen_waiting = False
 
-        # いま並べているもの（ジョブ・下の文・描く中身）。
-        self._cards: list[tuple[str, str, PreviewRequest | None]] = []
+        # いま並べているもの（ジョブ・描く中身）。
+        self._cards: list[tuple[str, PreviewRequest | None]] = []
         self._jobs_by_id: dict[str, PrintJob] = {}
         self._items_by_job: dict[str, QtWidgets.QListWidgetItem] = {}
         self._images_by_job: dict[str, QtGui.QImage] = {}
         self._requests: dict[str, PreviewRequest] = {}
         # どの大きさで描くことを、もう頼んだか。描けなかったファイルを、何度も描こうとしない。
         self._asked_edges: dict[str, int] = {}
+        self._failed: set[str] = set()  # 「表示できません」と書いてあるもの
         self._image_cache: dict[tuple[str, int, int], QtGui.QImage] = {}
         self._image_cache_order: list[tuple[str, int, int]] = []
         self._fullscreen_cache: dict[tuple[str, int, int], QtGui.QImage] = {}
@@ -730,7 +726,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         control_row.addWidget(self.interaction_hint_label)
         layout.addLayout(control_row)
 
+        # 先に置き場所を決める。あとにすると、入れた 1 つ目が、それだけの小さな窓になって、起動のたびに一瞬出る。
         self.stack = QtWidgets.QStackedLayout()
+        layout.addLayout(self.stack, 1)
         self.empty_label = QtWidgets.QLabel()
         self.empty_label.setAlignment(QtCore.Qt.AlignCenter)
         self.empty_label.setWordWrap(True)
@@ -747,7 +745,6 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self.preview_list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.preview_list.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.stack.addWidget(self.preview_list)
-        layout.addLayout(self.stack, 1)
 
         self._apply_styles()
 
@@ -771,7 +768,8 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             index = self.mode_combo.findData(current_mode)
             self.mode_combo.setCurrentIndex(index if index >= 0 else 0)
         self.empty_label.setText(t("preview_empty"))
-        self._cards = []  # 次に渡されたときに、カードの下の文も、新しい言葉で作り直す。
+        for job_id in self._items_by_job:
+            self.refresh_text(job_id)
         self._update_summary()
 
     @staticmethod
@@ -842,11 +840,13 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
 
     def set_jobs(self, jobs: list[PrintJob]) -> None:
         shown = jobs[: self._max_items]
-        cards = [(job.id, self._item_text(job), self._request(job)) for job in shown]
+        cards = [(job.id, self._request(job)) for job in shown]
         self._selected_total = len(jobs)
         if cards and cards == self._cards:
             # 倍率・部数・印を変えただけでも、本体はここを呼ぶ。並べ直すと、そのたびに、大きく見ている絵がぼやけ、
             # 開けなかった Word のファイルを、また開こうとする。
+            for job in shown:
+                self.refresh_text(job.id)
             self._update_summary()
             return
 
@@ -860,6 +860,7 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self._images_by_job.clear()
         self._requests.clear()
         self._asked_edges.clear()
+        self._failed.clear()
         self.loading_label.setText("")
         self._update_summary()
 
@@ -868,9 +869,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
             return
 
         self.stack.setCurrentWidget(self.preview_list)
-        for job, (_id, text, request) in zip(shown, cards):
+        for job, (_id, request) in zip(shown, cards):
             self._jobs_by_id[job.id] = job
-            item = QtWidgets.QListWidgetItem(text)
+            item = QtWidgets.QListWidgetItem(self._item_text(job))
             item.setData(QtCore.Qt.UserRole, job.id)
             item.setTextAlignment(QtCore.Qt.AlignHCenter)
             item.setToolTip(job.file_path)
@@ -888,6 +889,12 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
 
         self._update_summary()
         self._schedule_layout_refresh(immediate=True)
+
+    def refresh_text(self, job_id: str) -> None:
+        """カードの下の文だけを、書き直す。ページ数は、並べたあとで分かることがある。"""
+        job, item = self._jobs_by_id.get(job_id), self._items_by_job.get(job_id)
+        if job is not None and item is not None:
+            item.setText(self._item_text(job))
 
     def _request(self, job: PrintJob) -> PreviewRequest | None:
         if not self._can_render_preview(job.file_type):
@@ -1092,7 +1099,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
 
     def _item_text(self, job: PrintJob) -> str:
         detail = self._type_label(job.file_type)
-        if job.page_count is not None:
+        if job.id in self._failed:
+            detail = t("preview_failed")
+        elif job.page_count is not None:
             detail = t("preview_pages_fmt", kind=detail, count=job.page_count)
         return f"{job.file_name}\n{detail}"
 
@@ -1146,11 +1155,13 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         if token != self._request_token:
             return
         if not isinstance(image, QtGui.QImage) or image.isNull():
-            item, job = self._items_by_job.get(job_id), self._jobs_by_id.get(job_id)
-            if item is not None and job is not None and job_id not in self._images_by_job:
-                item.setText(f"{job.file_name}\n{t('preview_failed')}")
+            if job_id not in self._images_by_job:
+                self._failed.add(job_id)
+                self.refresh_text(job_id)
             return
         self._images_by_job[job_id] = image
+        self._failed.discard(job_id)  # 大きくして描き直したら、今度は開けた
+        self.refresh_text(job_id)
         if isinstance(signature, tuple):
             self._remember_image_cache(signature, image)
         self._apply_job_icon(job_id)

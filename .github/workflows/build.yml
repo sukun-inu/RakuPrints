@@ -3,7 +3,8 @@ name: Build
 # インストーラーを作り、使う人と同じように入れて・動かして・印刷して・消す。CI（ci.yml）から呼ばれる。
 #
 #   installer   scripts/build.ps1 で作り、成果物 installer に置く（プルリクエストの画面から落として試せる）
-#   smoke       scripts/smoke-test.ps1。Windows 2 種 × 新規・公開中の版からの上書き・いちばん古い版からの上書き
+#   smoke       scripts/smoke-test.ps1。Windows 2 種 × 新規・公開中の版からの上書き・いちばん古い版からの上書き。
+#               上書きは、使う人と同じように、古い版を開いたまま、入れ方を言わずに始める
 #   update      アプリの中からの更新を、会社のプロキシ越しに、画面のボタンを押して通す（e2e/test_in_app_update.py）。
 #               本物の署名の鍵はここには無いので、使い捨ての鍵で、使い捨ての版を 2 つ作る（e2e/trial.py）
 #
@@ -71,7 +72,7 @@ jobs:
           retention-days: 30
 
   smoke:
-    name: smoke (${{ matrix.os }}, ${{ matrix.from }})
+    name: smoke (${{ matrix.os }}, ${{ matrix.from }}${{ matrix.for_everyone && ', for everyone' || '' }})
     needs: installer
     strategy:
       fail-fast: false
@@ -79,6 +80,11 @@ jobs:
         os: [windows-2022, windows-2025]
         # fresh: 新規。previous: 公開中の、ひとつ前の版から。v0.1.0: 最初の版から（長く更新していない人）。
         from: [fresh, previous, v0.1.0]
+        include:
+          # 片方は、古い版を「すべてのユーザー」に入れておく（管理者が入れたパソコン）。組み合わせは増えない。
+          - os: windows-2025
+            from: previous
+            for_everyone: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -127,9 +133,10 @@ jobs:
         shell: pwsh
         env:
           PYTHONUTF8: "1"
+          FOR_EVERYONE: ${{ matrix.for_everyone }}
         run: |
           $version = python -m tools.release version
-          $options = @{}
+          $options = @{ ForEveryone = $env:FOR_EVERYONE -eq "true" }
           if (Test-Path old) { $options.UpgradeFrom = (Get-Item old\*.exe).FullName }
           ./scripts/smoke-test.ps1 -Installer "installer_output\RakuPrint_Setup_$version.exe" `
               -ExpectedVersion $version -E2EPython python @options
@@ -165,6 +172,10 @@ jobs:
       - name: Build two throw-away versions
         shell: pwsh
         run: python -m e2e.trial "$env:RUNNER_TEMP\trial"
+
+      - name: Add a printer that writes to a file
+        shell: pwsh
+        run: ./scripts/ci/add-file-printer.ps1 -PrinterName "RakuPrint CI" -OutputFile "$env:RUNNER_TEMP\printed.pdf"
 
       - name: Update inside the app, through a company proxy
         shell: pwsh

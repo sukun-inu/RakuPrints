@@ -193,21 +193,24 @@ class JobTableModel(QtCore.QAbstractTableModel):
         destination_row = row
         if destination_row == -1:
             destination_row = self.rowCount()
-        moved = False
+        before = self._order()
         # 知らせるのは、全部動かしてから 1 回。1 行ごとに表を作り直すと、100 行を動かすだけで、画面が何分も固まる。
         with QtCore.QSignalBlocker(self._job_manager):
             # 上の行から順に、前に入れた行のすぐ後ろへ入れる（選んだ行どうしの並びは変わらない）。
             for job_id in job_ids:
-                source_row = [job.id for job in self._job_manager.jobs()].index(job_id)
+                source_row = self._order().index(job_id)
                 if destination_row > source_row:
                     destination_row -= 1
-                if destination_row != source_row:
-                    self._job_manager.move_job(source_row, destination_row)
-                    moved = True
+                self._job_manager.move_job(source_row, destination_row)
                 destination_row += 1
+        # 何行かをまとめて元の場所へ戻すと、途中では動いても、並びは変わらない。
+        moved = self._order() != before
         if moved:
             self._job_manager.jobs_changed.emit()
         return moved
+
+    def _order(self) -> list[str]:
+        return [job.id for job in self._job_manager.jobs()]
 
     def sort(self, column: int, order: QtCore.Qt.SortOrder = QtCore.Qt.AscendingOrder) -> None:
         if column < 0:  # 「並べ替えていない」に戻したとき。いまの順のまま。
@@ -420,6 +423,11 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
     def _remember_selection(self, *_args) -> None:
         self._remembered_ids = self._selected_job_ids()
 
+    def let_go(self) -> None:
+        """頼まれたことをし終えた行は、選んだままにしない。クリックは、選ぶ行を足す。残しておくと、次の行をクリックした
+        だけで、前の行まで、もう一度変わる（外したはずの印がまた付く・刷ったものが、もう一度出る）。"""
+        self.clearSelection()
+
     def retranslate(self) -> None:
         self._model.retranslate()
         self._measure_timer.start(0)
@@ -470,6 +478,8 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             # QTableView の並べ替えは moveRows のあるモデル向けで、選んだ行のうち、もう場所の合っている行があると、
             # 残りを動かさずに終わる。その手前の、dropMimeData に渡すほうを使う。
             QtWidgets.QAbstractItemView.dropEvent(self, event)
+            if event.isAccepted():  # 元の場所に戻しただけ（クリックした手が滑ったときなど）なら、選びかけのまま。
+                self.let_go()
 
     def _on_double_click(self, index: QtCore.QModelIndex) -> None:
         if not index.isValid():
@@ -655,9 +665,11 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
                     rows = [index.row()]
                 job_ids = [self._job_manager.get_job(row).id for row in rows]
                 self._job_manager.set_jobs_enabled(job_ids, new_state == QtCore.Qt.Checked)
-                if index.row() in rows and len(rows) > 1:
+                if len(rows) > 1:
+                    self.let_go()
                     self.selectionModel().setCurrentIndex(index, QtCore.QItemSelectionModel.NoUpdate)
                 else:
+                    # 1 行だけなら、選んだままにする。いま触った書類が、プレビューに出る。
                     self.selectionModel().select(
                         index,
                         QtCore.QItemSelectionModel.ClearAndSelect | QtCore.QItemSelectionModel.Rows,
@@ -676,22 +688,33 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             self._move_selected(1)
             return
         if event.key() == QtCore.Qt.Key_Space:
+            if event.isAutoRepeat():
+                return  # 押しっぱなし。付いたり外れたりを繰り返し、離したときにどちらで止まるか分からない。
             rows = [idx.row() for idx in self.selectionModel().selectedRows()]
-            framed = self.currentIndex()  # 並べ替えたあとは、どの行にも無い。
-            if rows and self.by_keyboard and framed.isValid() and framed.row() not in rows:
+            framed = self._framed_row()
+            if rows and framed is not None and framed not in rows:
                 # 矢印キーで、選んだ行の外へ出ている。変わるのは、枠で囲んで見せている行。
-                job = self._job_manager.get_job(framed.row())
+                job = self._job_manager.get_job(framed)
                 self._job_manager.set_job_enabled(job.id, not job.enabled)
                 return
             if rows:
                 jobs = [self._job_manager.get_job(row) for row in rows]
                 enable = not all(job.enabled for job in jobs)
                 self._job_manager.set_jobs_enabled([job.id for job in jobs], enable)
+                self.let_go()
                 return
+            if framed is None:
+                return  # 色も枠も、見えていない。Qt に渡すと、最後に触った行の印が、気づかないうちに変わる。
         if event.key() == QtCore.Qt.Key_Delete:
             self._confirm_and_remove_selected()
             return
         super().keyPressEvent(event)
+
+    def _framed_row(self) -> int | None:
+        """枠で囲んである行。並べ替えたあとは、どこにも無い。一覧を送って、枠が見えていないときも、無いのと同じ。"""
+        framed = self.currentIndex()
+        seen = self.by_keyboard and self.viewport().rect().intersects(self.visualRect(framed))
+        return framed.row() if seen else None
 
     def _on_context_menu(self, pos: QtCore.QPoint) -> None:
         selected_ids = self._selected_job_ids()
@@ -742,10 +765,9 @@ class FileListView(KeyboardMark, QtWidgets.QTableView):
             self._move_selected(1)
         if action == sheet_action and excel_job is not None:
             self.excel_sheets_requested.emit(excel_job.id)
-        if action == enable_action:
-            self._job_manager.set_jobs_enabled(selected_ids, True)
-        elif action == disable_action:
-            self._job_manager.set_jobs_enabled(selected_ids, False)
+        if action in (enable_action, disable_action):
+            self._job_manager.set_jobs_enabled(selected_ids, action == enable_action)
+            self.let_go()
         elif action == delete_action:
             self._confirm_and_remove_selected()
 

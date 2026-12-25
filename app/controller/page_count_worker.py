@@ -5,8 +5,10 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
+from app.backend.excel_backend import pages_in_front, turn_sideways_if_better
+from app.backend.office_utils import hand_over, quit_office
 from app.backend.pdf_draw import one_at_a_time
-from app.backend.ppt_backend import quit_powerpoint, start_powerpoint
+from app.backend.ppt_backend import open_slides, quit_powerpoint, start_powerpoint
 from app.model.print_job import FileType
 
 
@@ -17,6 +19,7 @@ class PageCountRequest:
     file_type: FileType
     excel_sheets: list[str]
     revision: int
+    turn_sheets: bool = False  # 「Excelの向き」が「自動で調整」
 
 
 class PageCountWorker(QtCore.QThread):
@@ -76,7 +79,7 @@ class PageCountWorker(QtCore.QThread):
                             excel_app.Visible = False
                             if hasattr(excel_app, "DisplayAlerts"):
                                 excel_app.DisplayAlerts = False
-                        count = _count_excel(req.file_path, excel_app, req.excel_sheets)
+                        count = _count_excel(req.file_path, excel_app, req.excel_sheets, req.turn_sheets)
                     elif req.file_type == FileType.PPT:
                         if not com_ready:
                             raise RuntimeError("pywin32 is required.")
@@ -87,30 +90,19 @@ class PageCountWorker(QtCore.QThread):
                         raise RuntimeError("Unsupported file type.")
                 except Exception:
                     self.page_count_failed.emit(req.job_id, req.revision)
-                    # 落ちた Office に聞き続けると、残りが全部「-」になる。次の 1 件は、起こし直して数える。
-                    word_app, excel_app, ppt_app = map(_if_alive, (word_app, excel_app, ppt_app))
-                    continue
-
-                self.page_count_ready.emit(req.job_id, count, req.revision)
+                else:
+                    self.page_count_ready.emit(req.job_id, count, req.revision)
+                # 落ちた Office に聞き続けると、残りが全部「-」になる。利用者の書類が入ってきたものは、すぐに渡す。
+                # どちらも、次の 1 件は、起こし直して数える。
+                word_app, excel_app = map(_if_ours, (word_app, excel_app))
+                ppt_app = _if_alive(ppt_app)
         finally:
             if word_app is not None:
-                try:
-                    word_app.Quit()
-                except Exception:
-                    pass
-                try:
-                    del word_app
-                except Exception:
-                    pass
+                quit_office(word_app)
+                del word_app
             if excel_app is not None:
-                try:
-                    excel_app.Quit()
-                except Exception:
-                    pass
-                try:
-                    del excel_app
-                except Exception:
-                    pass
+                quit_office(excel_app)
+                del excel_app
             if ppt_app is not None:
                 quit_powerpoint(ppt_app, ppt_alerts)
                 try:
@@ -133,6 +125,16 @@ def _if_alive(app):
     except Exception:
         return None
     return app
+
+
+def _if_ours(app):
+    """まだ動いていて、利用者の書類も入ってきていない Word か Excel なら、それを返す。"""
+    try:
+        if app is not None and not hand_over(app):
+            return app
+    except Exception:
+        pass
+    return None
 
 
 @one_at_a_time
@@ -178,7 +180,7 @@ def _count_word(file_path: str, app, constants) -> int:
     return count
 
 
-def _count_excel(file_path: str, app, sheet_names: list[str]) -> int:
+def _count_excel(file_path: str, app, sheet_names: list[str], turn_sheets: bool) -> int:
     workbook = None
     try:
         workbook = app.Workbooks.Open(file_path, ReadOnly=True)
@@ -190,9 +192,14 @@ def _count_excel(file_path: str, app, sheet_names: list[str]) -> int:
             sheets = [sheet.Name for sheet in workbook.Worksheets if sheet.Visible == -1]
             total = int(workbook.Charts.Count)
         for name in sheets:
+            # アプリが閉じられた。シートの多いブックは、数え終えるまで待ってもらえず、Excel が残る。
+            if QtCore.QThread.currentThread().isInterruptionRequested():
+                raise RuntimeError("Stopped.")
             sheet = workbook.Worksheets(name)
+            if turn_sheets:
+                turn_sideways_if_better(sheet)
             count = _excel_sheet_pages(sheet)
-            if count is None or count <= 0:
+            if count is None:
                 raise RuntimeError("Failed to read Excel pages.")
             total += count
     except Exception as exc:
@@ -209,38 +216,30 @@ def _count_excel(file_path: str, app, sheet_names: list[str]) -> int:
 
 
 def _excel_sheet_pages(sheet) -> int | None:
+    """紙に出る枚数。何も書いていないシートは 0（紙に出ない）。分からなければ None。"""
     try:
         sheet.DisplayPageBreaks = True
     except Exception:
         pass
     try:
-        pages = sheet.PageSetup.Pages
-        count = int(pages.Count)
-        if count > 0:
-            return count
+        count = int(sheet.PageSetup.Pages.Count)
     except Exception:
-        pass
+        count = None  # 古い Excel。改ページの数から出す
     try:
-        h_breaks = int(sheet.HPageBreaks.Count)
-        v_breaks = int(sheet.VPageBreaks.Count)
-        return max(1, (h_breaks + 1) * (v_breaks + 1))
+        if count is None:
+            return (int(sheet.HPageBreaks.Count) + 1) * (int(sheet.VPageBreaks.Count) + 1)
+        # 0 のときの改ページの数は、でたらめ（5 枚のブックが、2 千万枚になる）。
+        return count or pages_in_front(sheet)
     except Exception:
         return None
 
 
 def _count_ppt(file_path: str, app) -> int:
-    presentation = None
     try:
-        presentation = app.Presentations.Open(file_path, ReadOnly=True, WithWindow=False)
-        count = int(presentation.Slides.Count)
+        with open_slides(app, file_path) as presentation:
+            count = int(presentation.Slides.Count)
     except Exception as exc:
         raise RuntimeError("Failed to read PowerPoint.") from exc
-    finally:
-        if presentation is not None:
-            try:
-                presentation.Close()
-            except Exception:
-                pass
     if count <= 0:
         raise RuntimeError("No pages found.")
     return count

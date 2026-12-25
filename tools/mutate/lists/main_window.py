@@ -83,14 +83,14 @@ MUTS = [
     (
         "指定するプリンターを変えても、並んでいるものは前のプリンターへ出る",
         P,
-        "            if not self._context.settings.use_default_printer:\n                self._job_manager.apply_rules()\n",
-        "",
+        "                self._job_manager.apply_rules()\n                self._drop_paper_the_printer_lacks()\n",
+        "                self._drop_paper_the_printer_lacks()\n",
     ),
     (
         "既定のプリンターに戻しても、並んでいるものは前のプリンターへ出る",
         P,
-        "        self._job_manager.apply_rules()\n        self._refresh_paper_sizes()\n",
-        "        self._refresh_paper_sizes()\n",
+        "        self._job_manager.apply_rules()\n        self._drop_paper_the_printer_lacks()\n",
+        "        self._drop_paper_the_printer_lacks()\n",
     ),
     (
         "「プリンターを指定」にしても、どれかを聞かない",
@@ -245,6 +245,34 @@ MUTS = [
         "            duplex = DuplexMode.LONG_EDGE\n",
     ),
     (
+        "向きの決め方を変えても、枚数が前のまま",
+        P,
+        "            self._job_manager.count_excel_again()\n",
+        "            pass\n",
+    ),
+    (
+        "枚数の変わらない切り替えでも、全部のブックを数え直す",
+        P,
+        '        if "auto" in (before, mode):',
+        "        if True:",
+    ),
+    (
+        "「自動で調整」をやめても、枚数が前のまま",
+        P,
+        '        if "auto" in (before, mode):',
+        '        if mode == "auto":',
+    ),
+    (
+        "前の決め方のまま、数え直す",
+        P,
+        "        self._context.update_setting(excel_orientation_mode=mode)\n"
+        '        if "auto" in (before, mode):  # 「確認してから」と「変更しない」は、どちらもファイルの向きで数える\n'
+        "            self._job_manager.count_excel_again()\n",
+        '        if "auto" in (before, mode):\n'
+        "            self._job_manager.count_excel_again()\n"
+        "        self._context.update_setting(excel_orientation_mode=mode)\n",
+    ),
+    (
         "Excel の向きの選び方を覚えない",
         P,
         "        self._context.update_setting(excel_orientation_mode=mode)\n",
@@ -287,11 +315,19 @@ MUTS = [
         "        if current and not is_supported_name(current, sizes):\n",
     ),
     (
+        "Windows の既定のプリンターが、ほかのアプリで変わっただけで、用紙の設定が消える",
+        P,
+        "        current = self._context.settings.paper_size\n",
+        "        self._drop_paper_the_printer_lacks()\n        current = self._context.settings.paper_size\n",
+    ),
+    (
         "指定したプリンターではなく、既定のプリンターの用紙が並ぶ",
         P,
-        "        printer_name = self._get_default_printer_name() if settings.use_default_printer else settings.selected_printer\n",
-        "        printer_name = self._get_default_printer_name()\n",
+        "for name in list_paper_sizes(self._current_printer_name())",
+        "for name in list_paper_sizes(self._get_default_printer_name())",
     ),
+    ("用紙を答えないプリンターで、決めた用紙をやめられない", P, "bool(sizes or current)", "bool(sizes)"),
+    ("選ぶものが無い用紙の欄を、押せるように見せる", P, "bool(sizes or current)", "True"),
     (
         "言葉を変えても、画面が前の言葉のまま",
         P,
@@ -329,6 +365,38 @@ MUTS = [
         P,
         "        jobs = [job for job in self._job_manager.jobs() if job.id in set(job_ids)]\n",
         "        jobs = self._job_manager.jobs()\n",
+    ),
+    (
+        "刷った行が選ばれたままで、次の「選択印刷」で、もう一度出る",
+        P,
+        "        self.file_list.let_go()\n        self._executor = JobExecutor(",
+        "        self._executor = JobExecutor(",
+    ),
+    (
+        "見切れの確認で「いいえ」にしただけで、選択が外れる",
+        P,
+        "        if not self._confirm_pdf_clipping(jobs):\n            return\n        self._lock_ui(True)\n"
+        "        self._job_manager.reset_statuses_for(job_ids)\n",
+        "        self.file_list.let_go()\n        if not self._confirm_pdf_clipping(jobs):\n            return\n"
+        "        self._lock_ui(True)\n        self._job_manager.reset_statuses_for(job_ids)\n",
+    ),
+    (
+        "プリンターを決めた行が選ばれたままで、次の行のプリンターが、前の行にも付く",
+        P,
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.let_go()\n",
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n",
+    ),
+    (
+        "プリンター選びをやめただけで、選択が外れる",
+        P,
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n            self.file_list.let_go()\n",
+        "            self._job_manager.set_jobs_printer(job_ids, selected)\n        self.file_list.let_go()\n",
+    ),
+    (
+        "PDF オプションを決めた行が選ばれたままで、次の行の大きさが、前の行にも付く",
+        P,
+        "            self._job_manager.jobs_changed.emit()\n            self.file_list.let_go()\n",
+        "            self._job_manager.jobs_changed.emit()\n",
     ),
     (
         "選択印刷で、選んでいない行の結果まで消える",
@@ -464,7 +532,19 @@ MUTS = [
         "        if self._orientation_analyzer and self._orientation_analyzer.isRunning():\n",
         "        if False:\n",
     ),
-    ("判定できないブックのことまで聞く", P, "            if result.recommendation\n", ""),
+    (
+        "横向きにするシートの無いブックのことまで聞く",
+        P,
+        " for result in results if result.sheets]",
+        " for result in results]",
+    ),
+    ("どのシートが横向きになるのかを見せない", P, '", ".join(result.sheets)', '""'),
+    (
+        "聞かなかったブックに、前の答えが残る",
+        P,
+        "        for job in excel_jobs:\n            job.excel_auto_orientation = job.id in selected_ids\n",
+        "        for job in excel_jobs:\n            job.excel_auto_orientation |= job.id in selected_ids\n",
+    ),
     # --- 数・ログ・ヘルプ ---
     (
         "失敗の数に、完了の数を出す",
@@ -555,6 +635,12 @@ MUTS = [
     ("落としたフォルダーが並ばない", P, "self._job_manager.add_paths(paths)", "self._job_manager.add_files(paths)"),
     ("メニューの上を通ると、件数が消えたままになる", P, "lambda text: None if text else self._update_status()", "str"),
     (
+        "数え終わっても、プレビューに枚数が戻らない",
+        P,
+        "        self._job_manager.job_updated.connect(self.preview_panel.refresh_text)\n",
+        "",
+    ),
+    (
         "既定のプリンターが変わっても、前の名前のまま",
         P,
         "        self._job_manager.jobs_changed.connect(self._refresh_printer_button)\n",
@@ -606,8 +692,8 @@ MUTS = [
     (
         "「はがき」など、指定しても効かない用紙まで並ぶ",
         P,
-        "        sizes = [name for name in sizes if normalize_name(name)]\n",
-        "",
+        "        sizes = [name for name in list_paper_sizes(self._current_printer_name()) if normalize_name(name)]\n",
+        "        sizes = list_paper_sizes(self._current_printer_name())\n",
     ),
     ("閉じる直前に変えた列の幅を覚えない", P, "        self.file_list.flush_column_widths()\n", ""),
     ("閉じたあと、固まった窓が何秒も残る", P, "        self.hide()\n", ""),
@@ -662,11 +748,17 @@ MUTS = [
         "        finally:\n            self._telling_failure = False\n",
         "        finally:\n            pass\n",
     ),
-    # --- 向きを調べている途中の Esc ---
+    # --- 向きを調べている途中でやめる ---
     (
         "調べている途中で Esc を押しても、急に刷り始める",
         P,
         "        self._orientation_progress.rejected.connect(self._on_excel_orientation_cancelled)\n",
+        "",
+    ),
+    (
+        "調べている窓を × で閉じても、急に刷り始める",
+        P,
+        "        self._orientation_progress.canceled.connect(self._on_excel_orientation_cancelled)\n",
         "",
     ),
     (
@@ -686,6 +778,66 @@ MUTS = [
         P,
         "            self._orientation_progress = None\n        if not self._pending_jobs:\n            return\n",
         "            self._orientation_progress = None\n",
+    ),
+    # --- 「閉じてよいか」と聞かれたとき（会社が更新を配る・パソコンを切る） ---
+    (
+        "印刷の途中に更新が配られると、残りの紙が出ない",
+        P,
+        "            session.cancel()\n",
+        "            pass\n",
+    ),
+    (
+        "Windows に聞かれても、答えない",
+        P,
+        "        app.commitDataRequest.connect(self._on_asked_to_close)\n",
+        "",
+    ),
+    (
+        "印刷していないときも断り、更新が入らず、パソコンも切れない",
+        P,
+        "        if self._pending_jobs or printing or self._telling_failure:\n",
+        "        if True:\n",
+    ),
+    (
+        "［印刷開始］を押したのに、向きを調べている途中で、窓ごと消える",
+        P,
+        "        if self._pending_jobs or printing or self._telling_failure:\n",
+        "        if printing or self._telling_failure:\n",
+    ),
+    (
+        "失敗の知らせが、だれも読まないうちに、更新で消える",
+        P,
+        "        if self._pending_jobs or printing or self._telling_failure:\n",
+        "        if self._pending_jobs or printing:\n",
+    ),
+    (
+        "［キャンセル］を押しても終わらない印刷が、パソコンを切らせない",
+        P,
+        "        printing = self._is_printing() and not self._executor.cancel_requested\n",
+        "        printing = self._is_printing()\n",
+    ),
+    # --- パソコンが切れるとき ---
+    ("パソコンが切れることを、聞いていない", P, "        app.aboutToQuit.connect(self._on_quitting)\n", ""),
+    ("送っている 1 件を待たずに消える", P, "if not self._executor.wait(_LAST_FILE_MS):", "if True:"),
+    (
+        "待ち切れなかった 1 件が借りたプリンターを、戻さない",
+        P,
+        "                put_default_printer_back()\n",
+        "                pass\n",
+    ),
+    ("止まった Word を、いつまでも待つ", P, "self._executor.wait(_LAST_FILE_MS)", "self._executor.wait()"),
+    ("Windows が待ち切れない", P, "_LAST_FILE_MS = 4000", "_LAST_FILE_MS = 40000"),
+    (
+        "消える間際に、次の 1 件を送り始める",
+        P,
+        "            self._executor.request_cancel()\n            if not self._executor.wait(",
+        "            if not self._executor.wait(",
+    ),
+    (
+        "印刷していないときに、終わり際で落ちる",
+        P,
+        "        if self._is_printing():\n            self._executor.request_cancel()\n",
+        "        if True:\n            self._executor.request_cancel()\n",
     ),
     # --- 右の設定のうち、窓に並べないと確かめられないもの ---
     (
@@ -709,8 +861,8 @@ MUTS = [
     (
         "プリンターの電源が切れていると、決めた用紙が見えない",
         SETTINGS,
-        "sizes = sizes or ([current] if current else [])",
-        "pass",
+        "                self.paper_combo.addItem(current, current)\n                index = self.paper_combo.count() - 1\n",
+        "                index = 0\n",
     ),
     (
         "書き方の違う同じ紙で、「既定」と見せる",

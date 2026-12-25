@@ -19,8 +19,8 @@ class PrinterSelectorDialog(QtWidgets.QDialog):
 
         self.button_box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         self.ok_button = self.button_box.button(QtWidgets.QDialogButtonBox.Ok)
-        main_button(self.ok_button)
         layout.addWidget(self.button_box)
+        main_button(self.ok_button)
 
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)

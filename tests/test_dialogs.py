@@ -3,13 +3,14 @@
 どれも本物を作って、本物のボタンを押す。`exec()`（人の返事を待って止まる）だけは、`self.answer(...)` の操作に替える。
 """
 
+import re
 import unittest
 from pathlib import Path
 
 import pywintypes
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from app.i18n import set_language
+from app.i18n import set_language, t
 from app.ui import about_dialog, printer_selector
 from app.ui.about_dialog import AboutDialog
 from app.ui.excel_orientation_dialog import ExcelOrientationDialog
@@ -21,12 +22,12 @@ from app.ui.printer_selector import PrinterSelectorDialog
 from app.ui.progress_dialog import ProgressDialog
 from app.ui.update_prompt_dialog import UpdatePromptDialog
 from app.ui.usage_dialog import UsageDialog
+from app.ui.widgets import CheckColumn
 from app.version import __version__
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, Button, UiTestCase
 from tests.update_samples import make_update
 
 Checked = QtCore.Qt.Checked
-Unchecked = QtCore.Qt.Unchecked
 
 
 class DialogTestCase(UiTestCase):
@@ -290,6 +291,15 @@ class ExcelSheetSelectorTest(DialogTestCase):
         chosen = ExcelSheetSelectorDialog.get_sheets("表.xlsx", self.SHEETS, selected=["仕入"])
         self.assertEqual(chosen, (["仕入", "控え"], False))
 
+    def test_enter_takes_the_ticks_as_they_are(self):
+        """印を外して Enter を押すと、［全選択］が押されて、印が戻る。気付かずに［OK］を押すと、ブックが全部出る。"""
+        dialog = self.keep(ExcelSheetSelectorDialog("表.xlsx", self.SHEETS))
+        dialog.show()
+        dialog.list_widget.setCurrentRow(0)
+        for key in (QtCore.Qt.Key_Space, QtCore.Qt.Key_Return):
+            QtTest.QTest.keyClick(dialog.list_widget, key)
+        self.assertEqual((dialog.result(), dialog.selected_sheets()), (QtWidgets.QDialog.Accepted, self.SHEETS[1:]))
+
     def test_at_least_one_sheet_is_required(self):
         """全部外して OK を押すと「全シート」の意味になってしまう。逆のことが起きないように止める。"""
         dialog = self.keep(ExcelSheetSelectorDialog("表.xlsx", self.SHEETS))
@@ -306,23 +316,32 @@ class ExcelSheetSelectorTest(DialogTestCase):
 
 
 class ExcelOrientationDialogTest(DialogTestCase):
-    ITEMS = [("id1", "a.xlsx", "横向き", "表が横に長い"), ("id2", "b.xlsx", "縦向き", "表が横に長くない")]
+    ITEMS = [("id1", "a.xlsx", "4月, 明細"), ("id2", "b.xlsx", "一覧")]
 
-    def test_the_advice_is_shown_and_the_ticked_files_are_returned(self):
-        """どのファイルを横にするかを、名前と理由を見て決められる。印を外したものは返らない。"""
+    def test_the_sheets_are_shown_and_the_ticked_files_are_returned(self):
+        """どのブックを横にするかを、シートの名前を見て決められる。印を外したものは返らない。"""
 
-        def untick(dialog):
+        def untick(dialog):  # 開いてすぐ Space を押すと、1 件目の印が外れる
             table = dialog.table
-            rows = [[table.item(row, column).text() for column in range(3)] for row in range(table.rowCount())]
+            rows = [[table.item(row, column).text() for column in range(2)] for row in range(table.rowCount())]
             self.assertEqual(rows, [list(item[1:]) for item in self.ITEMS])
             self.assertEqual(dialog.selected_job_ids(), ["id1", "id2"], "はじめは全部に印")
-            table.item(0, 3).setCheckState(Unchecked)
+            self.assertIsInstance(table.itemDelegateForColumn(2), CheckColumn)
+            QtTest.QTest.keyClick(table, QtCore.Qt.Key_Space)
             self.press(dialog, Button.Ok)
 
         self.answer(ExcelOrientationDialog, untick)
         self.assertEqual(ExcelOrientationDialog.get_selection(iter(self.ITEMS)), (["id2"], True))
         self.answer(ExcelOrientationDialog, lambda dialog: self.press(dialog, Button.Cancel))
         self.assertFalse(ExcelOrientationDialog.get_selection(self.ITEMS)[1])
+
+    def test_enter_takes_the_ticks_as_they_are(self):
+        """印を外して Enter を押すと、［すべて適用］が押されて、印が戻る。気付かずに［OK］を押すと、横向きで出る。"""
+        dialog = self.keep(ExcelOrientationDialog(self.ITEMS))
+        dialog.show()
+        for key in (QtCore.Qt.Key_Space, QtCore.Qt.Key_Return):
+            QtTest.QTest.keyClick(dialog.table, key)
+        self.assertEqual((dialog.result(), dialog.selected_job_ids()), (QtWidgets.QDialog.Accepted, ["id2"]))
 
     def test_all_can_be_ticked_or_cleared_at_once(self):
         """何十件もあるときに、1 件ずつ外させない。"""
@@ -399,8 +418,20 @@ class HelpDialogsTest(DialogTestCase):
         button.click()
         self.assertEqual([type(one) for one in self.asked], [notes])
 
+    def bold(self, view: QtWidgets.QTextBrowser) -> list[str]:
+        """見出しでない所の、太字。"""
+        blocks, block = [], view.document().begin()
+        while block.isValid():
+            blocks += [] if block.blockFormat().headingLevel() else [block]
+            block = block.next()
+        parts = [part.fragment() for block in blocks for part in block]
+        return [part.text() for part in parts if part.charFormat().fontWeight() >= QtGui.QFont.Bold]
+
     def test_the_usage_is_readable_in_every_language(self):
-        """使い方が空だったり、記号のまま（## など）出たりしない。"""
+        """使い方が空だったり、記号のまま（## など）出たり、違う所が太字になったりしない。
+
+        「**自動（…）**は」のように、かっこのすぐ後ろに字が続くと、そこで太字が終わらない。
+        """
         for language, title in (("ja", "使い方"), ("en", "How to Use"), ("ko", None), ("zh", None)):
             with self.subTest(language=language):
                 set_language(language)
@@ -410,6 +441,7 @@ class HelpDialogsTest(DialogTestCase):
                 self.assertGreater(len(text), 500)
                 for mark in ("##", "**", "`"):
                     self.assertNotIn(mark, text)
+                self.assertEqual(self.bold(dialog.body_view), re.findall(r"\*\*(.+?)\*\*", t("usage_body")))
                 if title:
                     self.assertEqual(dialog.windowTitle(), title)
                 dialog.show()
@@ -422,7 +454,7 @@ class SmallScreenTest(DialogTestCase):
         """1280 x 720（フル HD を 150% で使うノート PC）から、タスクバーと窓の枠を引いた広さ。下のボタンが隠れない。"""
         failures = [("とても長い名前の見積書" * 6 + ".pdf", "プリンターに問題があります。", "長い理由。" * 60)] * 30
         sheets = [f"{month} 月の売上と仕入の控え" for month in range(1, 60)]
-        books = [(str(number), "とても長い名前" * 9 + ".xlsx", "横向き", "表が横に長い") for number in range(40)]
+        books = [(str(number), "とても長い名前" * 9 + ".xlsx", ", ".join(sheets)) for number in range(40)]
         for language in ("ja", "en", "ko", "zh"):
             set_language(language)
             self.dress()
@@ -447,6 +479,29 @@ class SmallScreenTest(DialogTestCase):
                     for button in dialog.findChildren(QtWidgets.QPushButton):
                         self.assertTrue(dialog.rect().contains(button.mapTo(dialog, button.rect().bottomRight())))
                         self.assertGreaterEqual(button.width(), button.minimumSizeHint().width(), button.text())
+
+
+class MainButtonTest(DialogTestCase):
+    def test_enter_presses_the_colored_button_of_every_window(self):
+        """開いてすぐ Enter を押す人は、色の付いたボタンを押したつもり。"""
+        self.dress()
+        accent = self.app.palette().color(QtGui.QPalette.Highlight)
+        for dialog in (
+            PrinterSelectorDialog(DEFAULT),
+            PdfOptionsDialog(2),
+            ExcelSheetSelectorDialog("表.xlsx", ExcelSheetSelectorTest.SHEETS),
+            ExcelOrientationDialog(ExcelOrientationDialogTest.ITEMS),
+            LogSummaryDialog("app.log", []),
+            UsageDialog(),
+            UpdatePromptDialog(UpdatePromptTest.UPDATE),
+        ):
+            with self.subTest(dialog=type(dialog).__name__):
+                self.keep(dialog).show()
+                self.process_events()
+                buttons = dialog.findChildren(QtWidgets.QPushButton)
+                colored = [each for each in buttons if each.grab().toImage().pixelColor(6, 6) == accent]
+                self.assertEqual(len(colored), 1)
+                self.assertEqual([each for each in buttons if each.isDefault()], colored)
 
 
 class UpdatePromptTest(DialogTestCase):

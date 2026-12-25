@@ -306,11 +306,15 @@ class MainWindowTestCase(UiTestCase):
         """一覧の行を、クリックで選ぶ（ほかの選択は外す）。"""
         self.files.clearSelection()
         for name in file_names:
-            row = self.file_names().index(name)
-            where = self.files.visualRect(self.files.model().index(row, 1)).center()
-            QtTest.QTest.mouseClick(
-                self.files.viewport(), QtCore.Qt.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, where
-            )
+            self.click(name)
+
+    def click(self, file_name: str) -> None:
+        """使う人と同じように、行を 1 回クリックする（前の選択が残っていれば、そこへ足される）。"""
+        row = self.file_names().index(file_name)
+        where = self.files.visualRect(self.files.model().index(row, 1)).center()
+        QtTest.QTest.mouseClick(
+            self.files.viewport(), QtCore.Qt.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, where
+        )
 
     @staticmethod
     def pick(combo: QtWidgets.QComboBox, value: str) -> None:

@@ -25,11 +25,11 @@ MUTS = [
     (
         "逆の順に印刷する",
         P,
-        "        for job in jobs:\n            if self._cancel_requested:",
-        "        for job in reversed(jobs):\n            if self._cancel_requested:",
+        "        for job in jobs:\n            if self.cancel_requested:",
+        "        for job in reversed(jobs):\n            if self.cancel_requested:",
     ),
-    ("中止を見ない", P, "            if self._cancel_requested:", "            if False:"),
-    ("中止のボタンが効かない", P, "        self._cancel_requested = True", "        pass"),
+    ("中止を見ない", P, "            if self.cancel_requested:", "            if False:"),
+    ("中止のボタンが効かない", P, "        self.cancel_requested = True", "        pass"),
     ("中止しても、残りが「待機」のまま", P, "                self._mark_remaining_as_cancelled(job, jobs)\n", ""),
     ("中止すると、済んだものまで「中止」になる", P, "        mark = False\n", "        mark = True\n"),
     (
@@ -42,7 +42,7 @@ MUTS = [
         "最後の 1 件の途中で中止すると、全部出たのに中止と知らせる",
         P,
         "self.finished_all.emit(cancelled)",
-        "self.finished_all.emit(self._cancel_requested)",
+        "self.finished_all.emit(self.cancel_requested)",
     ),
     ("終わりを知らせない", P, "        self.finished_all.emit(cancelled)", "        pass"),
     (
@@ -84,7 +84,7 @@ MUTS = [
     (
         "長い PDF は、途中でキャンセルしても止まらない",
         P,
-        "backend.should_stop = lambda: self._cancel_requested",
+        "backend.should_stop = lambda: self.cancel_requested",
         "pass",
     ),
     (

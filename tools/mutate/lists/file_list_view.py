@@ -234,10 +234,10 @@ MUTS = [
         "            self.printer_selected_requested.emit(selected_ids)\n",
     ),
     (
-        "「有効にする」で外れる",
+        "右クリックの「チェックを付ける」で外れる",
         P,
-        "            self._job_manager.set_jobs_enabled(selected_ids, True)\n",
-        "            self._job_manager.set_jobs_enabled(selected_ids, False)\n",
+        "            self._job_manager.set_jobs_enabled(selected_ids, action == enable_action)\n",
+        "            self._job_manager.set_jobs_enabled(selected_ids, action == disable_action)\n",
     ),
     (
         "「上へ」で下へ動く",
@@ -447,6 +447,12 @@ MUTS = [
     ),
     ("3 行つかんで動かしても、1 行しか動かない", P, '",".join(map(str, rows))', "str(rows[0])"),
     ("動かした行どうしの順番が、逆になる", P, "                destination_row += 1\n", ""),
+    (
+        "何行かを元の場所に戻しただけで、動かしたことになる",
+        P,
+        "        moved = self._order() != before\n",
+        "        moved = True\n",
+    ),
     ("並べ替えると、印が消える", P, "        self.setDragDropOverwriteMode(False)\n", ""),
     (
         "場所の合っている行が混ざると、残りが動かない",
@@ -507,20 +513,69 @@ MUTS = [
     (
         "Space で、枠のある行ではなく、前に選んだ行の印が変わる",
         P,
-        "            if rows and self.by_keyboard and framed.isValid() and framed.row() not in rows:\n",
+        "            if rows and framed is not None and framed not in rows:\n",
         "            if False:\n",
     ),
     (
         "並べ替えてから全部を選んで Space を押すと、いちばん下の 1 件だけが変わる",
         P,
-        " and framed.isValid() and framed.row()",
-        " and framed.row()",
+        "self.by_keyboard and self.viewport().rect().intersects(self.visualRect(framed))",
+        "self.by_keyboard",
     ),
     (
         "外した行を押したあとの Space で、枠も無いのに、その行の印が変わる",
         P,
-        "if rows and self.by_keyboard and ",
-        "if rows and ",
+        "seen = self.by_keyboard and ",
+        "seen = ",
+    ),
+    (
+        "一覧を送って見えなくなった行の印が、Space で変わる",
+        P,
+        "self.viewport().rect().intersects(self.visualRect(framed))",
+        "framed.isValid()",
+    ),
+    (
+        "Space を少し長く押すと、印が付いたり外れたりを繰り返す",
+        P,
+        "            if event.isAutoRepeat():\n",
+        "            if False:\n",
+    ),
+    (
+        "選ぶのをやめたあとの Space で、色も枠も無い行の印が変わる",
+        P,
+        "            if framed is None:\n                return  # 色も枠も",
+        "            if False:\n                return  # 色も枠も",
+    ),
+    # --- し終えた行は、選んだままにしない ---
+    (
+        "Space で外した印が、次の行を Space で外したときに、また付く",
+        P,
+        "                self._job_manager.set_jobs_enabled([job.id for job in jobs], enable)\n                self.let_go()\n",
+        "                self._job_manager.set_jobs_enabled([job.id for job in jobs], enable)\n",
+    ),
+    (
+        "全部外してから 1 つの四角を押すと、全部の印がまた付く",
+        P,
+        "                    self.let_go()\n                    self.selectionModel().setCurrentIndex(",
+        "                    self.selectionModel().setCurrentIndex(",
+    ),
+    (
+        "右クリックで印を外した行が、次に選ぶ行に混ざる",
+        P,
+        "action == enable_action)\n            self.let_go()\n",
+        "action == enable_action)\n",
+    ),
+    (
+        "ドラッグで動かした行が、次の行を動かすときに付いてくる",
+        P,
+        "            if event.isAccepted():  # 元の場所",
+        "            if False:  # 元の場所",
+    ),
+    (
+        "クリックした手が滑っただけで、選んだ行が外れる",
+        P,
+        "            if event.isAccepted():  # 元の場所",
+        "            if True:  # 元の場所",
     ),
     # --- 並べ替えの矢印 ---
     (

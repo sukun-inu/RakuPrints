@@ -67,7 +67,7 @@ class UserSettings:
             "pdf_auto_rotate": self.pdf_auto_rotate,
             "pdf_center": self.pdf_center,
             "pdf_warn_if_clip": self.pdf_warn_if_clip,
-            "pdf_printer_scale": self.pdf_printer_scale,
+            "pdf_printer_scale": dict(self.pdf_printer_scale),
             "language_mode": self.language_mode,
             "update_check_enabled": self.update_check_enabled,
             "auto_update_enabled": self.auto_update_enabled,
@@ -75,7 +75,7 @@ class UserSettings:
             "last_update_check": self.last_update_check,
             "newest_update_seen": self.newest_update_seen,
             "installing_update": self.installing_update,
-            "file_list_column_widths": self.file_list_column_widths,
+            "file_list_column_widths": list(self.file_list_column_widths),
             "preview_visible": self.preview_visible,
             "preview_zoom_mode": self.preview_zoom_mode,
             "preview_zoom_percent": self.preview_zoom_percent,
@@ -239,6 +239,10 @@ def _clean_rules(data: dict) -> dict:
     return rules
 
 
+# 2 つで 1 つの答えになる項目。片方だけを、ほかの窓の答えに重ねると、だれも選んでいないプリンターに出る。
+_WHERE_TO_PRINT = ("use_default_printer", "selected_printer")
+
+
 class AppContext(QtCore.QObject):
     settings_changed = QtCore.Signal()
     rules_changed = QtCore.Signal()
@@ -256,6 +260,7 @@ class AppContext(QtCore.QObject):
         self.log_path = self._log_dir / "app.log"
 
         self.settings = self._load_settings()
+        self._saved = self.settings.to_dict()  # ファイルにあるはずの内容
         self.rules = _clean_rules(self._load_rules())
 
     def _load_settings(self) -> UserSettings:
@@ -267,8 +272,20 @@ class AppContext(QtCore.QObject):
         return UserSettings()
 
     def save_settings(self) -> None:
+        """前に保存したあとで変わった項目だけを、いまのファイルに重ねる。
+
+        窓は 2 つ開ける。全部を書くと、前から開いたままの窓が、覚えている古い値で、あとの窓で決めたことを消してしまう
+        （更新を確認した日時は、だれも触らなくても、1 日に 1 度保存する）。
+        """
+        now = data = self.settings.to_dict()
+        with contextlib.suppress(Exception):  # まだ無いか、読めない。覚えているものを、全部書く
+            changed = {key: value for key, value in now.items() if value != self._saved[key]}
+            if changed.keys() & _WHERE_TO_PRINT:
+                changed |= {key: now[key] for key in _WHERE_TO_PRINT}
+            data = {**UserSettings.from_dict(_read_json(self.settings_path)).to_dict(), **changed}
         try:
-            _replace_file(self.settings_path, json.dumps(self.settings.to_dict(), indent=2))
+            _replace_file(self.settings_path, json.dumps(data, indent=2))
+            self._saved = now
         except Exception:
             logging.getLogger(__name__).exception("Could not save %s", self.settings_path)
         self.settings_changed.emit()

@@ -13,6 +13,7 @@ from app.backend.printer_utils import (
     get_default_printer_name,
     open_printer_properties,
     list_paper_sizes,
+    put_default_printer_back,
 )
 from app.backend.qt_print_utils import apply_qt_paper_size, select_printer
 from app.backend.pdf_options import resolve_pdf_options
@@ -36,6 +37,8 @@ from app.error_text import error_text
 from app.i18n import t, set_language, resolve_language
 
 _PRINTABLE = "*.pdf *.doc *.docx *.xls *.xlsx *.xlsm *.ppt *.pptx"
+# パソコンが切れるときに、送っている 1 件を待つ長さ。5 秒を超えると、Windows が、止まっているものとして扱う。
+_LAST_FILE_MS = 4000
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -217,6 +220,9 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _bind_signals(self) -> None:
+        app = QtWidgets.QApplication.instance()
+        app.commitDataRequest.connect(self._on_asked_to_close)
+        app.aboutToQuit.connect(self._on_quitting)
         self.file_list.files_dropped.connect(self._add)
         self.file_list.printer_requested.connect(self._on_job_printer_select)
         self.file_list.excel_sheets_requested.connect(self._on_excel_sheets_select)
@@ -255,6 +261,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._job_manager.jobs_changed.connect(self._update_status)
         self._job_manager.job_updated.connect(self._update_status)
+        self._job_manager.job_updated.connect(self.preview_panel.refresh_text)
         self._job_manager.jobs_changed.connect(self._update_selection_actions)
         self._job_manager.jobs_changed.connect(self._refresh_preview_selection)
         self._job_manager.jobs_changed.connect(self._refresh_printer_button)
@@ -464,7 +471,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._context.update_setting(selected_printer=selected)
             if not self._context.settings.use_default_printer:
                 self._job_manager.apply_rules()
-            self._refresh_paper_sizes()
+                self._drop_paper_the_printer_lacks()
 
     def _on_use_default_changed(self, use_default: bool) -> None:
         self._context.update_setting(use_default_printer=use_default)
@@ -473,8 +480,9 @@ class MainWindow(QtWidgets.QMainWindow):
             if not self._context.settings.selected_printer:
                 # 選ばずに閉じた。出し先が無いままだと、断りなく既定のプリンターから出る。元の「既定」に戻す。
                 self._context.update_setting(use_default_printer=True)
+                return
         self._job_manager.apply_rules()
-        self._refresh_paper_sizes()
+        self._drop_paper_the_printer_lacks()
 
     def _on_copies_changed(self, value: int) -> None:
         self._context.update_setting(copies=value)
@@ -493,7 +501,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._job_manager.apply_settings_to_jobs()
 
     def _on_excel_orientation_mode_changed(self, mode: str) -> None:
+        before = self._context.settings.excel_orientation_mode
         self._context.update_setting(excel_orientation_mode=mode)
+        if "auto" in (before, mode):  # 「確認してから」と「変更しない」は、どちらもファイルの向きで数える
+            self._job_manager.count_excel_again()
 
     def _on_pdf_auto_rotate_changed(self, enabled: bool) -> None:
         self._context.update_setting(pdf_auto_rotate=enabled)
@@ -616,6 +627,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 changed = True
         if changed:
             self._job_manager.jobs_changed.emit()
+            self.file_list.let_go()
 
     def _on_theme_changed(self, mode: str) -> None:
         self._context.update_setting(theme_mode=mode)
@@ -804,6 +816,7 @@ class MainWindow(QtWidgets.QMainWindow):
         selected, ok = PrinterSelectorDialog.get_printer(self, "")
         if ok:
             self._job_manager.set_jobs_printer(job_ids, selected)
+            self.file_list.let_go()
 
     def _on_print_selected_action(self) -> None:
         self._on_print_selected(self.file_list.selected_job_ids())
@@ -840,6 +853,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._start_executor(failed_jobs)
 
     def _start_executor(self, jobs) -> None:
+        self.file_list.let_go()
         self._executor = JobExecutor(self._context, self._job_manager, jobs)
         self._executor.job_status.connect(self._job_manager.set_job_status)
         self._executor.progress.connect(self._on_progress)
@@ -972,24 +986,23 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:
             self._printers = []
 
-    def _refresh_paper_sizes(self) -> None:
-        settings = self._context.settings
-        printer_name = self._get_default_printer_name() if settings.use_default_printer else settings.selected_printer
-        sizes = list_paper_sizes(printer_name) if printer_name else []
-        current = settings.paper_size
+    def _drop_paper_the_printer_lacks(self) -> None:
+        """プリンターを、この画面で替えたとき。そこに無い用紙のままだと、全部が「用紙サイズが違う」で失敗する。
+
+        Windows の既定が変わっただけのときは、消さない。ほかのアプリで印刷しただけで変わり、また戻る。戻ったときに、
+        決めてあった用紙が、何も言わずに消えている。
+        """
+        sizes, current = list_paper_sizes(self._current_printer_name()), self._context.settings.paper_size
         if sizes and current and not is_supported_name(current, sizes):
-            with QtCore.QSignalBlocker(self._context):
-                self._context.update_setting(paper_size="")
+            self._context.update_setting(paper_size="")
             self._job_manager.apply_settings_to_jobs()
-            current = ""
+
+    def _refresh_paper_sizes(self) -> None:
+        current = self._context.settings.paper_size
         # 印刷するときに指定できる用紙だけを出す。ほかを選んでも、何も言わずに違う紙に出てしまう。
-        sizes = [name for name in sizes if normalize_name(name)]
-        if sizes:
-            enabled = True
-            tooltip = ""
-        else:
-            enabled = False
-            tooltip = t("paper_size_unavailable")
+        sizes = [name for name in list_paper_sizes(self._current_printer_name()) if normalize_name(name)]
+        # 1 つも無いプリンターでも、用紙を決めてあれば、「プリンターの既定」には戻せるようにしておく。
+        enabled, tooltip = bool(sizes or current), "" if sizes else t("paper_size_unavailable")
         self.settings_panel.set_paper_sizes(sizes, current, enabled, tooltip)
         self._refresh_pdf_scale()
 
@@ -1043,12 +1056,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self._orientation_progress.setWindowTitle(t("title_checking"))
         self._orientation_progress.setCancelButton(None)
         self._orientation_progress.setWindowModality(QtCore.Qt.ApplicationModal)
+        # Esc で届くのは rejected だけ、× で届くのは canceled だけ。
         self._orientation_progress.rejected.connect(self._on_excel_orientation_cancelled)
+        self._orientation_progress.canceled.connect(self._on_excel_orientation_cancelled)
         self._orientation_progress.show()
         self._orientation_analyzer.start()
 
     def _on_excel_orientation_cancelled(self) -> None:
-        """調べている途中の Esc は「印刷をやめる」。覚えたままだと、調べ終わったところで急に刷り始める。"""
+        """調べている途中の Esc と × は「印刷をやめる」。覚えたままだと、調べ終わったところで急に刷り始める。"""
         self._pending_jobs = []
 
     def _on_excel_orientation_ready(self, results) -> None:
@@ -1063,25 +1078,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self._orientation_analyzer.wait()
             self._start_excel_orientation_analysis(excel_jobs)
             return
-        items = [
-            (
-                result.job_id,
-                result.file_name,
-                t(f"excel_orientation_{result.recommendation}"),
-                t(f"excel_orientation_why_{result.recommendation}"),
-            )
-            for result in results
-            if result.recommendation
-        ]
+        items = [(result.job_id, result.file_name, ", ".join(result.sheets)) for result in results if result.sheets]
+        selected_ids: list[str] = []
         if items:
             selected_ids, ok = ExcelOrientationDialog.get_selection(items, self)
             if not ok:
                 self._pending_jobs = []
                 return
-            pending_ids = {job.id for job in self._pending_jobs}
-            for job in self._job_manager.jobs():
-                if job.id in pending_ids and job.file_type == FileType.EXCEL:
-                    job.excel_auto_orientation = job.id in selected_ids
+        for job in excel_jobs:
+            job.excel_auto_orientation = job.id in selected_ids
         self._start_pending_jobs()
 
     def _on_excel_orientation_failed(self, message: str) -> None:
@@ -1102,8 +1107,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self._job_manager.reset_statuses_for([job.id for job in jobs])
         self._start_executor(jobs)
 
+    def _on_asked_to_close(self, session: QtGui.QSessionManager) -> None:
+        """Windows が「閉じてよいか」と聞いてきた。会社の配布ソフトが新しい版を入れに来たときと、パソコンを切るとき。
+
+        断らないと、Qt は、開いている窓を手前から閉じる。［印刷中］の窓を閉じるのは ［キャンセル］ と同じなので、残りの
+        紙が出ない。失敗の知らせも、だれも読まないうちに消えて、出ていない書類があることに気づけない。
+
+        ［キャンセル］を押したあとは、送っている 1 件だけなので、断らない（少し待つ。_on_quitting）。見えない Word や
+        Excel が何かを聞いて止まっていると、いつまでも「印刷中」で、パソコンを切るたびに止められる。
+        """
+        printing = self._is_printing() and not self._executor.cancel_requested
+        if self._pending_jobs or printing or self._telling_failure:
+            session.cancel()
+
+    def _on_quitting(self) -> None:
+        """印刷の途中でも、これで終わる（パソコンが切れるとき）。送っている 1 件だけは、終わるのを少し待つ。
+
+        Word と Excel は、印刷のあいだ、Windows の既定のプリンターを変えることがある。待っても終わらなければ、それだけは
+        戻す。戻さずに消えると、次に使うときも、そのままになる。
+        """
+        if self._is_printing():
+            self._executor.request_cancel()
+            if not self._executor.wait(_LAST_FILE_MS):
+                put_default_printer_back()
+
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
-        if self._executor and self._executor.isRunning():
+        if self._is_printing():
             QtWidgets.QMessageBox.information(
                 self,
                 t("title_print"),

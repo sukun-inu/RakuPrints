@@ -1,7 +1,7 @@
 ﻿# 本物のインストーラーで入れて、動かして、消すところまでの確かめ。CI（.github/workflows/build.yml）が毎回回す。
 #
 #   新規       入れる → 版 → 自己診断 → ふつうに起動して閉じる → 印刷 → アンインストール
-#   上書き更新 古い版を入れて設定を作る → 新しい版で上書き → 以下同じ（設定が残っていることも見る）
+#   上書き更新 古い版を入れて設定を作る → 開いたままにする → 新しい版で上書き → 以下同じ（設定が残っていることも見る）
 #
 # **なぜ要るか。** テストはソースを動かす。使う人が動かすのは、固めた exe をインストーラーで入れたもので、部品の
 # 入れ忘れ・古い版の残りかす・版のずれは、入れてみないと分からない。
@@ -18,6 +18,8 @@ param(
     [Parameter(Mandatory)][string]$ExpectedVersion,
     # 上書き更新を確かめるときの、古い版のインストーラー。
     [string]$UpgradeFrom = "",
+    # 古い版を「すべてのユーザー」に入れておく（管理者の権限で動かすこと。GitHub のパソコンは、はじめからそう）。
+    [switch]$ForEveryone,
     [string]$AppId = "{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}",
     [string]$InstallDir = "",
     # 渡すと、入れた exe で本当に印刷するテスト（e2e/）も回す。プリンターは scripts/ci/add-file-printer.ps1 が作る。
@@ -51,9 +53,12 @@ function Get-InstalledEntry {
     } | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ItemProperty -LiteralPath $_ } | Select-Object -First 1
 }
 
-function Install([string]$Path, [string]$Version) {
+# $For（/CURRENTUSER か /ALLUSERS）を言わなければ、前の版と同じ入れ方になる。ダブルクリックと、v0.3.3 の「今すぐ更新」も、
+# 何も言わずに始める。
+function Install([string]$Path, [string]$Version, [string]$For = "") {
     $log = Join-Path $Work "install-$Version.log"
-    $arguments = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/NOICONS", "/LOG=`"$log`"")
+    $arguments = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOICONS", "/LOG=`"$log`"")
+    if ($For) { $arguments += $For }
     if ($InstallDir) { $arguments += "/DIR=`"$InstallDir`"" }
     $code = Invoke-Program $Path $arguments 300
     if ($code -ne 0) {
@@ -66,6 +71,21 @@ function Install([string]$Path, [string]$Version) {
     return (Join-Path $entry.InstallLocation "RakuPrint.exe")
 }
 
+function Open-App([string]$File) {
+    $app = Start-Process -FilePath $File -PassThru
+    $null = $app.Handle
+    $deadline = (Get-Date).AddSeconds(90)
+    # 題名で見分ける。起動に失敗したときのエラーの窓も、窓には違いない。
+    # v0.3.3 までは、本当の窓より先に、題名のない小さな窓も一瞬出る（題名を聞くと、exe の名前が返る）。
+    do {
+        Start-Sleep -Milliseconds 500
+        $app.Refresh()
+        Assert (-not $app.HasExited) "the app ended by itself (exit code $($app.ExitCode))"
+        Assert ((Get-Date) -lt $deadline) "the app did not open normally within 90 seconds; its window says: '$($app.MainWindowTitle)'"
+    } until ($app.MainWindowTitle -in "らーく印刷", "Raku Print")
+    return $app
+}
+
 Assert ($null -eq (Get-InstalledEntry)) "RakuPrint is already installed on this PC; not touching it (see the top of this script)"
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
 
@@ -76,14 +96,27 @@ $settings = Join-Path $env:LOCALAPPDATA "RakuPrint\config\user_settings.json"
 if ($UpgradeFrom) {
     $old = (Resolve-Path -LiteralPath $UpgradeFrom).Path
     Assert ((Split-Path -Leaf $old) -match "_(\d+\.\d+\.\d+)\.exe$") "cannot read the version from $old"
-    Step "Install the old version ($($Matches[1])) and save settings"
-    $null = Install $old $Matches[1]
+    $mode = if ($ForEveryone) { "/ALLUSERS" } else { "/CURRENTUSER" }
+    Step "Install the old version ($($Matches[1]), $mode), save settings and leave it open"
+    $oldExe = Install $old $Matches[1] $mode
     New-Item -ItemType Directory (Split-Path -Parent $settings) | Out-Null
-    [IO.File]::WriteAllText($settings, '{"copies": 7, "language_mode": "en", "update_check_enabled": false}')
+    # 言語は書かない。v0.1.0 は、"system" でないと、起動の途中で自分を呼び続ける（v0.1.2 で直っている）。
+    [IO.File]::WriteAllText($settings, '{"copies": 7, "theme_mode": "dark", "update_check_enabled": false}')
+    # 使う人は、開いたまま上書きする（会社のネットワークで「今すぐ更新」が通らず、ブラウザーで落としたときなど）。
+    # 更新の確認は、上の設定で切ってある。つながらない先も教えておくのは、念のため。
+    $env:HTTPS_PROXY = "http://127.0.0.1:9"
+    $oldApp = Open-App $oldExe
+    $env:HTTPS_PROXY = $null
 }
 
 Step "Install $ExpectedVersion"
 $exe = Install $Installer $ExpectedVersion
+if ($UpgradeFrom) {
+    Assert ($oldApp.WaitForExit(30000)) "the old version is still open"
+    # 入れ方を取り違えると、前の版の横に、2 つ目が入る。
+    Assert ($exe -eq $oldExe) "the new version went to $exe, but the old one is $oldExe"
+    Write-Host "  the old version closed, and the new one took its place: $exe"
+}
 $productVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Trim()
 Assert ($productVersion -eq $ExpectedVersion) "the exe says it is $productVersion, expected $ExpectedVersion"
 # 中身は、この版のフォルダーだけ。前の版のものが残ると、更新のたびに 160 MB ずつ増える。
@@ -105,15 +138,7 @@ Assert $report.frozen "the self-check did not run in the packaged exe"
 Assert ($report.version -eq $ExpectedVersion) "the app says it is $($report.version), expected $ExpectedVersion"
 
 function Open-AndClose([int]$Seconds) {
-    $app = Start-Process -FilePath $exe -PassThru
-    $null = $app.Handle
-    $deadline = (Get-Date).AddSeconds(90)
-    do {
-        Start-Sleep -Milliseconds 500
-        $app.Refresh()
-        Assert (-not $app.HasExited) "the app ended by itself (exit code $($app.ExitCode))"
-        Assert ((Get-Date) -lt $deadline) "the app showed no window within 90 seconds"
-    } until ($app.MainWindowHandle -ne 0)
+    $app = Open-App $exe
     # 更新の確認（起動の 0.6 秒あと）などが動き出したあとも、生きていること。
     Start-Sleep -Seconds $Seconds
     $app.Refresh()
@@ -143,7 +168,7 @@ finally {
 }
 if ($UpgradeFrom) {
     $kept = [IO.File]::ReadAllText($settings) | ConvertFrom-Json
-    Assert ($kept.copies -eq 7 -and $kept.language_mode -eq "en") "the settings of the old version were lost"
+    Assert ($kept.copies -eq 7 -and $kept.theme_mode -eq "dark") "the settings of the old version were lost"
     Write-Host "  the settings of the old version are still there"
 }
 

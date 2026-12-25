@@ -268,6 +268,54 @@ class UpdateSettingTest(AppTestCase):
         self.assertIn("rules.json", logged.output[1])
 
 
+class TwoWindowsTest(AppTestCase):
+    """窓は 2 つ開ける。前から開いたままの窓は、あとの窓で決めたことを知らない。"""
+
+    def test_a_window_left_open_does_not_bring_the_old_settings_back(self):
+        """更新を確認した日時は、だれも触らなくても、毎日保存される。翌朝、前のプリンターから、前の部数で出る。"""
+        self.context.update_setting(selected_printer="前の複合機", copies=1)
+        AppContext().update_setting(selected_printer="新しい複合機", copies=3)
+        self.context.update_setting(last_update_check="2026-12-25T00:00:00Z")
+        settings = AppContext().settings
+        self.assertEqual((settings.selected_printer, settings.copies), ("新しい複合機", 3))
+        self.assertEqual(settings.last_update_check, "2026-12-25T00:00:00Z")
+
+    def test_the_printer_and_the_choice_to_use_it_stay_together(self):
+        """片方だけが重なると、だれも選んでいない組になって、選んだものと違うプリンターに出る。"""
+        for change in ({"selected_printer": "カラー機"}, {"use_default_printer": False}):
+            with self.subTest(change=change):
+                before = {"use_default_printer": "use_default_printer" in change, "selected_printer": "前の複合機"}
+                self.context.update_setting(**before)
+                AppContext().update_setting(use_default_printer=True, selected_printer="伝票", copies=3)
+                self.context.update_setting(**change)
+                saved = AppContext().settings
+                wanted = self.context.settings
+                self.assertEqual(
+                    (saved.use_default_printer, saved.selected_printer, saved.copies),
+                    (False, wanted.selected_printer, 3),
+                )
+
+    def test_a_change_that_could_not_be_saved_goes_with_the_next_one(self):
+        """ウイルス対策がつかんでいて書けなかった変更を忘れると、次に開いたとき、それだけが元に戻っている。"""
+        self.context.update_setting(copies=1, theme_mode="light")
+        full = mock.patch.object(app_context, "_replace_file", side_effect=PermissionError("使用中です"))
+        with full, self.assertLogs("app.app_context", "ERROR"):
+            self.context.update_setting(copies=4)
+        self.context.update_setting(theme_mode="dark")
+        settings = AppContext().settings
+        self.assertEqual((settings.copies, settings.theme_mode), (4, "dark"))
+
+    def test_a_change_inside_a_setting_is_seen_as_a_change(self):
+        """プリンターごとの倍率は、1 つの項目の中に並んでいる。中だけが変わっても、保存から漏れない。"""
+        self.context.update_setting(pdf_printer_scale={"伝票": 90}, file_list_column_widths=[40])
+        self.context.settings.pdf_printer_scale["帳票"] = 80
+        self.context.settings.file_list_column_widths.append(200)
+        self.context.save_settings()
+        settings = AppContext().settings
+        self.assertEqual(settings.pdf_printer_scale, {"伝票": 90, "帳票": 80})
+        self.assertEqual(settings.file_list_column_widths, [40, 200])
+
+
 class RulesFileTest(AppTestCase):
     def test_the_first_launch_has_a_row_for_every_supported_kind(self):
         """行が無い種類は、利用者がプリンターを割り当てる場所が画面に出ない。"""

@@ -24,6 +24,21 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
   - `office.users_presentations = 1`: 利用者が資料を開いている
   - `office.users_powerpoint = True`: 利用者の窓は出ているが、資料は無い（起動したばかりや、保護ビュー）
   - `office.other_presentations = 1`: このアプリの別の仕事（ページ数・プレビュー）が、窓を出さずに資料を開いている
+- エクスプローラーから開いた書類は、もう動いている Excel や Word の中で開く。`office.opened_by_the_user[path] = "書類"`
+  （か "保護ビュー"）で、このアプリが path を開いている間に、利用者の書類がその Office に入ってきて、窓が出る。それごと
+  終わらせたり、確認の窓を止めたまま渡したりしていないかは、テストが終わるときに必ず確かめる
+- 利用者がセルに打っているあいだ、Excel は、何を頼んでも断る（これも Microsoft の説明）。Word も、窓を出して返事を
+  待っているあいだは、同じ。`app.answers = iter([False] * 3)` で、次の 3 回を断る。文書の `typing_after` に書くと、その
+  文書を閉じた直後からになる。聞き直すあいだの時計は偽物で、待った秒数が `office.waited` に残る
+- Excel は、プリンターを自分の書き方（「名前 on Ne01:」）で答える。番号は、Windows が利用者ごとに付けたもので、
+  プリンターのポート（USB001 など）とは違う。ほかの書き方を受け取るかは、PC によって違う（`refused_printers`）
+- Excel は、「ページ レイアウト」の表示で保存したブックの、前に出ていないシートを、書いてあっても 0 枚と答える
+  （国の様式で確かめた）。`Sheet(pages=0, in_front=4)` と書く。前に出すと、そのシートのマクロが動く。印刷の前に動く
+  マクロは「前に出ているシート」に書くことがあるので、刷った瞬間に前にあったものを `Printout.front` に残す
+- 印刷範囲を A:N のように列ごと選ぶと、Excel は、いちばん下の行までの高さを答える。1:300 のように行ごと選ぶと、
+  いちばん右の列までの幅を答える（どちらも国の様式で確かめた）。`Sheet(print_area=(幅, WHOLE_COLUMN))`、
+  `Sheet(print_area=(WHOLE_ROW, 高さ))` と書く
+- Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
 - `win32print` に `DC_PAPERNAMES` は無く（あるのは win32con）、`DeviceCapabilities` はポートに None を受け取らない
@@ -31,13 +46,17 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from types import ModuleType, SimpleNamespace
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
+import win32event
+
+from app.backend import office_utils, printer_utils
 from app.model.print_job import DuplexMode, FileType, PrintJob
 from tests.support import AppTestCase
 
@@ -67,8 +86,22 @@ WORD_CONSTANTS = {
 }
 
 
+ROWS, COLUMNS = 1_048_576, 16_384  # 1 枚のシートの、いちばん下の行と、いちばん右の列
+WHOLE_COLUMN, WHOLE_ROW = ROWS * 17.25, COLUMNS * 54.0  # そこまでの高さと幅（ポイント）
+
+
 class ComError(Exception):
     """pywintypes.com_error の代わり（COM が断ったときに飛んでくるもの）。"""
+
+    hresult = -2147352567  # DISP_E_EXCEPTION（頼みは届いたが、中でエラーになった）
+
+
+class Refused(ComError):
+    """中身も見ずに断られた。はじめの番号は RPC_E_CALL_REJECTED。"""
+
+    def __init__(self, hresult: int = -2147418111) -> None:
+        super().__init__("呼び出し先が呼び出しを拒否しました。")
+        self.hresult = hresult
 
 
 @dataclass(frozen=True)
@@ -81,6 +114,7 @@ class Printout:
     printer: str
     setup: dict[str, Any] = field(default_factory=dict)
     background: bool = False
+    front: str = ""  # 前に出ていたシート（Excel だけ）
 
 
 class FakeWin32Print:
@@ -90,6 +124,7 @@ class FakeWin32Print:
     def __init__(self, log: list[str]) -> None:
         self._log = log
         self.ports = {USUAL: "USB001", SLIPS: "LPT1:, LPT2:"}
+        self.without_number: set[str] = set()
         self.default = USUAL
         self.papers: dict[str, list[str]] = {}
         self.refused_as_default: set[str] = set()
@@ -104,6 +139,16 @@ class FakeWin32Print:
             for name in self.ports
             if flags & (shared if name.startswith("\\\\") else local)
         ]
+
+    def number(self, name: str) -> str:
+        """Windows が付けた番号。Excel は、これで呼ぶ。"""
+        return f"Ne{list(self.ports).index(name):02}:" if name in {*self.ports} - self.without_number else ""
+
+    def GetProfileVal(self, section: str, name: str, default: str) -> str:
+        """これだけは win32api のもの。"""
+        if section != "Devices":
+            raise ComError("聞いている所が違います")
+        return f"winspool,{self.number(name)}" if self.number(name) else default
 
     def GetDefaultPrinter(self) -> str:
         if not self.default:
@@ -148,8 +193,10 @@ class PageSetup:
         self.__dict__.update({name: value for name, value in values.items() if name not in set(unreadable)})
         self.__dict__["_refuse"] = set(refuse)
         self.__dict__["_unreadable"] = set(unreadable)
+        self.__dict__["_written"] = []  # 書かれた名前。本物では、向きを 1 度変えるのに 0.5 秒かかる
 
     def __setattr__(self, name: str, value: Any) -> None:
+        self._written.append(name)
         if name in self._refuse:
             raise ComError(f"{name} を設定できません")
         if name.endswith("Margin") and not 0 <= value <= 1584:
@@ -175,26 +222,41 @@ class OfficeFile:
     is_open = False
     read_only = False
     closed_with: Any = None  # Close に渡された「保存するか」
+    typing_after: Iterable[bool] = ()  # 閉じた直後に、利用者が打ち始める。頼みごとに、答えるか
 
     def _close(self, save_changes: Any) -> None:
         self.closed_with = save_changes
         self.is_open = False
         self.app.office.log.append("Close")
+        self.app.answers = iter(self.typing_after)
         if self.close_error is not None:
             raise self.close_error
 
-    def _print(self, part: str, copies: int, setup: dict[str, Any], background: bool = False) -> None:
+    def _print(self, part: str, copies: int, setup: dict[str, Any], background: bool = False, front: str = "") -> None:
         office = self.app.office
         office.log.append(f"PrintOut {part}".rstrip())
         if self.print_error is not None:
             raise self.print_error
-        office.printouts.append(Printout(self.path, part, copies, self.app.effective_printer(), setup, background))
+        printer = self.app.effective_printer()
+        office.printouts.append(Printout(self.path, part, copies, printer, setup, background, front))
+
+
+class Count:
+    """ページや改ページの数。（縦向きのとき, 横向きのとき）の組なら、聞かれたときの向きで答える。"""
+
+    def __init__(self, setup: PageSetup, answer: int | tuple[int, int]) -> None:
+        self._setup, self._answer = setup, answer
+
+    @property
+    def Count(self) -> int:
+        return self._answer if isinstance(self._answer, int) else self._answer[self._setup.Orientation - 1]
 
 
 class Sheet:
     """`size` は使っている範囲の幅と高さ。`print_area` は、印刷範囲を決めてあるときの、その幅と高さ。
 
-    `pages` が None なら Pages に答えず、`breaks`（横・縦の改ページ）だけ。
+    `pages` が None なら Pages に答えず、`breaks`（横・縦の改ページ）だけ。どの数も、`Count` に書いた組にできる。
+    `in_front` は、前に出したあとで答えるページの数。`landscape` は、横向きで保存してあるシート。
     """
 
     VISIBLE, HIDDEN = -1, 0  # xlSheetVisible, xlSheetHidden
@@ -203,13 +265,15 @@ class Sheet:
         self,
         name: str,
         size: tuple[float, float] = (100, 200),
-        pages: int | None = 1,
-        breaks: tuple[int, int] | None = None,
+        pages: int | tuple[int, int] | None = 1,
+        breaks: tuple[int | tuple[int, int], int | tuple[int, int]] | None = None,
         paper: int = EXCEL_CONSTANTS["xlPaperA4"],
         refuse: Iterable[str] = (),
         unreadable: Iterable[str] = (),
         print_area: tuple[float, float] | None = None,
         hidden: bool = False,
+        landscape: bool = False,
+        in_front: int | tuple[int, int] | None = None,
     ) -> None:
         self.Name = name
         self.Visible = self.HIDDEN if hidden else self.VISIBLE
@@ -219,25 +283,40 @@ class Sheet:
             refuse,
             unreadable,
             PaperSize=paper,
-            Orientation=1,
+            Orientation=2 if landscape else 1,
             CenterHorizontally=False,
             CenterVertically=False,
             PrintArea="$A$1:$H$50" if print_area else "",
         )
         if pages is not None:
-            self.PageSetup.Pages = SimpleNamespace(Count=pages)
+            self.PageSetup.Pages = Count(self.PageSetup, pages)
         if breaks is not None:
-            self.HPageBreaks = SimpleNamespace(Count=breaks[0])
-            self.VPageBreaks = SimpleNamespace(Count=breaks[1])
+            self.HPageBreaks, self.VPageBreaks = (Count(self.PageSetup, answer) for answer in breaks)
+        self._in_front = in_front
+        self.Rows, self.Columns = SimpleNamespace(Count=ROWS), SimpleNamespace(Count=COLUMNS)
         self.book: Workbook | None = None
+
+    @property
+    def Application(self) -> FakeApp:
+        return self.book.app
+
+    def Activate(self) -> None:
+        if self.Application.EnableEvents:
+            self.Application.office.problems.append("シートのマクロを動かした（窓を出されると、返事を待って固まる）")
+        self.Application.office.log.append(f"Activate {self.Name}")
+        if self._in_front is not None:
+            self.PageSetup.Pages = Count(self.PageSetup, self._in_front)
+        self.book.ActiveSheet = self
 
     def Range(self, address: str) -> SimpleNamespace:
         if not address or address != self.PageSetup.PrintArea:
             raise ComError(f"{address} という範囲はありません")
-        return SimpleNamespace(Width=self._print_area[0], Height=self._print_area[1])
+        width, height = self._print_area
+        rows, columns = SimpleNamespace(Count=round(height / 17.25)), SimpleNamespace(Count=round(width / 54))
+        return SimpleNamespace(Width=width, Height=height, Rows=rows, Columns=columns)
 
     def PrintOut(self, Copies: int = 1) -> None:
-        self.book._print(self.Name, Copies, self.PageSetup.snapshot())
+        self.book._print(self.Name, Copies, self.PageSetup.snapshot(), front=self.book.ActiveSheet.Name)
 
 
 class Worksheets:
@@ -265,13 +344,14 @@ class Workbook(OfficeFile):
         self._charts = tuple(charts)
         self.Charts = SimpleNamespace(Count=len(self._charts))
         self.print_error = print_error
+        self.ActiveSheet = next(iter(sheets), None)
         for sheet in sheets:
             sheet.book = self
 
     def PrintOut(self, Copies: int = 1) -> None:
         for sheet in self.Worksheets:
             if sheet.Visible == Sheet.VISIBLE:
-                self._print(sheet.Name, Copies, sheet.PageSetup.snapshot())
+                self._print(sheet.Name, Copies, sheet.PageSetup.snapshot(), front=self.ActiveSheet.Name)
         for name in self._charts:
             self._print(name, Copies, {})
 
@@ -309,6 +389,10 @@ class Presentation(OfficeFile):
         self.with_window: Any = True
         self.print_error = print_error
 
+    @property
+    def Windows(self) -> SimpleNamespace:
+        return SimpleNamespace(Count=1 if self.with_window else 0)
+
     def PrintOut(self, Copies: int = 1) -> None:
         if self.PrintOptions.ActivePrinter:
             self.app.printer = self.PrintOptions.ActivePrinter
@@ -317,6 +401,18 @@ class Presentation(OfficeFile):
     # PowerPoint の Close は「保存するか」を受け取らない（渡すと落ちる）。
     def Close(self) -> None:
         self._close(False)
+
+
+class UsersPresentation:
+    """利用者が窓で開いている資料。触ってよいのは、窓があるかを見るところまで。"""
+
+    def __init__(self, office: FakeOffice) -> None:
+        self._office = office
+        self.Windows = SimpleNamespace(Count=1)
+
+    def __getattr__(self, name: str) -> Any:
+        self._office.problems.append(f"利用者が開いている資料に触った: {name}")
+        raise ComError(name)
 
 
 class FakeApp:
@@ -332,13 +428,11 @@ class FakeApp:
         self.DisplayAlerts: Any = self.ALERTS_ON
         self.printer = ""
         self.running = True
+        self.guests: list[str] = []  # 利用者が開いて、ここに入ってきたもの
 
     def effective_printer(self) -> str:
         """この瞬間に印刷したら出てくるプリンター。何も選んでいなければ、Windows の「いつものプリンター」。"""
-        ports = self.office.win32print.ports
-        return (
-            self.printer if self.printer in ports else self.printer.split(" on ")[0]
-        ) or self.office.win32print.default
+        return self.printer or self.office.win32print.default
 
     def choose(self, name: str) -> None:
         if name in self.office.refused_printers:
@@ -353,16 +447,23 @@ class FakeApp:
             office.problems.append("Office の画面が利用者に見えたまま、ファイルを開いた")
         if self.DisplayAlerts not in self.ALERTS_OFF:
             office.problems.append("Office の確認の窓を止めずに、ファイルを開いた（見えない窓の返事を待って固まる）")
-        found = office.files.get(path, ComError(f"{path} が見つかりません。"))
+        found = office.files.get(path) or office.copies.get(PureWindowsPath(path).name)
+        found = found or ComError(f"{path} が見つかりません。")
         if isinstance(found, Exception):
             raise found
         found.app, found.path, found.is_open, found.read_only = self, path, True, read_only
         office.opened.append(found)
+        office.while_opening.get(path, lambda: None)()
+        if path in office.opened_by_the_user:
+            self.guests.append(office.opened_by_the_user[path])
+            self.Visible = True
         return found
 
     def Quit(self) -> None:
         if any(file.is_open and file.app is self for file in self.office.opened):
             self.office.problems.append("文書を開いたまま Office を終わらせた")
+        if self.guests:
+            self.office.problems.append("利用者があとから開いた書類ごと、Office を終わらせた")
         self.running = False
         self.office.log.append("Quit")
         if self.office.quit_error is not None:
@@ -387,20 +488,90 @@ class CrashedApp(FakeApp):
         raise ComError("RPC サーバーを利用できません。")
 
 
-class ExcelApp(FakeApp):
-    ActivePrinter = property(FakeApp.effective_printer, FakeApp.choose)
+class SeparateApp(FakeApp):
+    """Excel と Word。DispatchEx のたびに、新しく起動する。利用者の書類は、あとから入ってくることがある。"""
+
+    answers: Iterator[bool] = iter(())  # 呼ばれるたびに、答えるか。尽きたら、いつも答える
+    refusal: Exception = Refused()
+
+    def _ask(self, name: str) -> None:
+        is_com = name[0].isupper() and not name.isupper()  # Visible や Quit。偽物だけのもの（ALERTS_ON など）は違う
+        if is_com and not next(self.answers, True):
+            self.office.log.append(f"Refused {name}")
+            raise self.refusal
+
+    def __getattribute__(self, name: str) -> Any:
+        if name != "_ask":
+            self._ask(name)
+        return super().__getattribute__(name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self._ask(name)
+        super().__setattr__(name, value)
+
+    @property
+    def in_use_elsewhere(self) -> bool:
+        return bool(self.guests)
+
+    def count(self) -> int:
+        return sum(file.is_open and file.app is self for file in self.office.opened) + self.guests.count("書類")
+
+    @property
+    def ProtectedViewWindows(self) -> SimpleNamespace:
+        return SimpleNamespace(Count=self.guests.count("保護ビュー"))
+
+
+class ExcelApp(SeparateApp):
+    def __init__(self, office: FakeOffice) -> None:
+        super().__init__(office)
+        self.printer = office.printer_excel_starts_with
+
+    def active_printer(self) -> str:
+        name = self.effective_printer()
+        return f"{name} on {self.office.win32print.number(name)}"
+
+    def choose(self, name: str) -> None:
+        windows = self.office.win32print
+        for printer, ports in windows.ports.items():
+            if name in (printer, *(f"{printer} on {end}" for end in (windows.number(printer), ports.split(",")[0]))):
+                super().choose(name)
+                self.printer = printer
+                return
+        raise ComError("ActivePrinter プロパティを設定できません。")
+
+    ActivePrinter = property(active_printer, choose)
+
+    @staticmethod
+    def Intersect(first: SimpleNamespace, second: SimpleNamespace) -> SimpleNamespace:
+        """重なるところ。どちらも、左上から始まっていることにする。"""
+        return SimpleNamespace(Width=min(first.Width, second.Width), Height=min(first.Height, second.Height))
+
+    UserControl = False  # このままだと、手を放したときに終わる
+    EnableEvents = True  # False だと、ブックやシートのマクロが、ひとりでに動かない
 
     @property
     def Workbooks(self) -> SimpleNamespace:
-        return SimpleNamespace(Open=lambda Filename, ReadOnly=False: self._open(Filename, ReadOnly))
+        return SimpleNamespace(
+            Open=lambda Filename, ReadOnly=False: self._open(Filename, ReadOnly),
+            Count=self.count(),
+        )
 
 
-class WordApp(FakeApp):
-    ActivePrinter = property(FakeApp.effective_printer, FakeApp.choose)
+class WordApp(SeparateApp):
+    UserControl = property(lambda self: bool(self.Visible))  # 書き換えられない
+
+    def choose(self, name: str) -> None:
+        super().choose(name)
+        self.office.win32print.default = name
+
+    ActivePrinter = property(FakeApp.effective_printer, choose)
 
     @property
     def Documents(self) -> SimpleNamespace:
-        return SimpleNamespace(Open=lambda FileName, ReadOnly=False: self._open(FileName, ReadOnly))
+        return SimpleNamespace(
+            Open=lambda FileName, ReadOnly=False: self._open(FileName, ReadOnly),
+            Count=self.count(),
+        )
 
     @property
     def BackgroundPrintingStatus(self) -> int:
@@ -434,6 +605,9 @@ class PowerPointApp(FakeApp):
     @property
     def Presentations(self) -> SimpleNamespace:
         def open_(FileName: str, ReadOnly: Any = False, Untitled: Any = False, WithWindow: Any = True) -> Any:
+            if FileName in self.office.users_slides:  # Microsoft 365（2508 から）は、2 つ目を開かない
+                self.office.log.append(f"Open {FileName}")
+                return UsersPresentation(self.office)
             presentation = self._open(FileName, ReadOnly)
             presentation.with_window = WithWindow
             return presentation
@@ -454,19 +628,33 @@ class FakeOffice:
         self.log: list[str] = []
         self.problems: list[str] = []
         self.files: dict[str, OfficeFile | Exception] = {}
+        self.copies: dict[str, OfficeFile] = {}  # アプリが作って開く写しの中身。場所は決まらないので、名前で引く
         self.opened: list[Any] = []
         self.printouts: list[Printout] = []
         self.apps: list[Any] = []
         self.not_installed: set[str] = set()
         self.refused_printers: set[str] = set()
+        self.printer_excel_starts_with = ""  # 起きたときから選んであるもの。空なら、Windows の既定
         self.users_presentations = 0  # 利用者が自分で開いている資料の数
+        self.users_slides: set[str] = set()  # そのうち、開くと、利用者の開いているものがそのまま返ってくるファイル
         self.users_powerpoint = False  # 資料は無くても、利用者の PowerPoint の窓が出ている
         self.other_presentations = 0  # このアプリの別の仕事が、窓を出さずに開いている資料の数
+        self.opened_by_the_user: dict[str, str] = {}  # このファイルを開いている間に、利用者が開いたもの
+        self.while_opening: dict[str, Callable[[], None]] = {}  # このファイルを開いている間に、ほかで起きること
         self.quit_error: Exception | None = None  # 終わりはするが、エラーも返す
         self.background: Iterator[int] = iter(())  # Word の「裏で印刷中の数」。尽きたら 0
+        self.waited = 0.0  # 断られて、聞き直すまでに待った秒数
         self.constants = SimpleNamespace()
         self.win32print = FakeWin32Print(self.log)
         self._com_users: dict[int, int] = {}
+
+    def wait(self, seconds: float) -> None:
+        if seconds <= 0:
+            self.problems.append("休まずに聞き続けた（CPU を使い切る）")
+        self.waited += seconds or 1
+        if self.waited > 1000:
+            self.problems.append("いつまでも待っている")
+            raise ComError("テストを終わらせる")
 
     def generate_constants(self) -> None:
         """makepy を動かしたことのある PC にする（xlPaperA4 などの名前が引ける）。"""
@@ -507,6 +695,12 @@ class FakeOffice:
                 found.append(f"終わっていない: {type(app).__name__}")
             elif app.running and app.DisplayAlerts != app.ALERTS_ON:
                 found.append(f"確認の窓を止めたまま、返した: {type(app).__name__}")
+            elif app.running and app.guests and not app.UserControl:
+                found.append(f"手を放すと、利用者の書類ごと終わる: {type(app).__name__}")
+            elif app.running and not getattr(app, "EnableEvents", True):
+                found.append(f"マクロを止めたまま、返した: {type(app).__name__}")
+            elif app.running and app.guests and app.effective_printer() != self.win32print.default:
+                found.append(f"この印刷のプリンターを選んだまま、渡した: {type(app).__name__}")
         found += ["CoInitialize と CoUninitialize の数が合わない"] if any(self._com_users.values()) else []
         found += [f"閉じていないプリンター: {name}" for name in self.win32print.open_handles]
         return found
@@ -527,10 +721,24 @@ class OfficeTestCase(AppTestCase):
         self.replace_module("win32com", package)
         self.replace_module("win32com.client", client)
         self.replace_module("win32print", self.office.win32print)
+        self.patch(office_utils, "time", SimpleNamespace(monotonic=lambda: self.office.waited, sleep=self.office.wait))
+        self.patch(printer_utils, "win32api", SimpleNamespace(GetProfileVal=self.office.win32print.GetProfileVal))
+        # 同じ PC で並んで動くほかのテストや、本物のらーく印刷と、順番を待ち合わない。
+        self.patch(printer_utils, "_LENT_MUTEX", f"RakuPrintTest-{os.getpid()}")
+        self.patch(printer_utils, "_LENT_NOTE", f"RakuPrintTestNote-{os.getpid()}")
+        self.patch(printer_utils, "_given_up", None)
 
     def tearDown(self) -> None:
         self.assertEqual(self.office.leftovers(), [])
         super().tearDown()
+
+    def log_the_turns(self) -> None:
+        """既定のプリンターを借りる順番を、取ったときと、渡したときも、`office.log` に書く。"""
+        for name in ("WaitForSingleObject", "ReleaseMutex"):
+            real = getattr(win32event, name)
+            self.patch(
+                win32event, name, lambda *args, name=name, real=real: self.office.log.append(name) or real(*args)
+            )
 
     def replace_module(self, name: str, module: Any) -> None:
         """`import name` で得られるものを差し替える。None を渡すと「入っていない」になる。

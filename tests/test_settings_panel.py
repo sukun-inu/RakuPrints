@@ -185,13 +185,16 @@ class SettingsPanelTest(SettingsPanelTestCase):
         """新しい版の設定ファイルを古い版で読んでも、空欄の選択肢にならない。"""
         unknown = {name: "知らない" for name in ("duplex", "theme_mode", "excel_orientation_mode", "pdf_scale_mode")}
         self.panel.set_settings(**{**SETTINGS, **unknown, "language_mode": "xx"})
-        self.panel.set_paper_sizes(["A4"], "A3", True)
         self.assertEqual(self.panel.duplex_combo.currentData(), "しない")
         self.assertEqual(self.panel.theme_combo.currentData(), "system")
         self.assertEqual(self.panel.excel_orientation_combo.currentData(), "auto")
         self.assertEqual(self.panel.pdf_scale_mode_combo.currentData(), "auto")
         self.assertEqual(self.panel.language_combo.currentData(), "system")
-        self.assertEqual(self.panel.paper_combo.currentData(), "")
+
+    def test_the_paper_in_effect_is_shown_even_if_the_printer_does_not_have_it(self):
+        """「プリンターの既定」と見せておいて A3 のまま印刷すると、なぜ断られるのか、画面のどこにも無い。"""
+        self.panel.set_paper_sizes(["A4"], "A3", True)
+        self.assertEqual(self.panel.paper_combo.currentData(), "A3")
 
     def test_the_printer_in_use_can_be_read(self):
         """印刷する前に、今どこへ出るのかが読める。既定のプリンターを使う間は、選ぶボタンは押せない。"""

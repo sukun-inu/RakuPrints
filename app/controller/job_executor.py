@@ -42,11 +42,11 @@ class JobExecutor(QtCore.QThread):
         self._context = context
         self._job_manager = job_manager
         self._jobs_override = list(jobs_override) if jobs_override is not None else None
-        self._cancel_requested = False
+        self.cancel_requested = False
         self._logger = logging.getLogger(__name__)
 
     def request_cancel(self) -> None:
-        self._cancel_requested = True
+        self.cancel_requested = True
 
     def run(self) -> None:
         jobs = (
@@ -59,7 +59,7 @@ class JobExecutor(QtCore.QThread):
         cancelled = False
 
         for job in jobs:
-            if self._cancel_requested:
+            if self.cancel_requested:
                 cancelled = True
                 self._mark_remaining_as_cancelled(job, jobs)
                 break
@@ -96,7 +96,7 @@ class JobExecutor(QtCore.QThread):
     def _resolve_backend(self, job: PrintJob):
         if job.file_type == FileType.PDF:
             backend = PdfBackend(self._context)
-            backend.should_stop = lambda: self._cancel_requested
+            backend.should_stop = lambda: self.cancel_requested
             return backend
         if job.file_type == FileType.WORD:
             return WordBackend(self._context)

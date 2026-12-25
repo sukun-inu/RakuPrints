@@ -4,15 +4,24 @@ import gc
 import time
 
 from app.app_context import AppContext
+from app.backend.office_utils import quit_office
 from app.backend.paper_utils import is_supported_name, normalize_name
-from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
+from app.backend.printer_utils import (
+    default_printer_lent_to,
+    get_default_printer_name,
+    list_paper_sizes,
+    put_default_printer_back,
+    remember_usual_printer,
+)
 from app.i18n import t
 from app.model.print_job import PrintJob
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
-    if job.printer_name:
-        return job.printer_name
+    return job.printer_name or _usual_printer()
+
+
+def _usual_printer() -> str:
     try:
         return get_default_printer_name()
     except Exception:
@@ -35,6 +44,10 @@ class WordBackend:
         self._context = context
 
     def print(self, job: PrintJob) -> None:
+        with default_printer_lent_to(job.printer_name):  # Word で選ぶと、Windows の既定のプリンターまで変わる
+            self._print(job)
+
+    def _print(self, job: PrintJob) -> None:
         try:
             import pythoncom  # type: ignore
             import win32com.client  # type: ignore
@@ -53,6 +66,7 @@ class WordBackend:
             printer_name = _resolve_printer_name(job)
             _assert_printer_paper_supported(printer_name, job.paper_size)
             if job.printer_name:
+                remember_usual_printer()
                 app.ActivePrinter = job.printer_name
             paper_const = _word_paper_constant(job.paper_size)
             if paper_const is not None:
@@ -64,6 +78,7 @@ class WordBackend:
             doc.PrintOut(Copies=job.copies, Background=False)
             _wait_for_print_queue(app)
         finally:
+            put_default_printer_back()  # 閉じるところで止まっても、ほかのアプリの印刷は、いつものプリンターへ出る
             # 閉じるときのエラーで、出た印刷を「失敗」にしたり、見えない Word を残したりしない。
             if doc is not None:
                 try:
@@ -71,10 +86,7 @@ class WordBackend:
                 except Exception:
                     pass
             if app is not None:
-                try:
-                    app.Quit()
-                except Exception:
-                    pass
+                quit_office(app, printer=_usual_printer())
             if doc is not None:
                 del doc
             if app is not None:

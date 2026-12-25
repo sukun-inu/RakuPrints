@@ -3,16 +3,17 @@
 偽物は 4 つの backend だけ。どのファイルが、どのプリンターへ、何部・どの設定で渡ったかを確かめる。
 """
 
+import threading
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.controller.excel_orientation_analyzer import ExcelOrientationResult
 from app.controller.job_executor import JobExecutor
-from app.i18n import set_language
 from app.model.print_job import JobStatus
 from app.ui import main_window
 from app.ui.excel_orientation_dialog import ExcelOrientationDialog
@@ -50,6 +51,17 @@ class PrintingTestCase(MainWindowTestCase):
 
     def progress(self) -> ProgressDialog:
         return self.window.findChildren(ProgressDialog)[-1]
+
+    def may_close(self) -> bool:
+        """Windows が「閉じてよいか」と聞いてきたときの答え。
+
+        本物の呼びかけは、画面なしのテストには届かない。つないであることだけを見て、通しでは e2e が確かめる。
+        """
+        asked = QtCore.SIGNAL("commitDataRequest(QSessionManager&)")
+        self.assertEqual(QtWidgets.QApplication.instance().receivers(asked), 1)
+        session = mock.Mock(spec=["cancel"])
+        self.window._on_asked_to_close(session)
+        return not session.cancel.called
 
 
 class PrintingEverythingTest(PrintingTestCase):
@@ -143,6 +155,25 @@ class PrintingTheSelectionTest(PrintingTestCase):
         self.assertEqual(self.backends.files(), ["b.pdf", "c.pdf"], "出てくる順は一覧の順")
         self.assertEqual(self.statuses()["a.pdf"], SUCCESS, "選んでいない行の結果は、そのまま")
 
+    def test_what_was_printed_does_not_come_out_again_with_the_next_row(self):
+        """刷った行が選ばれたままだと、次の行をクリックして押しただけで、前の請求書の 2 枚目が出る。"""
+        self.open_with("a.pdf", "b.pdf", "c.pdf")
+        for name in ("a.pdf", "c.pdf"):
+            self.click(name)
+            self.window.print_selected_action.trigger()
+            self.wait_for_printing()
+        self.assertEqual(self.backends.files(), ["a.pdf", "c.pdf"])
+
+    def test_a_row_picked_before_printing_everything_does_not_come_out_again(self):
+        """プレビューのために選んであった行も同じ。全部を刷ったあとの「選択印刷」に、混ざって出る。"""
+        self.open_with("a.pdf", "b.pdf")
+        self.click("a.pdf")
+        self.print_all()
+        self.click("b.pdf")
+        self.window.print_selected_action.trigger()
+        self.wait_for_printing()
+        self.assertEqual(self.backends.files(), ["a.pdf", "b.pdf", "b.pdf"])
+
     def test_an_empty_selection_is_explained(self):
         """選び忘れたときに、全部を印刷したり黙ったりしない。"""
         self.open_with("a.pdf")
@@ -175,6 +206,46 @@ class WhilePrintingTest(PrintingTestCase):
         self.finish()
         self.assertEqual(self.progress().progress_bar.value(), 3)
         self.assertEqual(self.progress().status_label.text(), "完了しました")
+
+    def test_a_request_to_close_does_not_cut_the_printing_short(self):
+        """「閉じてよい」と答えると、［印刷中］の窓が × と同じに閉じられて、残りのファイルが出ない。"""
+        self.assertTrue(self.may_close())
+        self.start_and_stop_at_b()
+        self.assertFalse(self.may_close())
+        self.finish()
+        self.assertTrue(self.may_close(), "いつまでも断ると、更新も入らず、パソコンも切れない")
+
+    def test_after_cancel_the_pc_can_be_switched_off(self):
+        """見えない Word がパスワードを聞いて止まると、［キャンセル］を押しても終わらない。断り続けると、帰れない。"""
+        self.start_and_stop_at_b()
+        QtTest.QTest.mouseClick(self.progress().cancel_button, QtCore.Qt.LeftButton)
+        self.assertTrue(self.may_close())
+        self.finish()
+
+    def test_when_the_pc_goes_off_the_file_being_sent_is_waited_for(self):
+        """Word と Excel は、既定のプリンターを借りることがある。返す前に消えると、次の日も、伝票プリンターのまま。"""
+        self.window._on_quitting()  # 印刷していなければ、何も待たない
+        self.start_and_stop_at_b()
+        self.assertEqual(QtWidgets.QApplication.instance().receivers(QtCore.SIGNAL("aboutToQuit()")), 1)
+        threading.Timer(0.2, self.backends.release.set).start()
+        self.window._on_quitting()
+        self.assertFalse(self.executors[0].isRunning())
+        self.wait_for_printing()
+        self.assertEqual(self.backends.files(), ["a.pdf", "b.pdf"], "残りは、送り始めない")
+
+    def test_a_file_that_hangs_does_not_hold_up_the_pc(self):
+        """見えない Word が何かを聞いて止まっている。待ち切ろうとすると、Windows に「応答していません」と言われる。
+
+        その Word のために借りた既定のプリンターは、戻してから消える。
+        """
+        put_back = self.patch(main_window, "put_default_printer_back")
+        self.start_and_stop_at_b()
+        self.assertLess(main_window._LAST_FILE_MS, 5000)
+        self.patch(main_window, "_LAST_FILE_MS", 50)
+        self.window._on_quitting()
+        self.assertTrue(self.executors[0].isRunning())
+        put_back.assert_called_once_with()
+        self.finish()
 
     def test_nothing_can_be_changed_or_started_twice(self):
         """印刷中に一覧や設定を触れると、途中から違う設定で出る。二重に始まれば、二重に出る。"""
@@ -269,6 +340,19 @@ class FailuresTest(PrintingTestCase):
         self.print_all()
         [call] = opened.call_args_list
         self.assertEqual(Path(call.args[0].toLocalFile()), self.context.log_path)
+
+    def test_a_failure_that_nobody_has_read_keeps_the_app_open(self):
+        """席を外しているあいだに会社が新しい版を入れると、知らせごと消えて、出ていない書類があることに気づけない。"""
+        answers = []
+
+        def away(_box):
+            wait_until(lambda: self.window._executor is None)
+            answers.append(self.may_close())
+
+        self.answer(QtWidgets.QMessageBox, away)
+        self.print_all()
+        self.assertEqual(answers, [False])
+        self.assertTrue(self.may_close())
 
     def test_a_failure_of_a_file_no_longer_listed_is_still_told(self):
         """理由も名前も分からなくても、「失敗した」ことだけは伝える。"""
@@ -376,6 +460,15 @@ class ClippingWarningTest(PrintingTestCase):
         self.assertEqual(self.executors, [])
         self.assertTrue(self.files.isEnabled())
         self.assertTrue(self.panel.isEnabled())
+
+    def test_no_keeps_the_rows_selected(self):
+        """「いいえ」のあとは、大きさを直して、同じ行を刷る。何十件も選び直しにしない。"""
+        self.open_with("a.pdf", "b.pdf")
+        self.reply = No
+        self.click("a.pdf")
+        self.window.print_selected_action.trigger()
+        self.assertEqual((self.messages, self.executors), ([self.WARNING], []))
+        self.assertEqual(self.files.selected_job_ids(), [self.job("a.pdf").id])
 
     def test_yes_prints_as_asked(self):
         """承知のうえなら、原寸のまま出す。聞くのは 1 回だけ。"""
@@ -487,9 +580,10 @@ class FakeAnalyzer(QtCore.QObject):
         if self.running:
             raise AssertionError("the window would freeze until Excel has finished")
 
-    def finish(self, recommendations: dict[str, str]) -> None:
+    def finish(self, sheets: dict[str, list[str]]) -> None:
+        """`sheets` は、ファイルの名前と、その中の、横向きにするシート。"""
         self.running = False
-        results = [ExcelOrientationResult(job.id, job.file_name, recommendations[job.file_name]) for job in self.jobs]
+        results = [ExcelOrientationResult(job.id, job.file_name, sheets[job.file_name]) for job in self.jobs]
         self.completed.emit(results)
 
     def fail(self, message: str) -> None:
@@ -519,52 +613,51 @@ class AskingTheOrientationTest(PrintingTestCase):
         return any(one.isVisible() for one in self.window.findChildren(QtWidgets.QProgressDialog))
 
     def test_the_answer_decides_which_workbooks_are_turned(self):
-        """印を外したものまで向きが変わると、縦のつもりの表が横で出る。"""
-        self.open_with("a.pdf", "横.xlsx", "縦.xlsx", "外.xlsx")
+        """印を外したものまで向きが変わると、縦のつもりの表が横で出る。前に付けた印が残っていても、変えない。"""
+        self.open_with("a.pdf", "横.xlsx", "縦.xlsx", "様式.xlsx", "外.xlsx")
         self.manager.set_job_enabled(self.job("外.xlsx").id, False)
-        self.job("縦.xlsx").excel_auto_orientation = True
+        for name in ("縦.xlsx", "様式.xlsx"):
+            self.job(name).excel_auto_orientation = True
 
         def untick_the_second(dialog):
-            dialog.table.item(1, 3).setCheckState(QtCore.Qt.Unchecked)
+            self.assertEqual(dialog.table.rowCount(), 2, "横向きにするシートの無いブックのことは、聞かない")
+            dialog.table.item(1, 2).setCheckState(QtCore.Qt.Unchecked)
             dialog.accept()
 
         self.answer(ExcelOrientationDialog, untick_the_second)
         self.start()
         self.assertTrue(self.checking())
-        self.assertEqual([job.file_name for job in self.analyzer().jobs], ["横.xlsx", "縦.xlsx"])
+        self.assertEqual([job.file_name for job in self.analyzer().jobs], ["横.xlsx", "縦.xlsx", "様式.xlsx"])
         self.assertEqual(self.executors, [], "答えを聞く前に刷り始めない")
 
-        self.analyzer().finish({"横.xlsx": "landscape", "縦.xlsx": "portrait"})
+        self.analyzer().finish({"横.xlsx": ["4月"], "縦.xlsx": ["控え"], "様式.xlsx": []})
         self.wait_for_printing()
         self.assertFalse(self.checking())
-        self.assertEqual(self.backends.files(), ["a.pdf", "横.xlsx", "縦.xlsx"])
-        self.assertTrue(self.job("横.xlsx").excel_auto_orientation)
-        self.assertFalse(self.job("縦.xlsx").excel_auto_orientation)
+        self.assertEqual(self.backends.files(), ["a.pdf", "横.xlsx", "縦.xlsx", "様式.xlsx"])
+        turned = [job.file_name for job in self.manager.jobs() if job.excel_auto_orientation]
+        self.assertEqual(turned, ["横.xlsx"])
 
-    def test_the_advice_is_given_in_the_language_of_the_screen(self):
-        """英語の画面に「横向き」と出ても、読めない人は、どちらを選べばよいか分からない。"""
-        self.open_with("横.xlsx", "縦.xlsx")
-        set_language("en")
+    def test_the_question_names_the_sheets(self):
+        """20 シートのブックで、どれが横向きになるのかが分からないと、答えようがない。"""
+        self.open_with("横.xlsx")
         shown = []
 
         def read(dialog):
-            table = dialog.table
-            shown.extend(table.item(row, column).text() for row in range(2) for column in (1, 2))
+            shown.extend(dialog.table.item(0, column).text() for column in range(2))
             dialog.reject()
 
         self.answer(ExcelOrientationDialog, read)
         self.start()
-        self.analyzer().finish({"横.xlsx": "landscape", "縦.xlsx": "portrait"})
+        self.analyzer().finish({"横.xlsx": ["4月", "明細"]})
         self.process_events()
-        wide, tall = "The table is wider than it is tall", "The table is not wider than it is tall"
-        self.assertEqual(shown, ["Landscape", wide, "Portrait", tall])
+        self.assertEqual(shown, ["横.xlsx", "4月, 明細"])
 
     def test_cancelling_the_question_prints_nothing(self):
         """やめたのに PDF だけ出る、も含めて、何も出ない。"""
         self.open_with("a.pdf", "横.xlsx")
         self.answer(ExcelOrientationDialog, lambda dialog: dialog.reject())
         self.start()
-        self.analyzer().finish({"横.xlsx": "landscape"})
+        self.analyzer().finish({"横.xlsx": ["4月"]})
         self.process_events()
         self.assertEqual(len(self.asked), 1)
         self.assertEqual(self.executors, [])
@@ -576,15 +669,15 @@ class AskingTheOrientationTest(PrintingTestCase):
         self.answer(ExcelOrientationDialog, lambda dialog: dialog.accept())
         self.select("b.xlsx")
         self.window.print_selected_action.trigger()
-        self.analyzer().finish({"b.xlsx": "landscape"})
+        self.analyzer().finish({"b.xlsx": ["4月"]})
         self.wait_for_printing()
         self.assertEqual(self.backends.files(), ["b.xlsx"])
 
-    def test_workbooks_that_cannot_be_judged_are_printed_without_a_question(self):
+    def test_workbooks_that_stay_as_they_are_are_printed_without_a_question(self):
         """中身の無い質問を出さない。印刷は止めない。"""
         self.open_with("a.xlsx")
         self.start()
-        self.analyzer().finish({"a.xlsx": ""})
+        self.analyzer().finish({"a.xlsx": []})
         self.wait_for_printing()
         self.assertEqual(self.asked, [])
         self.assertEqual(self.backends.files(), ["a.xlsx"])
@@ -605,7 +698,7 @@ class AskingTheOrientationTest(PrintingTestCase):
         self.answer(ExcelOrientationDialog, lambda dialog: dialog.accept())
         self.start()
         self.start()
-        self.analyzer().finish({"a.xlsx": "縦向き"})
+        self.analyzer().finish({"a.xlsx": ["4月"]})
         self.wait_for_printing()
         self.assertEqual(self.backends.files(), ["a.xlsx"])
 
@@ -616,50 +709,67 @@ class AskingTheOrientationTest(PrintingTestCase):
         self.assertEqual(self.analyzers, [])
         self.assertEqual(self.backends.files(), ["a.pdf"])
 
-    def escape(self) -> None:
-        [checking] = [one for one in self.window.findChildren(QtWidgets.QProgressDialog) if one.isVisible()]
-        QtTest.QTest.keyClick(checking, QtCore.Qt.Key_Escape)
-        self.assertFalse(self.checking())
+    def each_way_to_leave(self):
+        """調べている途中の窓を閉じる、2 つのやり方。Qt は、別々の合図を送ってくる。"""
+        for how in ("Esc", "×"):
+            with self.subTest(how):
+                self.start()
+                [checking] = [one for one in self.window.findChildren(QtWidgets.QProgressDialog) if one.isVisible()]
+                if how == "Esc":
+                    QtTest.QTest.keyClick(checking, QtCore.Qt.Key_Escape)
+                else:
+                    checking.close()
+                self.assertFalse(self.checking())
+                yield
+                for seen in (self.analyzers, self.executors, self.backends.printed, self.asked):
+                    seen.clear()
 
-    def test_escape_during_the_check_means_do_not_print(self):
-        """Esc で窓が消えたので、やめたつもりでいる。調べ終わったところで急に全部が出たり、同じものが 2 回出る。"""
+    def test_leaving_the_check_means_do_not_print(self):
+        """窓が消えたので、やめたつもりでいる。調べ終わったところで急に全部が出たり、同じものが 2 回出る。"""
         self.open_with("a.xlsx", "b.pdf")
-        self.start()
-        self.escape()
-        self.select("b.pdf")
-        self.window.print_selected_action.trigger()
-        self.wait_for_printing()
-        self.analyzer().finish({"a.xlsx": ""})
-        self.process_events()
-        self.assertEqual(len(self.executors), 1)
-        self.assertEqual(self.backends.files(), ["b.pdf"])
+        for _ in self.each_way_to_leave():
+            self.assertTrue(self.may_close())
+            self.select("b.pdf")
+            self.window.print_selected_action.trigger()
+            self.wait_for_printing()
+            self.analyzer().finish({"a.xlsx": []})
+            self.process_events()
+            self.assertEqual(len(self.executors), 1)
+            self.assertEqual(self.backends.files(), ["b.pdf"])
 
-    def test_a_check_that_fails_after_escape_is_not_worth_a_word(self):
+    def test_a_check_that_fails_after_leaving_is_not_worth_a_word(self):
         """やめたあとで「調べられませんでした」と出たり、何も入っていない印刷が始まったりしない。"""
         self.open_with("a.xlsx")
-        self.start()
-        self.escape()
-        self.analyzer().fail("Excel の向きを解析できませんでした。")
-        self.process_events()
-        self.assertEqual((self.messages, self.executors), ([], []))
-        self.assertTrue(self.files.isEnabled())
+        for _ in self.each_way_to_leave():
+            self.analyzer().fail("Excel の向きを解析できませんでした。")
+            self.process_events()
+            self.assertEqual((self.messages, self.executors), ([], []))
+            self.assertTrue(self.files.isEnabled())
 
-    def test_another_selection_after_escape_is_checked_and_printed_alone(self):
-        """「印刷開始」を押し間違えて Esc、選び直して「選択印刷」。前の確認がまだ動いていても、選んだものだけが出る。"""
+    def test_another_selection_after_leaving_is_checked_and_printed_alone(self):
+        """「印刷開始」を押し間違えてやめ、選び直して「選択印刷」。前の確認がまだ動いていても、選んだものだけが出る。"""
         self.open_with("a.xlsx", "b.xlsx")
         self.answer(ExcelOrientationDialog, lambda dialog: dialog.accept())
+        for _ in self.each_way_to_leave():
+            self.select("b.xlsx")
+            self.window.print_selected_action.trigger()
+            self.assertTrue(self.checking(), "押したのに何も起きないように見える")
+            self.analyzers[0].finish({"a.xlsx": ["4月"], "b.xlsx": ["4月"]})
+            self.assertEqual(self.asked, [], "選んでいないファイルのことまで聞かない")
+            self.assertEqual([job.file_name for job in self.analyzers[1].jobs], ["b.xlsx"])
+            self.analyzers[1].finish({"b.xlsx": ["4月"]})
+            self.wait_for_printing()
+            self.assertFalse(self.checking())
+            self.assertEqual(self.backends.files(), ["b.xlsx"])
+
+    def test_the_app_is_not_closed_between_the_button_and_the_paper(self):
+        """［印刷開始］を押したのに、調べている途中で窓ごと消えると、何も出ないうえに、一覧も作り直しになる。"""
+        self.open_with("a.xlsx")
         self.start()
-        self.escape()
-        self.select("b.xlsx")
-        self.window.print_selected_action.trigger()
-        self.assertTrue(self.checking(), "押したのに何も起きないように見える")
-        self.analyzers[0].finish({"a.xlsx": "横向き", "b.xlsx": "横向き"})
-        self.assertEqual(self.asked, [], "選んでいないファイルのことまで聞かない")
-        self.assertEqual([job.file_name for job in self.analyzers[1].jobs], ["b.xlsx"])
-        self.analyzers[1].finish({"b.xlsx": "横向き"})
+        self.assertFalse(self.may_close())
+        self.analyzer().finish({"a.xlsx": ""})
         self.wait_for_printing()
-        self.assertFalse(self.checking())
-        self.assertEqual(self.backends.files(), ["b.xlsx"])
+        self.assertTrue(self.may_close())
 
 
 if __name__ == "__main__":

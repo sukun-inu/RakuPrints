@@ -14,8 +14,8 @@ name: Watch
 # （リポジトリの設定）の知らせは届く。だから両方を入れてある。
 on:
   schedule:
-    # 毎日 7:00（日本時間。UTC の 22:00）。
-    - cron: "0 22 * * *"
+    # 毎日 7:17（日本時間。UTC の 22:17）。毎時 0 分は混むので、遅れたり、飛ばされたりする（GitHub の説明）。
+    - cron: "17 22 * * *"
   workflow_dispatch:
 
 concurrency:

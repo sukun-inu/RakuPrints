@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable
 from unittest import mock
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from app import app_context
 from app.app_context import AppContext
@@ -41,6 +41,24 @@ def wait_until(condition: Callable[[], bool], timeout: float = 10.0) -> None:
             raise AssertionError(f"timed out after {timeout} seconds")
         qt_app().processEvents()
         time.sleep(0.005)
+
+
+class WindowsShown(QtCore.QObject):
+    """窓として見えたものを、順に覚える。親のない部品を見せると、それだけで 1 つの窓になる。"""
+
+    def __init__(self, app: QtWidgets.QApplication) -> None:
+        super().__init__(app)
+        self.seen: list[QtWidgets.QWidget] = []
+        app.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QtCore.QEvent.Show and isinstance(watched, QtWidgets.QWidget) and watched.isWindow():
+            self.seen.append(watched)
+        return False
+
+    def stop(self) -> None:
+        self.parent().removeEventFilter(self)
+        self.setParent(None)
 
 
 class AppTestCase(unittest.TestCase):

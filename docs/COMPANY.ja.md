@@ -5,6 +5,9 @@
 「らーく印刷」を会社で使うときに、許可や設定が要るところをまとめました。ふつうは、**1. の 2 つの行き先を許可するだけ**で、
 インストールも更新も動きます。
 
+**v0.3.3 までの版を使っているときは、はじめの 1 回だけ、3. の方法で v0.4.0 を入れてください。** 前の版は、会社のプロキシの中からは
+更新できないことがあり、下の 4. と 6. に書いてあることも、まだできません。
+
 ---
 
 ## 1. 許可してほしい通信
@@ -15,7 +18,7 @@
 | 行き先 | 何のため |
 |---|---|
 | `https://github.com`（443） | 新しい版があるかを確かめる |
-| `https://release-assets.githubusercontent.com`（443） | インストーラーを落とす（`.exe`、約 50 MB） |
+| `https://release-assets.githubusercontent.com`（443） | 上の続き（GitHub が、ここへ回します）。新しい版の情報と、インストーラー（`.exe`、約 50 MB）を落とす |
 
 - 確かめるのは、アプリを開いたときと、開いたままなら 1 日に 1 回
 - 名乗り（User-Agent）は `RakuPrint/版の番号`
@@ -52,32 +55,54 @@ Edge や Chrome にだけプロキシを設定しているときは、アプリ�
 インストーラーは [Releases](https://github.com/sukun-inu/RakuPrints/releases) にあります。Windows 10（1809 以降）と
 Windows 11 の 64 ビット版で動きます。
 
+**使う人が、自分で入れたものがあるパソコンでは、先に、下のどちらかをしてください。** 手で入れたものは、ふつう、その人だけの
+ところ（`%LOCALAPPDATA%\Programs\RakuPrint`）にあります。会社が `/ALLUSERS` で入れても、それは残り、今までのアイコンからは、
+古い版が開き続けます。
+
+- その人が、新しいインストーラーをダブルクリックして、画面のとおりに進める。同じところに上書きされるので、会社が入れ直さなくても
+  かまいません（管理者の権限は要りません）
+- らーく印刷を閉じて、**使っている人のまま** 次を実行して消す（設定は残ります）。そのあと、会社がまとめて入れる
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\RakuPrint\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+```
+
 たくさんのパソコンに、画面を出さずに入れるとき（管理者で実行します）:
 
 ```powershell
-.\RakuPrint_Setup_0.3.4.exe /ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log"
+# うしろの | Out-Null は、入れ終わるまで待つため。次の行で、終了コードが出る
+.\RakuPrint_Setup_0.4.0.exe /ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log" | Out-Null
+$LASTEXITCODE
 ```
 
 - 終了コードが 0 なら、入りました。それ以外は、`/LOG` のファイルのおわりに理由があります
+- 配布ソフトには、`| Out-Null` の手前までを書きます
 - `/ALLUSERS` は、このパソコンを使う全員のため。付けずに実行すると、その人だけのところに入ります
 - 入る場所は `C:\Program Files (x86)\RakuPrint`。上書きしても、設定はそのまま残ります
-- アプリが開いていると、閉じてから入れます。印刷の途中なら、何も変えずに終わります
+- アプリが開いていると、閉じてから入れます。並べてある一覧は消え、入れ終わっても、アプリはひとりでには開きません
+- 印刷の途中か、印刷できなかったことを知らせる窓が開いたままなら、何も変えずに終わります（終了コードは 0 になりません）。
+  印刷は、そのまま続きます。時間をおいて、もう一度入れてください
 - ほかの人の画面で開いているとき（配布ソフトが裏で入れるときも）は、閉じずに入れます。開いていたものは、閉じるまで前の版の
-  まま動きます。v0.3.3 までの版は、開き直すまで印刷できないことがあります
+  まま動きます
+- **v0.3.3 までの版の上に入れるのは、使う人のいない時間に。** 開いたままだったものは、開き直すまで印刷できないことがあります
 - もっと新しい版が入っていると、何もせずに終わります
-- 消すときは `"C:\Program Files (x86)\RakuPrint\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES`。アプリが開いていると、何も
-  せずに終わります。ただし、ほかの人の画面で開いているもの（配布ソフトで消すときは、どれも）には気づかずに消すので、使う人の
-  いない時間に
+
+消すときも、使う人のいない時間に、次を実行します。アプリが開いていると、何もせずに終わりますが、ほかの人の画面で開いている
+もの（配布ソフトで消すときは、どれも）には気づきません。v0.3.3 までの版は、開いていても消し始めて、使用中のファイルが残ります。
+
+```powershell
+& "C:\Program Files (x86)\RakuPrint\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+```
 
 **「発行元不明」と出ます。** インストーラーには、発行元の署名（コードサイニング証明書）が付いていません。中身が配布元のものと
 同じかは、次のどちらかで確かめられます。
 
 ```powershell
 # 同じページにある SHA256SUMS.txt と見比べる
-Get-FileHash .\RakuPrint_Setup_0.3.4.exe -Algorithm SHA256
+Get-FileHash .\RakuPrint_Setup_0.4.0.exe -Algorithm SHA256
 
-# 公開されているソースから、GitHub の上で自動で作られたものか確かめる（GitHub CLI が要ります。v0.3.4 から）
-gh attestation verify .\RakuPrint_Setup_0.3.4.exe --repo sukun-inu/RakuPrints
+# 公開されているソースから、GitHub の上で自動で作られたものか確かめる（GitHub CLI が要ります。v0.4.0 から）
+gh attestation verify .\RakuPrint_Setup_0.4.0.exe --repo sukun-inu/RakuPrints
 ```
 
 **AppLocker などで、許可したプログラムだけを動かしているとき**は、管理者が `/ALLUSERS` で入れてください。その人だけのところに
@@ -88,7 +113,7 @@ gh attestation verify .\RakuPrint_Setup_0.3.4.exe --repo sukun-inu/RakuPrints
 ## 4. 会社で決めておけること
 
 次の値を、パソコンのレジストリに書いておくと、アプリが従います。書けるのは管理者だけで、グループポリシーでも配れます。どれも、
-書かなければ、ふつうの動きです。
+書かなければ、ふつうの動きです。効くのは v0.4.0 からです（v0.3.3 までの版は、`UpdateCheck` を `0` にしても、新しい版を知らせます）。
 
 場所: `HKEY_LOCAL_MACHINE\Software\Policies\RakuPrint`
 
@@ -122,13 +147,8 @@ reg add "HKLM\Software\Policies\RakuPrint" /v UpdateCheck /t REG_DWORD /d 0 /f /
 | 社内の置き場から | 外へ出られない、同じものを何台も落としたくない | `UpdateSource` を決めて、新しい版が出たら 2 つのファイルを入れ替える |
 | 会社が配る | 使う人に管理者の権限が無い、入れるものを会社で決めている | `UpdateCheck` を `0` にして、3. の方法で配る |
 
-**会社が配る前に、使う人が自分で入れたものを消してください。** 手で入れたものは、ふつう、その人だけのところ（下の 7. の「自分
-用」）にあります。`/ALLUSERS` で入れても、それは残り、今までのアイコンからは、そちらが開きます。`UpdateCheck` が `0` なら、
-古い版のまま、何も知らせません。**使っている人のまま** 次を実行すると、消えます（設定は残ります）。
-
-```powershell
-& "$env:LOCALAPPDATA\Programs\RakuPrint\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
-```
+**会社が配るときは、使う人が自分で入れたものを、先に消してください**（上の 3.）。残っていると、今までのアイコンからは、そちらが
+開き、会社が配った版は使われません。
 
 **社内の置き場** には、[Releases](https://github.com/sukun-inu/RakuPrints/releases) にある次の 2 つを、名前を変えずに並べて
 置きます。
@@ -146,6 +166,8 @@ reg add "HKLM\Software\Policies\RakuPrint" /v UpdateCheck /t REG_DWORD /d 0 /f /
 
 ## 6. つながらないとき
 
+（v0.4.0 から。v0.3.3 までの版には、「詳細」も、下の調べ方もありません）
+
 アプリの「ヘルプ」→「更新を確認」で出る画面の「詳細」に、どの道で、どこまで届いたかが書いてあります。
 
 画面を出さずに調べるには、**そのパソコンを使っている人のまま**（管理者や SYSTEM では、プロキシの設定が違います）、次を
@@ -155,7 +177,8 @@ reg add "HKLM\Software\Policies\RakuPrint" /v UpdateCheck /t REG_DWORD /d 0 /f /
 & "C:\Program Files (x86)\RakuPrint\RakuPrint.exe" --check-update "$env:TEMP\rakuprint-check.json" --download
 ```
 
-少し待つと、結果のファイルができます。インストーラーを最後まで落として確かめますが、入れません。
+少し待つと、結果のファイルができます。インストーラーを最後まで落として確かめますが、入れません。その人だけのところに入れた
+もの（上の 3.）なら、`C:\Program Files (x86)` を `$env:LOCALAPPDATA\Programs` に替えて実行します。
 
 | 書いてあること | 意味 |
 |---|---|
