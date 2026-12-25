@@ -291,6 +291,15 @@ class ExcelSheetSelectorTest(DialogTestCase):
         chosen = ExcelSheetSelectorDialog.get_sheets("表.xlsx", self.SHEETS, selected=["仕入"])
         self.assertEqual(chosen, (["仕入", "控え"], False))
 
+    def test_enter_takes_the_ticks_as_they_are(self):
+        """印を外して Enter を押すと、［全選択］が押されて、印が戻る。気付かずに［OK］を押すと、ブックが全部出る。"""
+        dialog = self.keep(ExcelSheetSelectorDialog("表.xlsx", self.SHEETS))
+        dialog.show()
+        dialog.list_widget.setCurrentRow(0)
+        for key in (QtCore.Qt.Key_Space, QtCore.Qt.Key_Return):
+            QtTest.QTest.keyClick(dialog.list_widget, key)
+        self.assertEqual((dialog.result(), dialog.selected_sheets()), (QtWidgets.QDialog.Accepted, self.SHEETS[1:]))
+
     def test_at_least_one_sheet_is_required(self):
         """全部外して OK を押すと「全シート」の意味になってしまう。逆のことが起きないように止める。"""
         dialog = self.keep(ExcelSheetSelectorDialog("表.xlsx", self.SHEETS))
@@ -325,6 +334,14 @@ class ExcelOrientationDialogTest(DialogTestCase):
         self.assertEqual(ExcelOrientationDialog.get_selection(iter(self.ITEMS)), (["id2"], True))
         self.answer(ExcelOrientationDialog, lambda dialog: self.press(dialog, Button.Cancel))
         self.assertFalse(ExcelOrientationDialog.get_selection(self.ITEMS)[1])
+
+    def test_enter_takes_the_ticks_as_they_are(self):
+        """印を外して Enter を押すと、［すべて適用］が押されて、印が戻る。気付かずに［OK］を押すと、横向きで出る。"""
+        dialog = self.keep(ExcelOrientationDialog(self.ITEMS))
+        dialog.show()
+        for key in (QtCore.Qt.Key_Space, QtCore.Qt.Key_Return):
+            QtTest.QTest.keyClick(dialog.table, key)
+        self.assertEqual((dialog.result(), dialog.selected_job_ids()), (QtWidgets.QDialog.Accepted, ["id2"]))
 
     def test_all_can_be_ticked_or_cleared_at_once(self):
         """何十件もあるときに、1 件ずつ外させない。"""
@@ -462,6 +479,25 @@ class SmallScreenTest(DialogTestCase):
                     for button in dialog.findChildren(QtWidgets.QPushButton):
                         self.assertTrue(dialog.rect().contains(button.mapTo(dialog, button.rect().bottomRight())))
                         self.assertGreaterEqual(button.width(), button.minimumSizeHint().width(), button.text())
+
+
+class MainButtonTest(DialogTestCase):
+    def test_enter_presses_the_colored_button_of_every_window(self):
+        """開いてすぐ Enter を押す人は、色の付いたボタンを押したつもり。"""
+        for dialog in (
+            PrinterSelectorDialog(DEFAULT),
+            PdfOptionsDialog(2),
+            ExcelSheetSelectorDialog("表.xlsx", ExcelSheetSelectorTest.SHEETS),
+            ExcelOrientationDialog(ExcelOrientationDialogTest.ITEMS),
+            LogSummaryDialog("app.log", []),
+            UsageDialog(),
+            UpdatePromptDialog(UpdatePromptTest.UPDATE),
+        ):
+            with self.subTest(dialog=type(dialog).__name__):
+                self.keep(dialog).show()
+                self.process_events()
+                buttons = dialog.findChildren(QtWidgets.QPushButton)
+                self.assertEqual([each.objectName() for each in buttons if each.isDefault()], ["mainButton"])
 
 
 class UpdatePromptTest(DialogTestCase):

@@ -43,6 +43,8 @@ def main_button(button: QtWidgets.QPushButton) -> None:
     """その窓で、いちばん押すボタン。色が付き、ほかのボタンに移っていなければ、Enter で押せる。
 
     色を、Qt の「いま Enter で押せるボタン」（:default）に付けると、ほかのボタンを押したとたんに、色がそちらへ移る。
+
+    QDialogButtonBox のボタンは、窓に入れてから渡す。先に渡すと、窓に伝わらず、Enter で、いちばん上のボタンが押される。
     """
     button.setObjectName("mainButton")
     button.setDefault(True)

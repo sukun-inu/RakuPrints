@@ -39,8 +39,8 @@ class ExcelOrientationDialog(QtWidgets.QDialog):
         self.clear_button.clicked.connect(self._clear_all)
 
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
-        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))
         layout.addWidget(buttons)
+        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 

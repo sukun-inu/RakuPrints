@@ -204,7 +204,19 @@ MUTS = [
         't("excel_sheet_prompt_fmt", file=self._file_name)',
         't("excel_sheet_prompt_fmt", file="")',
     ),
+    (
+        "シート選びで Enter を押すと、外した印が戻る",
+        SHEETS,
+        "        layout.addWidget(buttons)\n        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n",
+        "        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n        layout.addWidget(buttons)\n",
+    ),
     # --- Excel の向き ---
+    (
+        "向きの確認で Enter を押すと、外した印が戻る",
+        ORIENTATION,
+        "        layout.addWidget(buttons)\n        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n",
+        "        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))\n        layout.addWidget(buttons)\n",
+    ),
     (
         "印を外したブックも向きを変える",
         ORIENTATION,

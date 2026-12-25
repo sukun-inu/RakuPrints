@@ -79,8 +79,8 @@ class PdfOptionsDialog(QtWidgets.QDialog):
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))
         layout.addWidget(buttons)
+        main_button(buttons.button(QtWidgets.QDialogButtonBox.Ok))
 
         self.scale_percent_combo.currentIndexChanged.connect(self._on_scale_percent_mode_changed)
         self._on_scale_percent_mode_changed()
