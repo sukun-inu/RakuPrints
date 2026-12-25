@@ -258,12 +258,14 @@ class PaperSizeTest(ExcelBackendTest):
                 self.assertEqual([out.setup["PaperSize"] for out in self.office.printouts], [EXCEL_CONSTANTS[constant]])
 
     def test_a_sheet_made_for_another_paper_is_refused_and_named(self):
-        """A3 で作った表を A4 に出すと、右側が切れたまま客先に渡る。出さずに、どのシートかを伝える。"""
+        """A3 で作った表を A4 に出すと、右側が切れたまま客先に渡る。出さずに、どのシートが、何の紙なのかを伝える。"""
         for name, constant in self.NAMES.items():
             with self.subTest(name=name):
-                other = EXCEL_CONSTANTS["xlPaperA4" if constant == "xlPaperA3" else "xlPaperA3"]
-                self.put(Sheet("売上", paper=EXCEL_CONSTANTS[constant]), Sheet("図面", paper=other))
-                with self.assertRaisesRegex(RuntimeError, "用紙サイズが選択したサイズと一致しません.*図面"):
+                other = "A4" if constant == "xlPaperA3" else "A3"
+                drawing = Sheet("図面", paper=EXCEL_CONSTANTS[f"xlPaper{other}"])
+                self.put(Sheet("売上", paper=EXCEL_CONSTANTS[constant]), drawing)
+                told = rf"\(シート: 図面\) \({other}, 選択: {constant.removeprefix('xlPaper').upper()}\)$"
+                with self.assertRaisesRegex(RuntimeError, "用紙サイズが選択したサイズと一致しません。 " + told):
                     self.print(paper_size=name)
                 self.assertEqual(self.printed(), [])
 
@@ -276,11 +278,11 @@ class PaperSizeTest(ExcelBackendTest):
                 self.put(Sheet("申請書", paper=number), Sheet("別紙"))
                 self.print(paper_size="A4")
                 self.assertEqual([out.setup["PaperSize"] for out in self.office.printouts], [9, 9], "選んだ用紙で出る")
-        for number in (1, 43, 118):  # レター、はがき、中国の封筒
+        for number, told in ((1, r" \(LETTER, 選択: A4\)"), (43, ""), (118, "")):  # レター、はがき、中国の封筒
             with self.subTest(number=number):
                 self.office.printouts.clear()
                 self.put(Sheet("申請書", paper=number))
-                with self.assertRaisesRegex(RuntimeError, "一致しません.*申請書"):
+                with self.assertRaisesRegex(RuntimeError, rf"一致しません。 \(シート: 申請書\){told}$"):
                     self.print(paper_size="A4")
                 self.assertEqual(self.printed(), [])
 

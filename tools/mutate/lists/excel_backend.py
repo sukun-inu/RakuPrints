@@ -104,6 +104,8 @@ MUTS = [
         "        if current == paper_const or not current <= _LAST_KNOWN_PAPER:",
     ),
     ("何も書いていないシートの用紙が違うと、断る", P, "        if not blank:", "        if True:"),
+    ("断るときに、何の紙だったのかを言わない", P, "            if current in names:", "            if False:"),
+    ("名前を知らない紙を断るときに、落ちる", P, "            if current in names:", "            if True:"),
     (
         "前に出ていないだけのシートを、何も書いていないとみなす",
         P,
@@ -150,7 +152,7 @@ MUTS = [
     ),
     ("A4 と A5 を取り違える", P, '"A4": 9', '"A4": 11'),
     ("B5 を知らない", P, '"B5": 13, ', ""),
-    ("「B-5 (JIS)」のような書き方や小文字を読めない", P, "numbers.get(normalize_name(name))", "numbers.get(name)"),
+    ("「B-5 (JIS)」のような書き方や小文字を読めない", P, "_NUMBERS.get(normalize_name(name))", "_NUMBERS.get(name)"),
     ("プリンターに無い用紙でも送る", P, "    if sizes and not is_supported_name(paper_size, sizes):", "    if False:"),
     (
         "用紙を答えないプリンターに出さない",

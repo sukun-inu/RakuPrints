@@ -22,6 +22,8 @@ from app.model.print_job import PrintJob
 
 _LOG = logging.getLogger(__name__)
 _PORTRAIT, _LANDSCAPE = 1, 2  # XlPageOrientation
+# XlPaperSize の番号。win32com.client.constants から名前（xlPaperA4 など）で引けるのは、makepy を動かした PC だけ。
+_PAPER_NUMBERS = {"A3": 8, "A4": 9, "A5": 11, "B4": 12, "B5": 13, "LETTER": 1, "LEGAL": 5}
 # 用紙の番号のうち、どの紙のことか決まっているのは、ここまで（Windows の DMPAPER_LAST）。先は、プリンターごとに違う。
 _LAST_KNOWN_PAPER = 118
 
@@ -202,7 +204,11 @@ def _assert_excel_paper_matches(workbook, sheet_names: list[str], paper_const: i
         with _front_sheet_kept(workbook):
             blank = _gives_no_paper(sheet)
         if not blank:
-            raise RuntimeError(f"{t('error_paper_mismatch', app='Excel')} {t('error_at_sheet', sheet=name)}")
+            place = t("error_at_sheet", sheet=name)
+            names = {number: paper for paper, number in _PAPER_NUMBERS.items()}
+            if current in names:  # はがきなど、名前を知らない紙もある
+                place += " " + t("error_paper_found", found=names[current], chosen=names[paper_const])
+            raise RuntimeError(f"{t('error_paper_mismatch', app='Excel')} {place}")
 
 
 def _gives_no_paper(sheet) -> bool:
@@ -216,9 +222,7 @@ def _gives_no_paper(sheet) -> bool:
 
 
 def _excel_paper_constant(name: str) -> int | None:
-    # XlPaperSize の番号。win32com.client.constants から名前（xlPaperA4 など）で引けるのは、makepy を動かした PC だけ。
-    numbers = {"A3": 8, "A4": 9, "A5": 11, "B4": 12, "B5": 13, "LETTER": 1, "LEGAL": 5}
-    return numbers.get(normalize_name(name))
+    return _PAPER_NUMBERS.get(normalize_name(name))
 
 
 def _apply_sheet_centering(sheet) -> None:
