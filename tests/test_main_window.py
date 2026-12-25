@@ -25,7 +25,17 @@ from app.ui.pdf_options_dialog import PdfOptionsDialog
 from app.ui.preview_window import PreviewWindow
 from app.ui.printer_selector import PrinterSelectorDialog
 from app.ui.usage_dialog import UsageDialog
+from tests.support import WindowsShown
 from tests.test_main_window_fixtures import COLOR, DEFAULT, SLIPS, Button, MainWindowTestCase, No, Yes, drop, file_urls
+
+
+class StartingTest(MainWindowTestCase):
+    def test_only_the_main_window_appears(self):
+        """起動の途中で、ほかの窓が一瞬でも見えると、使う人には「何か変なものが出た」になる。"""
+        shown = WindowsShown(self.app)
+        self.addCleanup(shown.stop)
+        window = self.open_window()
+        self.assertEqual(shown.seen, [window])
 
 
 class AddingFilesTest(MainWindowTestCase):

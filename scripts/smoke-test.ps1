@@ -75,12 +75,14 @@ function Open-App([string]$File) {
     $app = Start-Process -FilePath $File -PassThru
     $null = $app.Handle
     $deadline = (Get-Date).AddSeconds(90)
+    # 題名で見分ける。起動に失敗したときのエラーの窓も、窓には違いない。
+    # v0.3.3 までは、本当の窓より先に、題名のない小さな窓も一瞬出る（題名を聞くと、exe の名前が返る）。
     do {
         Start-Sleep -Milliseconds 500
         $app.Refresh()
         Assert (-not $app.HasExited) "the app ended by itself (exit code $($app.ExitCode))"
-        Assert ((Get-Date) -lt $deadline) "the app showed no window within 90 seconds"
-    } until ($app.MainWindowHandle -ne 0)
+        Assert ((Get-Date) -lt $deadline) "the app did not open normally within 90 seconds; its window says: '$($app.MainWindowTitle)'"
+    } until ($app.MainWindowTitle -in "らーく印刷", "Raku Print")
     return $app
 }
 
@@ -105,9 +107,6 @@ if ($UpgradeFrom) {
     $env:HTTPS_PROXY = "http://127.0.0.1:9"
     $oldApp = Open-App $oldExe
     $env:HTTPS_PROXY = $null
-    # 起動に失敗したときのエラーの窓も、窓には違いない。それを閉じただけで合格にしない。
-    $title = $oldApp.MainWindowTitle
-    Assert ($title -in "らーく印刷", "Raku Print") "the old version did not open normally; its window says: $title"
 }
 
 Step "Install $ExpectedVersion"

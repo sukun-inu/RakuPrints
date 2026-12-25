@@ -3,6 +3,12 @@
 P = "app/ui/document_preview_panel.py"
 TESTS = ["tests.test_document_preview_panel"]
 MUTS = [
+    (
+        "起動のたびに、題名のない小さな窓が一瞬出る",
+        P,
+        "        layout.addLayout(self.stack, 1)\n        self.empty_label = QtWidgets.QLabel()\n",
+        "        QtCore.QTimer.singleShot(0, lambda: layout.addLayout(self.stack, 1))\n        self.empty_label = QtWidgets.QLabel()\n",
+    ),
     # --- 1 ページ目を描く ---
     ("2 ページ目を見せる", P, "page = doc.load_page(0)", "page = doc.load_page(-1)"),
     ("裏返しに描く", P, "pymupdf.Matrix(zoom, zoom)", "pymupdf.Matrix(-zoom, zoom)"),

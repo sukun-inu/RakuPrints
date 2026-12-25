@@ -725,7 +725,9 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         control_row.addWidget(self.interaction_hint_label)
         layout.addLayout(control_row)
 
+        # 先に置き場所を決める。あとにすると、入れた 1 つ目が、それだけの小さな窓になって、起動のたびに一瞬出る。
         self.stack = QtWidgets.QStackedLayout()
+        layout.addLayout(self.stack, 1)
         self.empty_label = QtWidgets.QLabel()
         self.empty_label.setAlignment(QtCore.Qt.AlignCenter)
         self.empty_label.setWordWrap(True)
@@ -742,7 +744,6 @@ class DocumentPreviewPanel(QtWidgets.QWidget):
         self.preview_list.setVerticalScrollMode(QtWidgets.QAbstractItemView.ScrollPerPixel)
         self.preview_list.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.stack.addWidget(self.preview_list)
-        layout.addLayout(self.stack, 1)
 
         self._apply_styles()
 

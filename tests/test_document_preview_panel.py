@@ -35,7 +35,7 @@ from tests.pdf_samples import (
     make_pdf,
     turned,
 )
-from tests.support import wait_until
+from tests.support import WindowsShown, wait_until
 
 EXCEL_PID = 4321
 MARKS = frozenset(CORNERS[:3])  # 黒は、カードの枠と見分けがつかない
@@ -209,6 +209,16 @@ def marks_box(image: QtGui.QImage) -> tuple[int, int, int, int]:
     ]
     xs, ys = [x for x, _y in points], [y for _x, y in points]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+class BuildingTest(PreviewTestCase):
+    def test_building_the_panel_shows_no_window(self):
+        """作っている途中の部品が、題名のない小さな窓になって、起動のたびに一瞬出ていた（v0.3.3 まで）。"""
+        shown = WindowsShown(self.app)
+        self.addCleanup(shown.stop)
+        panel = DocumentPreviewPanel()
+        self.addCleanup(panel.deleteLater)
+        self.assertEqual(shown.seen, [])
 
 
 class CardTest(PreviewTestCase):
