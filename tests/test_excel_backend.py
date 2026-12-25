@@ -12,6 +12,7 @@ from tests.fake_office import (
     SLIPS,
     USUAL,
     WHOLE_COLUMN,
+    WHOLE_ROW,
     ComError,
     ExcelApp,
     OfficeTestCase,
@@ -406,15 +407,29 @@ class OrientationTest(ExcelBackendTest):
                 self.assertEqual(self.orientations()["明細"], LANDSCAPE, "前に出して、数えてある")
                 self.assertEqual({out.front for out in self.office.printouts}, {"請求書"})
 
-    def test_a_workbook_that_does_not_tell_its_front_sheet_is_still_printed(self):
-        """戻すところが分からないだけで、印刷ごと止めない。"""
+    def test_a_workbook_that_was_not_moved_stays_behind(self):
+        """刷っているあいだに、別のブックを開いて打っている人がいる。同じ Excel に入るので、その前に出さない。"""
+        for chosen in ([], ["売上", "経費"]):
+            self.print(excel_sheets=chosen)
+        self.assertNotIn("Activate", " ".join(self.office.log))
+
+    def test_a_sheet_that_cannot_be_put_back_in_front_does_not_stop_the_printing(self):
+        """戻せないだけで、印刷ごと止めない。"""
 
         class Silent(Sheet):
             def Activate(self) -> None:
                 raise ComError("Activate メソッドが失敗しました")
 
-        self.put(Silent("売上"), Sheet("経費"))
+        self.put(Silent("売上"), Sheet("明細", size=WIDE, pages=0, in_front=(2, 1)))
         self.print()
+        self.assertEqual(len(self.printed()), 2)
+
+    def test_a_workbook_that_does_not_tell_its_front_sheet_is_still_printed(self):
+        """どこへ戻すのか分からないだけで、印刷ごと止めない。"""
+        front = self.put(Sheet("売上"), Sheet("経費")).ActiveSheet
+        answers = itertools.chain([ComError("ActiveSheet プロパティを取得できません")], itertools.repeat(front))
+        with mock.patch.object(Workbook, "ActiveSheet", mock.PropertyMock(side_effect=answers), create=True):
+            self.print()
         self.assertEqual(len(self.printed()), 2)
 
     def test_a_sheet_that_is_only_just_wider_keeps_its_orientation(self):
@@ -433,13 +448,18 @@ class OrientationTest(ExcelBackendTest):
         }
         self.assertEqual(self.sideways(**sheets), {"工程表"})
 
-    def test_a_print_area_of_whole_columns_ends_where_the_writing_ends(self):
-        """行が増えても直さずに済むように、印刷範囲を A:N と列ごと選ぶ人がいる。百万行の縦長と見ると、表が分かれる。"""
+    def test_a_print_area_of_whole_columns_or_rows_ends_where_the_writing_ends(self):
+        """行が増えても直さずに済むように、印刷範囲を A:N と列ごと選ぶ人がいる。百万行の縦長と見ると、表が分かれる。
+
+        1:300 と行ごと選んだ縦長の名簿は、逆に、1 万列の横長と見ると、縦向きに作ってあるのに横向きで出る。
+        """
         sheets = {
             "集計": {"size": WIDE, "print_area": (400, WHOLE_COLUMN), "pages": (2, 1)},
             "名簿": {"size": TALL, "print_area": (200, WHOLE_COLUMN), "pages": (2, 1)},
+            "行ごとの集計": {"size": WIDE, "print_area": (WHOLE_ROW, 200), "pages": (2, 1)},
+            "行ごとの名簿": {"size": TALL, "print_area": (WHOLE_ROW, 400), "pages": (2, 1)},
         }
-        self.assertEqual(self.sideways(**sheets), {"集計"})
+        self.assertEqual(self.sideways(**sheets), {"集計", "行ごとの集計"})
 
     def test_a_number_excel_cannot_give_turns_nothing(self):
         """何枚になるか分からないまま横にすると、1 枚に入っていた様式が崩れる。Excel は、でたらめな数も答える。"""

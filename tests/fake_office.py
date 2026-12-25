@@ -35,8 +35,9 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
 - Excel は、「ページ レイアウト」の表示で保存したブックの、前に出ていないシートを、書いてあっても 0 枚と答える
   （国の様式で確かめた）。`Sheet(pages=0, in_front=4)` と書く。前に出すと、そのシートのマクロが動く。印刷の前に動く
   マクロは「前に出ているシート」に書くことがあるので、刷った瞬間に前にあったものを `Printout.front` に残す
-- 印刷範囲を A:N のように列ごと選ぶと、Excel は、いちばん下の行までの高さを答える（国の様式で確かめた）。
-  `Sheet(print_area=(幅, WHOLE_COLUMN))` と書く
+- 印刷範囲を A:N のように列ごと選ぶと、Excel は、いちばん下の行までの高さを答える。1:300 のように行ごと選ぶと、
+  いちばん右の列までの幅を答える（どちらも国の様式で確かめた）。`Sheet(print_area=(幅, WHOLE_COLUMN))`、
+  `Sheet(print_area=(WHOLE_ROW, 高さ))` と書く
 - Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
@@ -85,8 +86,8 @@ WORD_CONSTANTS = {
 }
 
 
-ROWS = 1_048_576  # 1 枚のシートの、いちばん下の行
-WHOLE_COLUMN = ROWS * 17.25  # いちばん下の行までの高さ（ポイント）
+ROWS, COLUMNS = 1_048_576, 16_384  # 1 枚のシートの、いちばん下の行と、いちばん右の列
+WHOLE_COLUMN, WHOLE_ROW = ROWS * 17.25, COLUMNS * 54.0  # そこまでの高さと幅（ポイント）
 
 
 class ComError(Exception):
@@ -292,7 +293,7 @@ class Sheet:
         if breaks is not None:
             self.HPageBreaks, self.VPageBreaks = (Count(self.PageSetup, answer) for answer in breaks)
         self._in_front = in_front
-        self.Rows = SimpleNamespace(Count=ROWS)
+        self.Rows, self.Columns = SimpleNamespace(Count=ROWS), SimpleNamespace(Count=COLUMNS)
         self.book: Workbook | None = None
 
     @property
@@ -302,6 +303,7 @@ class Sheet:
     def Activate(self) -> None:
         if self.Application.EnableEvents:
             self.Application.office.problems.append("シートのマクロを動かした（窓を出されると、返事を待って固まる）")
+        self.Application.office.log.append(f"Activate {self.Name}")
         if self._in_front is not None:
             self.PageSetup.Pages = Count(self.PageSetup, self._in_front)
         self.book.ActiveSheet = self
@@ -310,7 +312,8 @@ class Sheet:
         if not address or address != self.PageSetup.PrintArea:
             raise ComError(f"{address} という範囲はありません")
         width, height = self._print_area
-        return SimpleNamespace(Width=width, Height=height, Rows=SimpleNamespace(Count=round(height / 17.25)))
+        rows, columns = SimpleNamespace(Count=round(height / 17.25)), SimpleNamespace(Count=round(width / 54))
+        return SimpleNamespace(Width=width, Height=height, Rows=rows, Columns=columns)
 
     def PrintOut(self, Copies: int = 1) -> None:
         self.book._print(self.Name, Copies, self.PageSetup.snapshot(), front=self.book.ActiveSheet.Name)

@@ -220,7 +220,8 @@ def printed_range(sheet):
         area = sheet.PageSetup.PrintArea
         if area:
             cells = sheet.Range(area)
-            if cells.Rows.Count == sheet.Rows.Count:  # 列ごと選んである（A:N など）。出るのは、書いてある行まで
+            # 列ごと（A:N など）か、行ごと（1:300 など）選んである。出るのは、書いてあるところまで。
+            if cells.Rows.Count == sheet.Rows.Count or cells.Columns.Count == sheet.Columns.Count:
                 cells = sheet.Application.Intersect(cells, sheet.UsedRange) or cells
             return cells
     except Exception:
@@ -292,6 +293,9 @@ def _front_sheet_kept(workbook):
     with contextlib.suppress(Exception):
         front = workbook.ActiveSheet
     yield
-    if front is not None:
-        with contextlib.suppress(Exception):
+    if front is None:
+        return
+    # 動いていなければ、触らない。同じ Excel で別のブックを開いて使っている人の前へ、印刷中のブックが出てくる。
+    with contextlib.suppress(Exception):
+        if workbook.ActiveSheet.Name != front.Name:
             _bring_to_front(front)

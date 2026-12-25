@@ -238,10 +238,28 @@ MUTS = [
     (
         "前に戻せないシートがあると、印刷が止まる",
         P,
-        "        with contextlib.suppress(Exception):\n            _bring_to_front(front)\n",
-        "        _bring_to_front(front)\n",
+        "    with contextlib.suppress(Exception):\n        if workbook",
+        "    if True:\n        if workbook",
     ),
-    ("列ごと選んだ印刷範囲を、百万行の縦長と見る", P, "if cells.Rows.Count == sheet.Rows.Count:", "if False:"),
+    (
+        "どのシートが前にあるかを答えないブックを、印刷できない",
+        P,
+        "    with contextlib.suppress(Exception):\n        front = workbook.ActiveSheet\n",
+        "    front = workbook.ActiveSheet\n",
+    ),
+    (
+        "ほかのブックを使っている人の前へ、印刷中のブックを出す",
+        P,
+        "if workbook.ActiveSheet.Name != front.Name:",
+        "if True:",
+    ),
+    ("列ごと選んだ印刷範囲を、百万行の縦長と見る", P, "if cells.Rows.Count == sheet.Rows.Count or ", "if "),
+    (
+        "行ごと選んだ印刷範囲を、1 万列の横長と見る",
+        P,
+        " or cells.Columns.Count == sheet.Columns.Count:",
+        ":",
+    ),
     ("左右の中央に寄せない", P, "        sheet.PageSetup.CenterHorizontally = True", "        pass"),
     (
         "中央に寄せさせないシートを、印刷できない",
