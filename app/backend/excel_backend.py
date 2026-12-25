@@ -224,10 +224,13 @@ def _excel_paper_constant(name: str) -> int | None:
 
 
 def _apply_sheet_paper(sheet, paper_const: int | None) -> None:
-    """選んだ用紙を書き込む。A4 を自分の番号で持つプリンターだと、Excel は 9 番を断る。大きさは、もう確かめてある。"""
-    if paper_const is not None:
-        with contextlib.suppress(Exception):
-            sheet.PageSetup.PaperSize = paper_const
+    if paper_const is None:
+        return
+    try:
+        sheet.PageSetup.PaperSize = paper_const
+    except Exception as exc:
+        # A4 を自分の番号で持つプリンターだと、Excel は 9 番を断る。シートの用紙は確かめてあるので、そのまま刷る。
+        _LOG.warning("Excel refused the paper %s: %s", paper_const, exc)
 
 
 def _apply_sheet_centering(sheet) -> None:

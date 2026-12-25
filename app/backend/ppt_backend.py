@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import logging
 import shutil
 import tempfile
 import threading
@@ -12,6 +13,7 @@ from app.backend.printer_utils import get_default_printer_name, list_paper_sizes
 from app.i18n import t
 from app.model.print_job import PrintJob
 
+_LOG = logging.getLogger(__name__)
 _in_use = threading.RLock()
 
 # 資料には、前に刷ったときの選び方が残っている。配布資料や一部のスライドだけで出ると、一覧の枚数ともプレビューとも違う。
@@ -126,8 +128,10 @@ class PptBackend:
                 if job.printer_name:
                     presentation.PrintOptions.ActivePrinter = job.printer_name
                 for name, value in _PRINT_OPTIONS.items():
-                    with contextlib.suppress(Exception):  # 1 つ断られても、刷るのはやめない
+                    try:
                         setattr(presentation.PrintOptions, name, value)
+                    except Exception as exc:  # 1 つ断られても、刷るのはやめない
+                        _LOG.warning("PowerPoint refused %s: %s", name, exc)
                 # 印刷が終わったかを聞く口も無い。裏で印刷させると、送り終わる前に Quit してしまう。
                 presentation.PrintOptions.PrintInBackground = False
                 presentation.PrintOut(Copies=job.copies)

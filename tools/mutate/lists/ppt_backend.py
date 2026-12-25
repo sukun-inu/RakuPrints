@@ -90,9 +90,10 @@ MUTS = [
     (
         "刷り方を 1 つ断られると、資料が刷れない",
         P,
-        "with contextlib.suppress(Exception):  # 1 つ断られても、刷るのはやめない",
-        "with contextlib.suppress(ZeroDivisionError):",
+        "except Exception as exc:  # 1 つ断られても、刷るのはやめない",
+        "except ZeroDivisionError as exc:",
     ),
+    ("断られたことが、ログに残らない", P, '_LOG.warning("PowerPoint refused %s: %s", name, exc)', "pass"),
     (
         "隠そうとして、断られて止まる",
         P,

@@ -65,7 +65,10 @@ class PrintingTest(PptBackendTest):
     def test_a_setting_that_powerpoint_refuses_does_not_stop_the_slides(self):
         """会社の PowerPoint の版は、まちまち。1 つ断られただけで、資料が 1 件も刷れなくなってはいけない。"""
         self.put(Presentation(refuse=["OutputType"]))
-        self.print(copies=2)
+        with self.assertLogs("app.backend.ppt_backend", "WARNING") as told:
+            self.print(copies=2)
+        self.assertEqual(len(told.output), 1)
+        self.assertIn("refused OutputType", told.output[0])
         self.assertEqual(self.printed(), [("提案書.pptx", 2, USUAL)])
         self.assertIs(self.office.printouts[0].setup["FitToPage"], True)
 

@@ -413,16 +413,17 @@ MUTS = [
         "sheets = [sheet.Name for sheet in workbook.Worksheets if sheet.Visible == -1]",
         "sheets = [sheet.Name for sheet in workbook.Worksheets]",
     ),
-    (
-        "選んだ用紙を、Excel に伝えない",
-        P,
-        "            sheet.PageSetup.PaperSize = paper_const\n",
-        "            pass\n",
-    ),
+    ("選んだ用紙を、Excel に伝えない", P, "        sheet.PageSetup.PaperSize = paper_const\n", "        pass\n"),
     (
         "A4 を自分の番号で持つプリンターで、Excel が全部「失敗」になる",
         P,
-        "        with contextlib.suppress(Exception):\n            sheet.PageSetup.PaperSize",
-        "        with contextlib.suppress(ZeroDivisionError):\n            sheet.PageSetup.PaperSize",
+        "PaperSize = paper_const\n    except Exception as exc:",
+        "PaperSize = paper_const\n    except ZeroDivisionError as exc:",
+    ),
+    (
+        "用紙を断られたことが、ログに残らない",
+        P,
+        '_LOG.warning("Excel refused the paper %s: %s", paper_const, exc)',
+        "pass",
     ),
 ]

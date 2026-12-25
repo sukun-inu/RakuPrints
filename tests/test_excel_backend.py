@@ -292,7 +292,9 @@ class PaperSizeTest(ExcelBackendTest):
             with self.subTest(selected=selected):
                 self.office.printouts.clear()
                 self.put(Sheet("売上", refuse=["PaperSize"]))
-                self.print(paper_size="A4", excel_sheets=selected)
+                with self.assertLogs("app.backend.excel_backend", "WARNING") as told:
+                    self.print(paper_size="A4", excel_sheets=selected)
+                self.assertIn("refused the paper 9", told.output[0])
                 self.assertEqual(len(self.office.printouts), 1)
 
     def test_only_the_selected_sheets_have_to_match_the_paper(self):
