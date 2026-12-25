@@ -14,6 +14,15 @@ from app.model.print_job import PrintJob
 
 _in_use = threading.RLock()
 
+# 資料には、前に刷ったときの選び方が残っている。配布資料や一部のスライドだけで出ると、一覧の枚数ともプレビューとも違う。
+# 用紙に合わせないと、16:9 のスライドは、A4 の左右が 2 センチずつ切れる（PowerPoint の画面では、もともと合わせてある）。
+_PRINT_OPTIONS = {
+    "OutputType": 1,  # ppPrintOutputSlides
+    "RangeType": 1,  # ppPrintAll
+    "PrintHiddenSlides": True,  # 一覧の枚数にも入れている。PowerPoint の画面から刷っても、ふつうは出る
+    "FitToPage": True,
+}
+
 
 def _resolve_printer_name(job: PrintJob) -> str:
     if job.printer_name:
@@ -116,6 +125,9 @@ class PptBackend:
                 # PowerPoint の app.ActivePrinter は読み取り専用。出る先は、資料の側の PrintOptions で選ぶ。
                 if job.printer_name:
                     presentation.PrintOptions.ActivePrinter = job.printer_name
+                for name, value in _PRINT_OPTIONS.items():
+                    with contextlib.suppress(Exception):  # 1 つ断られても、刷るのはやめない
+                        setattr(presentation.PrintOptions, name, value)
                 # 印刷が終わったかを聞く口も無い。裏で印刷させると、送り終わる前に Quit してしまう。
                 presentation.PrintOptions.PrintInBackground = False
                 presentation.PrintOut(Copies=job.copies)

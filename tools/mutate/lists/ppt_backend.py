@@ -83,6 +83,16 @@ MUTS = [
     ("利用者が開いている PowerPoint に相乗りする", P, "client.DispatchEx(", "client.Dispatch("),
     ("選んだプリンターに出ない", P, "PrintOptions.ActivePrinter = job.printer_name", 'PrintOptions.ActivePrinter = ""'),
     ("裏で印刷させて、送り終わる前に終わらせる", P, "PrintInBackground = False", "PrintInBackground = True"),
+    ("16:9 のスライドの左右が切れる", P, '    "FitToPage": True,\n', ""),
+    ("前に配布資料で刷った資料が、配布資料で出る", P, '    "OutputType": 1,  # ppPrintOutputSlides\n', ""),
+    ("前に刷ったスライドだけが出る", P, '    "RangeType": 1,  # ppPrintAll\n', ""),
+    ("隠したスライドの分、一覧の枚数より少なく出る", P, '"PrintHiddenSlides": True,', '"PrintHiddenSlides": False,'),
+    (
+        "刷り方を 1 つ断られると、資料が刷れない",
+        P,
+        "with contextlib.suppress(Exception):  # 1 つ断られても、刷るのはやめない",
+        "with contextlib.suppress(ZeroDivisionError):",
+    ),
     (
         "隠そうとして、断られて止まる",
         P,

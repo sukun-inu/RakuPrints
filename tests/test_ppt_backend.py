@@ -48,6 +48,27 @@ class PrintingTest(PptBackendTest):
         self.print()
         self.assertFalse(self.office.printouts[0].background)
 
+    def test_every_slide_is_fitted_to_the_paper(self):
+        """頼まないと、スライドの大きさのまま出る。いまの資料（16:9）は A4 より広く、左右が 2 センチずつ切れる。"""
+        self.put(Presentation(size=(960, 540)))
+        self.print()
+        self.assertIs(self.office.printouts[0].setup["FitToPage"], True)
+
+    def test_all_the_slides_come_out_however_they_were_printed_last_time(self):
+        """「1 枚に 6 スライド」や「3 枚目だけ」で刷って保存した資料が、その形で出る。一覧の枚数とも見本とも違う。"""
+        six_on_a_page, some_slides = 4, 4
+        self.put(Presentation(slides=12, OutputType=six_on_a_page, RangeType=some_slides, PrintHiddenSlides=False))
+        self.print()
+        setup = self.office.printouts[0].setup
+        self.assertEqual((setup["OutputType"], setup["RangeType"], setup["PrintHiddenSlides"]), (1, 1, True))
+
+    def test_a_setting_that_powerpoint_refuses_does_not_stop_the_slides(self):
+        """会社の PowerPoint の版は、まちまち。1 つ断られただけで、資料が 1 件も刷れなくなってはいけない。"""
+        self.put(Presentation(refuse=["OutputType"]))
+        self.print(copies=2)
+        self.assertEqual(self.printed(), [("提案書.pptx", 2, USUAL)])
+        self.assertIs(self.office.printouts[0].setup["FitToPage"], True)
+
     def test_the_original_is_opened_read_only(self):
         """共有フォルダーの資料が、印刷している間「使用中」になり、開いている人が保存できなくなる。"""
         self.print()

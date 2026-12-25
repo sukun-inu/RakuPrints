@@ -387,14 +387,29 @@ class Document(OfficeFile):
         self._close(SaveChanges)
 
 
+class PrintOptions(PageSetup):
+    """資料といっしょに保存してある刷り方。本物に無い名前へ書くと断る（あるものは、PowerPoint の部品の目録で見た）。"""
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name not in self.__dict__:
+            raise AttributeError(name)
+        super().__setattr__(name, value)
+
+
 class Presentation(OfficeFile):
-    """大きさはポイント。はじめの値は、PowerPoint の「A4 210x297 mm」（横）。"""
+    """大きさはポイント。はじめの値は、PowerPoint の「A4 210x297 mm」（横）。`saved` は、保存してある刷り方。"""
 
     def __init__(
-        self, slides: int = 1, size: tuple[float, float] = (841.89, 595.28), print_error: Exception | None = None
+        self,
+        slides: int = 1,
+        size: tuple[float, float] = (841.89, 595.28),
+        print_error: Exception | None = None,
+        refuse: Iterable[str] = (),
+        **saved: Any,
     ) -> None:
         self.PageSetup = SimpleNamespace(SlideWidth=size[0], SlideHeight=size[1])
-        self.PrintOptions = SimpleNamespace(ActivePrinter="", PrintInBackground=True)
+        usual = {"OutputType": 1, "RangeType": 1, "PrintHiddenSlides": False, "FitToPage": False}
+        self.PrintOptions = PrintOptions(refuse, ActivePrinter="", PrintInBackground=True, **{**usual, **saved})
         self.Slides = SimpleNamespace(Count=slides)
         self.with_window: Any = True
         self.print_error = print_error
@@ -406,7 +421,7 @@ class Presentation(OfficeFile):
     def PrintOut(self, Copies: int = 1) -> None:
         if self.PrintOptions.ActivePrinter:
             self.app.printer = self.PrintOptions.ActivePrinter
-        self._print("", Copies, {}, bool(self.PrintOptions.PrintInBackground))
+        self._print("", Copies, self.PrintOptions.snapshot(), bool(self.PrintOptions.PrintInBackground))
 
     # PowerPoint の Close は「保存するか」を受け取らない（渡すと落ちる）。
     def Close(self) -> None:
