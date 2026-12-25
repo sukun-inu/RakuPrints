@@ -7,8 +7,8 @@ A Windows app for printing a lot of files at once.
 A folder with PDFs, Excel sheets, Word documents and PowerPoint decks mixed together
 does not have to be opened one file at a time. Drag the whole lot in and press print.
 
-It **switches printers automatically per file type**, and works out
-page orientation for Excel sheets by looking at the content. A preview shows the first page
+It **switches printers automatically per file type**, and turns a wide Excel table to
+landscape when portrait would split its columns onto separate pages. A preview shows the first page
 of the files you select, up to eight at a time, so a wrong file is noticed before it reaches paper.
 
 > **Impact —** Built to replace a manual Adobe Acrobat workflow at a vehicle inspection
@@ -21,7 +21,7 @@ of the files you select, up to eight at a time, so a wrong file is noticed befor
 
 - Batch printing across PDF, Excel, Word and PowerPoint
 - Automatic printer selection per file type; copies, paper size and duplex (PDF)
-- Automatic page-orientation detection for Excel sheets
+- Wide Excel tables in landscape when portrait would split their columns (can be switched off)
 - Preview of the first page, to catch a wrong file before paper is used
 - Progress and result display, with error logging
 - Drag and drop, dark and light themes, UI in Japanese, English, Korean and Chinese
