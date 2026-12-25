@@ -71,7 +71,7 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 - `job_manager.py` - `JobManager` manages the job queue (add/remove/reorder), applies printer rules, and emits Qt signals on changes.
 - `job_executor.py` - `JobExecutor` (QThread) iterates through enabled jobs and dispatches to appropriate backend. Emits progress/status signals.
 - `rules_engine.py` - Resolves which printer to use based on file extension rules defined in `app/config/rules.json`.
-- `excel_orientation_analyzer.py` - Background analyzer that checks Excel sheet dimensions to recommend portrait/landscape orientation.
+- `excel_orientation_analyzer.py` - For "Ask first": finds the sheets that printing would turn to landscape, before the user is asked.
 - `update_manager.py` - When to look for updates, what to ask, and when to install.
 
 **Updates (`app/updates.py`, `app/update_*.py`, `app/net/`)**
@@ -82,11 +82,12 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 
 **Backend (`app/backend/`)**
 - `pdf_backend.py` - Spawns a subprocess (`--pdf-worker`) to render PDF pages via PyMuPDF and send to printer via GDI.
-- `excel_backend.py` - Uses COM automation (`win32com.client`) to open Excel and call `PrintOut()`. Handles sheet selection and auto-orientation.
+- `excel_backend.py` - Uses COM automation (`win32com.client`) to open Excel and call `PrintOut()`. Handles sheet selection and orientation. A sheet keeps the orientation saved in the file, unless portrait splits a wide table: `turn_sideways_if_better()`, shared by printing, the question and the page counts in the list.
 - `word_backend.py` - COM automation for Word documents.
 - `ppt_backend.py` - COM automation for PowerPoint files.
 - `office_utils.py` - How Excel and Word are ended. A document the user opens meanwhile lands in our hidden Excel or Word; then it is handed over instead (Excel refuses every call while a cell is being typed into, so it is asked again). Never call `Quit()` on them directly.
-- `pdf_draw.py` - How a PDF page is drawn, and how a damaged PDF is recognised. Used by the worker and the preview.
+- `pdf_worker.py` - The subprocess: places each page on the paper. "Auto" prints at 100 % and shrinks only a page whose lines or text would land in the printer's margins (`_auto_factor()`); forms that must not be scaled depend on it.
+- `pdf_draw.py` - How a PDF page is drawn, where its ink is, and how a damaged PDF is recognised. Used by the worker and the preview.
 - `printer_utils.py` - Windows printer enumeration and management via `win32print`. Anything that changes the Windows default printer (choosing a printer in Word does) belongs inside `default_printer_lent_to()`; it puts the printer back and makes two open windows take turns. Excel only takes a printer in its own spelling (`excel_printer_names()`).
 
 **UI (`app/ui/`)**
