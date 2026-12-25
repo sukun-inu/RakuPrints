@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import subprocess
 import sys
@@ -90,7 +91,7 @@ class FilePrinter(Printer):
 
     def pageLayout(self):
         if "printable area" in self.silent_about:
-            return SimpleNamespace(paintRectPixels=lambda _resolution: QtCore.QRect())
+            return SimpleNamespace(paintRectPixels=lambda _dpi: QtCore.QRect(), fullRect=lambda _unit: QtCore.QRectF())
         return super().pageLayout()
 
     def pageRect(self, unit):
@@ -622,10 +623,11 @@ class PlacementTest(PdfWorkerTestCase):
     def test_a_driver_that_reports_no_printable_area_still_gets_a_full_page(self):
         """印刷できる範囲を返さないドライバーがある。大きさ 0 のまま計算すると、白紙か点だけの紙が出る。"""
         self.margins = (30, 30, 30, 30)
-        for silent_about, edge in (({"printable area"}, 30), ({"printable area", "page"}, 0)):
-            with self.subTest(silent_about=silent_about):
+        silences = (({"printable area"}, 30), ({"printable area", "page"}, 0))
+        for (silent_about, edge), mode in itertools.product(silences, ("fit", "auto")):
+            with self.subTest(silent_about=silent_about, mode=mode):
                 self.silent_about = silent_about
-                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode="fit")
+                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode=mode)
                 self.assertGreater(sheet.content_size[0], A4[0] - 2 * edge - 8)
                 self.assert_inside(sheet, (edge, edge, A4[0] - edge, A4[1] - edge))
                 self.assertEqual(sheet.corners, CORNERS)
@@ -634,9 +636,9 @@ class PlacementTest(PdfWorkerTestCase):
         """用紙の大きさを返さないドライバーでも、印刷できる範囲の真ん中に全体が載る。"""
         self.silent_about = {"paper"}
         self.margins = (10, 20, 40, 60)
-        for whole_sheet in (False, True):
-            with self.subTest(whole_sheet=whole_sheet):
-                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode="fit", pdf_use_paper_rect=whole_sheet)
+        for whole_sheet, mode in itertools.product((False, True), ("fit", "auto")):
+            with self.subTest(whole_sheet=whole_sheet, mode=mode):
+                sheet = self.print_sheet(self.pdf((A4, "cyan")), pdf_scale_mode=mode, pdf_use_paper_rect=whole_sheet)
                 self.assert_inside(sheet, (10, 20, A4[0] - 40, A4[1] - 60))
                 self.assertGreater(sheet.content_size[0], 480)
                 self.assertEqual(sheet.corners, CORNERS)

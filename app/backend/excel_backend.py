@@ -295,7 +295,7 @@ def _front_sheet_kept(workbook):
     yield
     if front is None:
         return
-    # 動いていなければ、触らない。同じ Excel で別のブックを開いて使っている人の前へ、印刷中のブックが出てくる。
+    # 動いていなければ、触らない。同じ Excel で別のブックを使っている人の前へ、印刷中のブックが出かねない。
     with contextlib.suppress(Exception):
         if workbook.ActiveSheet.Name != front.Name:
             _bring_to_front(front)

@@ -74,6 +74,7 @@ MUTS = [
         "center = sheet.center()\n                    x = ",
         "center = paper_rect.center()\n                    x = ",
     ),
+    ("紙の大きさを答えないドライバーで、左上の角へ寄って切れる", W, "    if real.isEmpty():", "    if False:"),
     ("98% のとき、余白のぶんも重ねて縮める", W, "wanted / share)", "wanted)"),
     ("98% にしても、100% で出る", W, "    largest *= share\n", ""),
     ("上げた倍率のぶん、余白にかかるページが縮みすぎる", W, "min(1.0, scale_percent)", "scale_percent"),

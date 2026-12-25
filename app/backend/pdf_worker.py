@@ -39,6 +39,8 @@ def _on_real_paper(printer, paper: QtCore.QRectF, area) -> QtCore.QRectF:
     なっていて、その端に寄せた細い線は、紙に出ない。
     """
     real = printer.pageLayout().fullRect(QtGui.QPageLayout.Millimeter).size() * (printer.resolution() / 25.4)
+    if real.isEmpty():  # 紙の大きさを答えないドライバー。0 と思って除くと、ページが左上の角へ寄って切れる
+        return QtCore.QRectF(area)
     too_wide, too_high = max(0, paper.width() - real.width()), max(0, paper.height() - real.height())
     return QtCore.QRectF(area).adjusted(0, 0, -too_wide, -too_high)
 
