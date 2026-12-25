@@ -27,6 +27,7 @@ app/
 	                    # 更新が届くかの点検（--check-update）もここから
 	app_context.py      # 設定・ルール管理
 	i18n.py             # 画面の文（4 つの言語）
+	licenses.py         # 入っている部品と、そのライセンス（licenses/ を読む）
 	error_text.py       # 失敗の理由を、使う人に見せる言葉にする
 	selfcheck.py        # 固めた exe が、このパソコンで動くかを自分で確かめる
 	backend/            # 印刷処理（PDF, Office, プリンター管理）
@@ -42,6 +43,7 @@ app/
 	update_setup.py     # インストーラーを始めて、アプリを閉じてよいところまで
 	update_problem.py   # 更新できなかった理由の言い換え
 	version.py          # 版。ここにだけ書く
+licenses/               # 入っている部品の表（parts.toml）と、ライセンスの文。アプリといっしょに配る
 tests/                  # テスト（本物のプリンター・Office・ネットワークには触らない）
 e2e/                    # 固めた exe を本当に動かすテスト（CI の Build）
 tools/                  # CI とリリースの道具、変異テスト

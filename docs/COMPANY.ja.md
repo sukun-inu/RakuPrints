@@ -216,3 +216,18 @@ reg add "HKLM\Software\Policies\RakuPrint" /v UpdateCheck /t REG_DWORD /d 0 /f /
 
 困ったときは、[Issues](https://github.com/sukun-inu/RakuPrints/issues) に、上の結果のファイルを添えて書いてください。社内の
 サーバーの名前や利用者の名前が入っていることがあるので、伏せてから。
+
+---
+
+## 8. ライセンス
+
+配っているアプリは、全体で [GNU AGPL 3.0](../licenses/AGPL-3.0.txt) です。PDF を扱う部品（PyMuPDF）が、この条件で配られているため
+です。
+
+- **会社の中で使うことと、社内のパソコンに配ることには、条件がありません。** 費用も届け出も要りません。印刷した書類や、ほかの
+  ソフトには、何も及びません
+- 社外の人に渡すときは、AGPL の条件に従ってください。手を加えていないものなら、
+  [配布のページ](https://github.com/sukun-inu/RakuPrints/releases) の場所を伝えるのが、いちばん簡単です
+
+入っている部品と、それぞれのライセンスは [licenses/parts.toml](../licenses/parts.toml) に、版ごとの一覧（SBOM）は、配布のページの
+`RakuPrint_版の番号.sbom.cdx.json` にあります。

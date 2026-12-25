@@ -47,6 +47,9 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
   On the owner's PC, run only black, ruff and the test module you are changing. No installer builds, no whole mutation
   lists, nothing that opens windows, prints or changes Windows settings, unless the owner asks for it.
 - After changing `requirements.txt`, run `python tools/lock.py`.
+- Every file inside the packaged app must belong to a part in `licenses/parts.toml` (licence, copyright, source). The build
+  stops at anything else, also at what a new version of a dependency brings along. The app as a whole is AGPL-3.0 because of
+  PyMuPDF; our own code stays MIT (`LICENSE`).
 
 ## Versions and releases
 
@@ -99,6 +102,10 @@ python -m tools.mutate.run rules_engine     # break one module on purpose; the t
 
 **Application State (`app/app_context.py`)**
 - `AppContext` - Singleton holding `UserSettings` and extension-to-printer rules. Persists to `app/config/user_settings.json` and `app/config/rules.json`. Emits signals when settings change.
+
+**Licences (`app/licenses.py`, `licenses/`, `tools/licenses.py`)**
+- `licenses/parts.toml` lists the parts inside the app. The Licenses window, the part list (SBOM), the text of a release and
+  the daily watch are all made from it. The texts beside it are shipped with the app.
 
 **Internationalization (`app/i18n.py`)**
 - `t(key, **kwargs)` function for translations. Supports Japanese (default), English, Korean, and Chinese. Language detection from Windows UI language or locale.
