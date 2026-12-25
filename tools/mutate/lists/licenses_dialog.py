@@ -14,7 +14,7 @@ MUTS = [
     ("文の中の記号が、飾りになって消える", FILE, QUOTED, "licenses.read_text(name).expandtabs().rstrip()"),
     ("古い文の見出しが、左に寄る", FILE, ".expandtabs()", ""),
     ("ソースの場所を出さない", FILE, "        if link:\n", "        if False:\n"),
-    ("ソースの場所を、押しても開かない", FILE, "[{link}]({link})", "{link}"),
+    ("ソースの場所を、押しても開かない", FILE, ": {link}", ": `{link}`"),
     ("版の分からない部品に、空の「バージョン」が出る", FILE, "        if version:\n", "        if True:\n"),
     ("英語の画面でも、アプリの名前だけ日本語で出る", FILE, '[t("app_title"), ', "[self._parts[0].name, "),
     (

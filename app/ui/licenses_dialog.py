@@ -54,7 +54,8 @@ class LicensesDialog(QtWidgets.QDialog):
             lines.append(f"- {t('licenses_version')}: {version}")
         lines.append(f"- {t('licenses_license')}: {part.license.removeprefix('LicenseRef-')}")
         if link:
-            lines.append(f"- {t('licenses_source')}: [{link}]({link})")
+            # 場所をそのまま書けば、Qt が、押すと開くようにする。
+            lines.append(f"- {t('licenses_source')}: {link}")
         for name in part.texts:
             # 囲みの中は、文のとおりの行と字下げで出る。タブだけは、古い文が 8 桁のつもりなのに、Qt が 4 桁に詰める。
             lines += ["", "---", "", "```", licenses.read_text(name).expandtabs().rstrip(), "```"]

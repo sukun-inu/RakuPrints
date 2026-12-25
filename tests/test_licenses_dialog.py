@@ -22,12 +22,17 @@ class LicensesDialogTest(UiTestCase):
             with self.subTest(part.name):
                 self.dialog.list_widget.setCurrentRow(row)
                 version = part.version()
-                name, *facts = self.dialog.body_view.toPlainText().split("\n")
-                self.assertEqual((name, facts[0]), (part.name, part.copyright))
-                self.assertEqual(f"バージョン: {version}" in facts, bool(version))
-                self.assertIn(f"ライセンス: {part.license.removeprefix('LicenseRef-')}", facts)
                 link = part.link(version)
-                self.assertEqual(f"ソース: {link}" in facts, bool(link))
+                expected = [
+                    part.name,
+                    part.copyright,
+                    *([f"バージョン: {version}"] if version else []),
+                    f"ライセンス: {part.license.removeprefix('LicenseRef-')}",
+                    *([f"ソース: {link}"] if link else []),
+                    "",  # 文との間の線
+                ]
+                # 1 行ずつ比べる。分からないものの行が、空のまま残っていても気づくように。
+                self.assertEqual(self.dialog.body_view.toPlainText().split("\n")[: len(expected)], expected)
                 self.assertEqual(f'href="{link}"' in self.dialog.body_view.toHtml(), bool(link))
 
     def test_the_texts_are_shown_word_for_word(self):
