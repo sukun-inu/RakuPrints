@@ -40,6 +40,9 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
   `Sheet(print_area=(WHOLE_ROW, 高さ))` と書く
 - Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
+- Word の用紙の番号（`PageSetup.PaperSize`）は、当てにならない。日本の B4 の書類を、B4（10）ではなく「ユーザー設定」
+  （41）と答え、縦のページと横のページが交ざった A4 の書類は、9999999 と答える（どちらも国の様式で確かめた）。前は、
+  それで断っていた。だから、ここには置いていない。大きさ（`PageWidth`・`PageHeight`）を、章（`Sections`）ごとに聞く
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
 - `win32print` に `DC_PAPERNAMES` は無く（あるのは win32con）、`DeviceCapabilities` はポートに None を受け取らない
 """
@@ -74,16 +77,8 @@ EXCEL_CONSTANTS = {
     "xlPortrait": 1,
     "xlLandscape": 2,
 }
-WORD_CONSTANTS = {
-    "wdPaperLetter": 2,
-    "wdPaperLegal": 4,
-    "wdPaperA3": 6,
-    "wdPaperA4": 7,
-    "wdPaperA5": 9,
-    "wdPaperB4": 10,
-    "wdPaperB5": 11,
-    "wdStatisticPages": 2,
-}
+WORD_CONSTANTS = {"wdStatisticPages": 2}
+WORD_UNDEFINED = 9999999  # 章ごとに違うとき
 
 
 ROWS, COLUMNS = 1_048_576, 16_384  # 1 枚のシートの、いちばん下の行と、いちばん右の列
@@ -360,9 +355,22 @@ class Workbook(OfficeFile):
 
 
 class Document(OfficeFile):
-    def __init__(self, pages: int = 1, print_error: Exception | None = None, **setup: Any) -> None:
-        values = {"PaperSize": WORD_CONSTANTS["wdPaperA4"], "LeftMargin": 85.0, "RightMargin": 85.0}
-        self.PageSetup = PageSetup(**{**values, "MirrorMargins": False, **setup})
+    """`papers` は、章ごとの用紙の大きさ（ポイント）。はじめの値は、Word が A4 の縦の書類に答えるもの。"""
+
+    def __init__(
+        self,
+        pages: int = 1,
+        papers: Iterable[tuple[float, float]] = ((595.3, 841.9),),
+        print_error: Exception | None = None,
+        **setup: Any,
+    ) -> None:
+        sizes = [PageSetup(PageWidth=width, PageHeight=height) for width, height in papers]
+        self.Sections = [SimpleNamespace(PageSetup=size) for size in sizes]
+        values: dict[str, Any] = {"LeftMargin": 85.0, "RightMargin": 85.0, "MirrorMargins": False}
+        for name in ("PageWidth", "PageHeight"):
+            answers = {getattr(size, name) for size in sizes}
+            values[name] = answers.pop() if len(answers) == 1 else WORD_UNDEFINED
+        self.PageSetup = PageSetup(**{**values, **setup})
         self._pages = pages
         self.print_error = print_error
 

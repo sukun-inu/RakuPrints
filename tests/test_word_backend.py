@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from app.backend import word_backend
 from app.backend.word_backend import WordBackend
 from app.model.print_job import FileType
-from tests.fake_office import SLIPS, USUAL, WORD_CONSTANTS, ComError, Document, OfficeTestCase
+from tests.fake_office import SLIPS, USUAL, ComError, Document, OfficeTestCase
 
 LETTER = "C:/文書/案内状.docx"
 
@@ -124,47 +124,64 @@ class PrintingTest(WordBackendTest):
 
 
 class PaperSizeTest(WordBackendTest):
-    """用紙を選んで印刷するとき（wdPaperA4 などの名前が引ける PC）。"""
+    """用紙を選んで印刷するとき。"""
 
-    NAMES = {
-        "A3": "wdPaperA3",
-        "A4": "wdPaperA4",
-        "A4 210 x 297 mm": "wdPaperA4",
-        "A5": "wdPaperA5",
-        "B4 (JIS)": "wdPaperB4",
-        "B5 (JIS)": "wdPaperB5",
-        "Letter": "wdPaperLetter",
-        "Legal": "wdPaperLegal",
+    # その用紙の書類の、ページの大きさ（ポイント）。A4 と B4 は、国の様式を開いた Word が答えたもの。
+    PAPERS = {
+        "A3": (841.9, 1190.55),
+        "A4": (595.3, 841.9),
+        "A5": (419.55, 595.3),
+        "B4": (728.6, 1031.95),
+        "B5": (515.95, 728.6),
+        "Letter": (612.0, 792.0),
+        "Legal": (612.0, 1008.0),
     }
-
-    def setUp(self):
-        super().setUp()
-        self.office.generate_constants()
+    REFUSED = "Word の用紙サイズが選択したサイズと一致しません"
 
     def test_a_document_made_for_the_chosen_paper_is_printed(self):
-        """プリンターごとに用紙の呼び名は違う（「B5 (JIS)」「A4 210 x 297 mm」）。同じ用紙だと分かること。"""
-        for name, constant in self.NAMES.items():
-            with self.subTest(name=name):
-                self.put(Document(PaperSize=WORD_CONSTANTS[constant]))
-                self.print(paper_size=name)
-                self.assertEqual(self.office.printouts[-1].setup["PaperSize"], WORD_CONSTANTS[constant])
-        self.assertEqual(len(self.office.printouts), len(self.NAMES))
+        """プリンターごとに用紙の呼び名は違う（「JIS B4」「B5 (JIS)」）。同じ用紙だと分かること。
+
+        日本の B4 の書類を、Word は「ユーザー設定」の用紙だと答える。それで比べて、B4 を選んだ人の B4 を断っていた。
+        """
+        names = {"A4 210 x 297 mm": "A4", "JIS B4": "B4", "B4 (JIS)": "B4", "B5 (JIS)": "B5"}
+        for name, paper in {**{paper: paper for paper in self.PAPERS}, **names}.items():
+            width, height = self.PAPERS[paper]
+            for size in ((width, height), (height, width)):
+                with self.subTest(name=name, size=size):
+                    self.put(Document(papers=[size]))
+                    self.print(paper_size=name)
+                    setup = self.office.printouts[-1].setup
+                    self.assertEqual((setup["PageWidth"], setup["PageHeight"]), size, "書類の用紙は、変えない")
+
+    def test_pages_of_both_directions_in_one_document_are_printed(self):
+        """縦の文章に、横の表が 1 枚はさまった書類。用紙は、どのページも同じ。"""
+        wide, tall = self.PAPERS["A4"][::-1], self.PAPERS["A4"]
+        self.put(Document(papers=[tall, wide, tall]))
+        self.print(paper_size="A4")
+        self.assertEqual(len(self.printed()), 1)
 
     def test_a_document_made_for_another_paper_is_refused(self):
-        """A3 の図面を A4 に出すと切れる。用紙が入り交じった文書（Word は 9999999 と答える）も、確かめられない。"""
-        for name, constant in self.NAMES.items():
-            for paper in (WORD_CONSTANTS["wdPaperA3"] if constant != "wdPaperA3" else 7, 9999999):
-                with self.subTest(name=name, paper=paper):
-                    self.put(Document(PaperSize=paper))
-                    with self.assertRaisesRegex(RuntimeError, "Word の用紙サイズが選択したサイズと一致しません"):
+        """A3 の図面を A4 に出すと切れる。用紙が入り交じった書類も、選んだ 1 つの用紙では出せない。
+
+        どの PC でも断ること。配った先の PC では wdPaperA4 のような名前が引けず、A3 が黙って A3 の紙に出ていた。
+        """
+        own_size = (567.0, 794.0)  # 200 x 280 mm
+        for name, size in self.PAPERS.items():
+            others = [other for other in self.PAPERS.values() if other != size]
+            for papers in [[other] for other in others] + [[size, others[0]], [others[0], size], [own_size]]:
+                with self.subTest(name=name, papers=papers):
+                    self.put(Document(papers=papers))
+                    with self.assertRaisesRegex(RuntimeError, self.REFUSED):
                         self.print(paper_size=name)
         self.assertEqual(self.printed(), [])
 
     def test_the_paper_is_not_checked_when_none_is_chosen(self):
         """用紙を選んでいなければ、文書に書いてあるとおりに出す。"""
-        self.put(Document(PaperSize=WORD_CONSTANTS["wdPaperA3"]))
-        self.print()
-        self.assertEqual(self.office.printouts[0].setup["PaperSize"], WORD_CONSTANTS["wdPaperA3"])
+        for papers in ([self.PAPERS["A3"]], [self.PAPERS["A4"], self.PAPERS["A3"]]):
+            with self.subTest(papers=papers):
+                self.put(Document(papers=papers))
+                self.print()
+        self.assertEqual(len(self.printed()), 2)
 
 
 class PrinterPaperTest(WordBackendTest):
@@ -201,14 +218,6 @@ class PrinterPaperTest(WordBackendTest):
         self.patch(word_backend, "get_default_printer_name", side_effect=RuntimeError("スプーラーが止まっています"))
         self.print(paper_size="A4")
         self.assertEqual(len(self.printed()), 1)
-
-    def test_a_document_made_for_another_paper_is_refused_on_every_pc(self):
-        """配った先の PC では、wdPaperA4 のような名前が引けない。A4 を選んでも、A3 の文書が黙って A3 の紙に出ていた。"""
-        self.assertFalse(hasattr(self.office.constants, "wdPaperA4"), "makepy を動かしていない PC")
-        self.put(Document(PaperSize=WORD_CONSTANTS["wdPaperA3"]))
-        with self.assertRaisesRegex(RuntimeError, "Word の用紙サイズが選択したサイズと一致しません"):
-            self.print(paper_size="A4")
-        self.assertEqual(self.printed(), [])
 
 
 class CenteringTest(WordBackendTest):
