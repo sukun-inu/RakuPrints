@@ -130,9 +130,10 @@ Windows の設定「Windows で通常使うプリンターを管理する」は�
       共有プリンター（`\\サーバー名\…`）があれば、それも。選んだほうから出て、Windows の「既定のプリンター」は、
       前と同じまま。プリンターが 1 台だけなら、先に、既定を「Microsoft Print to PDF」に変えて、本物のほうを選ぶ
       （ファイルの名前を聞かれたら、違うほうへ出ている）。済んだら、Windows の既定を、元のプリンターに戻す
-- [ ] そのあと、ログ（`%LOCALAPPDATA%\RakuPrint\logging\app.log`）に「Excel refused the printer」の行が無い。あっても、
-      上の項目で、選んだプリンターから出ていれば、公開してよい。その Excel では、1 件ごとに、Windows の既定のプリンターを
-      変えて戻している。行の終わりに Excel の書き方が出ているので、次の版で、それに合わせる
+- [ ] そのあと、ログ（`%LOCALAPPDATA%\RakuPrint\logging\app.log`）に「refused」の入った行が無い。あっても、上の項目の
+      とおりに紙に出ていれば、公開してよい。「Excel refused the printer」なら、その Excel では、1 件ごとに、Windows の
+      既定のプリンターを変えて戻している。行の終わりに Excel の書き方が出ているので、次の版で、それに合わせる。
+      「Excel refused the paper」「PowerPoint refused …」は、用紙や刷り方の頼みを、断られたしるし
 
 **ほかのことをしながら**（同じ名前の Excel と Word を 1 つずつ作り、2 つをいっしょにコピーして、同じフォルダーに
 20 回ほど貼り付けておく。一覧に、Excel と Word が交互に並ぶ）
