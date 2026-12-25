@@ -98,12 +98,16 @@ if ($UpgradeFrom) {
     Step "Install the old version ($($Matches[1]), $mode), save settings and leave it open"
     $oldExe = Install $old $Matches[1] $mode
     New-Item -ItemType Directory (Split-Path -Parent $settings) | Out-Null
-    [IO.File]::WriteAllText($settings, '{"copies": 7, "language_mode": "en", "update_check_enabled": false}')
+    # 言語は書かない。v0.1.0 は、"system" でないと、起動の途中で自分を呼び続ける（v0.1.2 で直っている）。
+    [IO.File]::WriteAllText($settings, '{"copies": 7, "theme_mode": "dark", "update_check_enabled": false}')
     # 使う人は、開いたまま上書きする（会社のネットワークで「今すぐ更新」が通らず、ブラウザーで落としたときなど）。
-    # つながらない先を教えておくのは、v0.1.0 が上の設定を読まずに、更新の知らせの窓を開くかもしれないため。
+    # 更新の確認は、上の設定で切ってある。つながらない先も教えておくのは、念のため。
     $env:HTTPS_PROXY = "http://127.0.0.1:9"
     $oldApp = Open-App $oldExe
     $env:HTTPS_PROXY = $null
+    # 起動に失敗したときのエラーの窓も、窓には違いない。それを閉じただけで合格にしない。
+    $title = $oldApp.MainWindowTitle
+    Assert ($title -in "らーく印刷", "Raku Print") "the old version did not open normally; its window says: $title"
 }
 
 Step "Install $ExpectedVersion"
@@ -165,7 +169,7 @@ finally {
 }
 if ($UpgradeFrom) {
     $kept = [IO.File]::ReadAllText($settings) | ConvertFrom-Json
-    Assert ($kept.copies -eq 7 -and $kept.language_mode -eq "en") "the settings of the old version were lost"
+    Assert ($kept.copies -eq 7 -and $kept.theme_mode -eq "dark") "the settings of the old version were lost"
     Write-Host "  the settings of the old version are still there"
 }
 
