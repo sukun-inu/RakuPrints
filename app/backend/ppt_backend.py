@@ -26,6 +26,22 @@ _PRINT_OPTIONS = {
 }
 
 
+def _has_comments(presentation) -> bool:
+    try:
+        return any(slide.Comments.Count for slide in presentation.Slides)
+    except Exception:
+        return True  # 分からないときは、出さないほうへ。配ったあとでは、取り返せない
+
+
+def _print_options(presentation) -> dict:
+    """スライドだけを、1 枚に 1 つずつ、全部出す頼み方。
+
+    コメントの付いた資料は、何も言わないと、コメントだけの紙も出る。社内のメモが、客に配る束に混ざる。
+    付いていない資料では、この設定に触らない。古い PowerPoint では、手書きの線まで消えるおそれがある。
+    """
+    return {**_PRINT_OPTIONS, "PrintComments": False} if _has_comments(presentation) else _PRINT_OPTIONS
+
+
 def _resolve_printer_name(job: PrintJob) -> str:
     if job.printer_name:
         return job.printer_name
@@ -127,7 +143,7 @@ class PptBackend:
                 # PowerPoint の app.ActivePrinter は読み取り専用。出る先は、資料の側の PrintOptions で選ぶ。
                 if job.printer_name:
                     presentation.PrintOptions.ActivePrinter = job.printer_name
-                for name, value in _PRINT_OPTIONS.items():
+                for name, value in _print_options(presentation).items():
                     try:
                         setattr(presentation.PrintOptions, name, value)
                     except Exception as exc:  # 1 つ断られても、刷るのはやめない

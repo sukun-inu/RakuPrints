@@ -398,11 +398,24 @@ class PrintOptions(PageSetup):
         super().__setattr__(name, value)
 
 
+class Slides:
+    """`comments` は、前のスライドから順に、付いているコメントの数。None なら、聞いても答えない。"""
+
+    def __init__(self, count: int, comments: Iterable[int] | None) -> None:
+        self.Count = count
+        self._comments = comments
+
+    def __iter__(self) -> Iterator[Any]:
+        if self._comments is None:
+            raise ComError("コメントを読めません")
+        return iter([SimpleNamespace(Comments=SimpleNamespace(Count=number)) for number in self._comments])
+
+
 class Presentation(OfficeFile):
     """大きさはポイント。はじめの値は、PowerPoint の「A4 210x297 mm」（横）。`saved` は、保存してある刷り方。
 
     書いていないものは、刷り方を 1 つでも保存した資料に、本物が答えた値にする（用紙に合わせない、非表示スライドは
-    出さない）。何も保存していない資料なら、本物は、どちらも「する」と答える。
+    出さない）。何も保存していない資料なら、本物は、どちらも「する」と答える。コメントは、どちらの資料でも「刷る」。
     """
 
     def __init__(
@@ -411,12 +424,13 @@ class Presentation(OfficeFile):
         size: tuple[float, float] = (841.89, 595.28),
         print_error: Exception | None = None,
         refuse: Iterable[str] = (),
+        comments: Iterable[int] | None = (),
         **saved: Any,
     ) -> None:
         self.PageSetup = SimpleNamespace(SlideWidth=size[0], SlideHeight=size[1])
-        usual = {"OutputType": 1, "RangeType": 1, "PrintHiddenSlides": False, "FitToPage": False}
+        usual = {"OutputType": 1, "RangeType": 1, "PrintHiddenSlides": False, "FitToPage": False, "PrintComments": True}
         self.PrintOptions = PrintOptions(refuse, ActivePrinter="", PrintInBackground=True, **{**usual, **saved})
-        self.Slides = SimpleNamespace(Count=slides)
+        self.Slides = Slides(slides, comments)
         self.with_window: Any = True
         self.print_error = print_error
 

@@ -87,6 +87,19 @@ MUTS = [
     ("前に配布資料で刷った資料が、配布資料で出る", P, '    "OutputType": 1,  # ppPrintOutputSlides\n', ""),
     ("前に刷ったスライドだけが出る", P, '    "RangeType": 1,  # ppPrintAll\n', ""),
     ("隠したスライドの分、一覧の枚数より少なく出る", P, '"PrintHiddenSlides": True,', '"PrintHiddenSlides": False,'),
+    ("コメントだけの紙が、配る束に混ざる", P, '{**_PRINT_OPTIONS, "PrintComments": False}', "_PRINT_OPTIONS"),
+    (
+        "コメントがあるか分からないとき、そのまま出す",
+        P,
+        "        return True  # 分からないときは、出さないほうへ。",
+        "        return False  # ",
+    ),
+    (
+        "コメントの無い資料でも止めて、古い PowerPoint で、手書きの線が消える",
+        P,
+        " if _has_comments(presentation) else _PRINT_OPTIONS",
+        "",
+    ),
     (
         "刷り方を 1 つ断られると、資料が刷れない",
         P,
