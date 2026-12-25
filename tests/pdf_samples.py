@@ -69,12 +69,12 @@ def make_pdf(path: Path, *pages: tuple[tuple[int, int], str], rotation: int = 0,
     return str(path)
 
 
-def make_form(path: Path, size: tuple[int, int], *blocks: tuple[tuple[float, ...], str]) -> str:
-    """白いページに、(左・上・右・下, 色) の四角だけがある PDF。色は、名前か、灰色の明るさ（0 から 255）。"""
+def make_form(path: Path, size: tuple[int, int], *blocks: tuple[tuple[float, ...], str | int | tuple]) -> str:
+    """白いページに、(左・上・右・下, 色) の四角だけがある PDF。色は、名前か、（赤, 緑, 青）か、灰色の明るさ。"""
     with pymupdf.open() as doc:
         page = doc.new_page(width=size[0], height=size[1])
         for box, colour in blocks:
-            fill = COLOURS[colour] if isinstance(colour, str) else (colour,) * 3
+            fill = COLOURS.get(colour, colour) if isinstance(colour, (str, tuple)) else (colour,) * 3
             page.draw_rect(pymupdf.Rect(box), color=None, fill=tuple(value / 255 for value in fill))
         doc.save(str(path))
     return str(path)

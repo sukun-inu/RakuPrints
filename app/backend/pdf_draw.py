@@ -6,7 +6,9 @@ import functools
 import threading
 
 _in_use = threading.RLock()
-_INK = bytes(shade < 250 for shade in range(256))  # これより白いものは、紙に出ても見えない
+# 赤・緑・青のどれかが、これより暗ければ、紙に出ると見える。白黒にして比べると、薄い黄色の枠を見落とす。
+# スキャンした紙の地の、わずかな黄ばみは、数えない。
+_INK = bytes(shade < 245 for shade in range(256))
 
 
 def one_at_a_time(read):
@@ -24,16 +26,15 @@ def one_at_a_time(read):
     return alone
 
 
-def draw_for_print(pymupdf, page, matrix, grey: bool = False):
-    """ページを、画面用ではなく印刷用の見え方で描く。grey なら、色を付けない（1 点が 1 バイト）。
+def draw_for_print(pymupdf, page, matrix):
+    """ページを、画面用ではなく印刷用の見え方で描く。
 
     Page.get_pixmap は画面用で描くので、「印刷しない」ボタンが紙に出て、「印刷のときだけ」の透かしや印が出ない。
     """
     if not page.parent.is_pdf:
-        colours = pymupdf.csGRAY if grey else pymupdf.csRGB
-        return page.get_pixmap(matrix=matrix, colorspace=colours, alpha=False)
+        return page.get_pixmap(matrix=matrix, colorspace=pymupdf.csRGB, alpha=False)
     mupdf = pymupdf.mupdf
-    colours = mupdf.FzColorspace(mupdf.FzColorspace.Fixed_GRAY if grey else mupdf.FzColorspace.Fixed_RGB)
+    colours = mupdf.FzColorspace(mupdf.FzColorspace.Fixed_RGB)
     area = mupdf.FzIrect(*(page.rect * matrix).irect)
     try:
         pixmap = mupdf.fz_new_pixmap_with_bbox(colours, area, mupdf.FzSeparations(), 0)
@@ -53,14 +54,14 @@ def ink_box(pymupdf, page):
     200 dpi（0.13 mm 刻み）で描いて調べる。大きな図面は、もっと粗くてよい。縮めて刷るので、紙の上では同じ細かさになる。
     """
     zoom = min(200 / 72, 2400 / max(page.rect.width, page.rect.height))
-    picture = draw_for_print(pymupdf, page, pymupdf.Matrix(zoom, zoom), grey=True)
-    dots = picture.samples.translate(_INK)
-    rows = [dots[start : start + picture.width] for start in range(0, len(dots), picture.stride)]
+    picture = draw_for_print(pymupdf, page, pymupdf.Matrix(zoom, zoom))
+    marks, width = picture.samples.translate(_INK), 3 * picture.width  # 1 点に、赤・緑・青の 3 つ
+    rows = [marks[start : start + width] for start in range(0, len(marks), picture.stride)]
     used = [number for number, row in enumerate(rows) if 1 in row]
     if not used:
         return None
     left, right = min(rows[number].index(1) for number in used), max(rows[number].rindex(1) for number in used)
-    return pymupdf.Rect(left, used[0], right + 1, used[-1] + 1) / zoom
+    return pymupdf.Rect(left // 3, used[0], right // 3 + 1, used[-1] + 1) / zoom
 
 
 def first_lost_page(doc) -> int:

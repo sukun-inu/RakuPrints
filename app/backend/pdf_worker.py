@@ -32,20 +32,35 @@ def _scale_factor(mode: str, source_w: int, source_h: int, target_w: int, target
     return 1.0
 
 
-def _auto_factor(pymupdf, page, matrix, paper: QtCore.QRectF, area: QtCore.QRectF, hair: float) -> float:
+def _on_real_paper(printer, paper: QtCore.QRectF, area) -> QtCore.QRectF:
+    """刷れる範囲（area）から、本当の紙の外を除く。
+
+    Qt は、紙の大きさを 1/72 インチの単位に丸める。A5 や B4 は幅が、B5 や A3 は高さが、紙より 0.17 mm まで大きいことに
+    なっていて、その端に寄せた細い線は、紙に出ない。
+    """
+    real = printer.pageLayout().fullRect(QtGui.QPageLayout.Millimeter).size() * (printer.resolution() / 25.4)
+    too_wide, too_high = max(0, paper.width() - real.width()), max(0, paper.height() - real.height())
+    return QtCore.QRectF(area).adjusted(0, 0, -too_wide, -too_high)
+
+
+def _auto_factor(pymupdf, page, matrix, paper: QtCore.QRectF, area: QtCore.QRectF, hair: float, share: float) -> float:
     """「自動」で、刷れる範囲（area）より大きいページの倍率。
 
     ページの真ん中を紙の真ん中に置いて、線や字が刷れる範囲に入る、いちばん大きい倍率。100% は越えない。ページの端まで
     入れようとすると、A4 の書類がどれも 3% ほど縮む。「拡大・縮小をしないで印刷」と決まっている届出が、それで断られる。
 
+    share は、100% より小さい「縮小率」（98% なら 0.98）。それで縮めると入る線のために、もう 1 度縮めない。
+
     はみ出しが hair（0.17 mm）までなら、縮めない。端を測る粗さと、Qt が紙の大きさを丸めるぶんで、まわりを 5 mm あけて
-    作ってある届出が、余白 5 mm のプリンターで、99.8% になってしまう。切れるとしても、線の外側だけ。
+    作ってある届出が、余白 5 mm のプリンターで、99.8% になってしまう。切れるとしても、線の外側だけ（もっと細い線が、
+    ちょうどその幅の中にあるときだけは、消える）。
     """
     whole, ink = page.rect * matrix, ink_box(pymupdf, page)
     # 紙よりずっと大きいページは、紙いっぱいまで。原寸にすると、字の少ないページだけが、大きく、紙の端まで出る。
     largest = min(paper.width() / whole.width, paper.height() / whole.height)
     if largest >= _PAPER_SIZED:
         largest = 1.0
+    largest *= share
     if ink is None:
         return largest
     ink, middle, center = ink * matrix, (whole.tl + whole.br) / 2, paper.center()
@@ -246,9 +261,10 @@ def main() -> int:
                     max_height = int(max(1, safe_scale_rect.height()))
             base_factor = _scale_factor(pdf_scale_mode, full_size.width, full_size.height, max_width, max_height)
             if pdf_scale_mode == "auto" and pdf_center and base_factor < 1.0:
+                area, share = _on_real_paper(printer, paper_rect, scale_rect), min(1.0, scale_percent)
+                wanted = _auto_factor(pymupdf, page, matrix, paper_rect, area, target_dpi / 150, share)
                 # 測りようのないときも、ページの端まで入る倍率よりは、小さくしない。
-                area, hair = QtCore.QRectF(scale_rect), target_dpi / 150
-                base_factor = max(base_factor, _auto_factor(pymupdf, page, matrix, paper_rect, area, hair))
+                base_factor = max(base_factor, wanted / share)
             final_factor = base_factor * scale_percent
             if pdf_scale_mode == "auto":
                 fit = _scale_factor("fit", full_size.width, full_size.height, max_width, max_height)
