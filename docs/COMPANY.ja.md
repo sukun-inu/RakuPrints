@@ -5,7 +5,7 @@
 「らーく印刷」を会社で使うときに、許可や設定が要るところをまとめました。ふつうは、**1. の 2 つの行き先を許可するだけ**で、
 インストールも更新も動きます。
 
-**v0.3.3 までの版を使っているときは、はじめの 1 回だけ、3. の方法で v0.4.0 を入れてください。** 前の版は、会社のプロキシの中からは
+**v0.3.3 までの版を使っているときは、はじめの 1 回だけ、3. の方法で、いちばん新しい版を入れてください。** 前の版は、会社のプロキシの中からは
 更新できないことがあり、下の 4. と 6. に書いてあることも、まだできません。
 
 ---
@@ -18,7 +18,7 @@
 | 行き先 | 何のため |
 |---|---|
 | `https://github.com`（443） | 新しい版があるかを確かめる |
-| `https://release-assets.githubusercontent.com`（443） | 上の続き（GitHub が、ここへ回します）。新しい版の情報と、インストーラー（`.exe`、約 50 MB）を落とす |
+| `https://release-assets.githubusercontent.com`（443） | 上の続き（GitHub が、ここへ回します）。新しい版の情報と、インストーラー（`.exe`、約 35 MB）を落とす |
 
 - 確かめるのは、アプリを開いたときと、開いたままなら 1 日に 1 回
 - 名乗り（User-Agent）は `RakuPrint/版の番号`
@@ -71,7 +71,7 @@ Windows 11 の 64 ビット版で動きます。
 
 ```powershell
 # うしろの | Out-Null は、入れ終わるまで待つため。次の行で、終了コードが出る
-.\RakuPrint_Setup_0.4.0.exe /ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log" | Out-Null
+.\RakuPrint_Setup_0.4.1.exe /ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\Windows\Temp\rakuprint-setup.log" | Out-Null
 $LASTEXITCODE
 ```
 
@@ -99,10 +99,10 @@ $LASTEXITCODE
 
 ```powershell
 # 同じページにある SHA256SUMS.txt と見比べる
-Get-FileHash .\RakuPrint_Setup_0.4.0.exe -Algorithm SHA256
+Get-FileHash .\RakuPrint_Setup_0.4.1.exe -Algorithm SHA256
 
 # 公開されているソースから、GitHub の上で自動で作られたものか確かめる（GitHub CLI が要ります。v0.4.0 から）
-gh attestation verify .\RakuPrint_Setup_0.4.0.exe --repo sukun-inu/RakuPrints
+gh attestation verify .\RakuPrint_Setup_0.4.1.exe --repo sukun-inu/RakuPrints
 ```
 
 **AppLocker などで、許可したプログラムだけを動かしているとき**は、管理者が `/ALLUSERS` で入れてください。その人だけのところに

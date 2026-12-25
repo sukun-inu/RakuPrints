@@ -37,5 +37,5 @@ From v0.4.0 on, the app installs an update only if the signature of the update i
 installer are right. To check a downloaded installer yourself:
 
 ```powershell
-gh attestation verify RakuPrint_Setup_0.4.0.exe --repo sukun-inu/RakuPrints
+gh attestation verify RakuPrint_Setup_0.4.1.exe --repo sukun-inu/RakuPrints
 ```
