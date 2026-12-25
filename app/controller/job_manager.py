@@ -178,13 +178,17 @@ class JobManager(QtCore.QObject):
         self._jobs = [job for job in self._jobs if job.id not in ids]
         if len(self._jobs) != before:
             self.jobs_changed.emit()
-            worker = self._page_count_worker
-            if worker and worker.isRunning():
-                # 消したファイルを、裏で開き続けない。いまの数え上げは止めて、残りだけを数え直す。
-                worker.requestInterruption()
-                self._pending_page_count = []
-                waiting = [job for job in self._jobs if job.page_count is None and not job.page_count_failed]
-                self._queue_page_counts(waiting)
+            if self._stop_counting():  # 消したファイルを、裏で開き続けない
+                self._queue_page_counts(self._uncounted_jobs())
+
+    def count_excel_again(self) -> None:
+        """Excel の向きの決め方が変わった。横向きにするシートがあると、枚数が変わる。"""
+        self._stop_counting()
+        for job in self._jobs:
+            if job.file_type == FileType.EXCEL:
+                job.page_count, job.page_count_failed = None, False
+        self._queue_page_counts(self._uncounted_jobs())
+        self.jobs_changed.emit()
 
     def set_job_printer(self, job_id: str, printer_name: str) -> None:
         job = self.find_job_by_id(job_id)
@@ -348,6 +352,18 @@ class JobManager(QtCore.QObject):
             default_printer = self._context.settings.selected_printer
         return self._rules.resolve_printer(file_path, default_printer)
 
+    def _stop_counting(self) -> bool:
+        """動いている数え上げを、途中でやめさせる。動いていなければ、False。"""
+        worker = self._page_count_worker
+        if not worker or not worker.isRunning():
+            return False
+        worker.requestInterruption()
+        self._pending_page_count = []
+        return True
+
+    def _uncounted_jobs(self) -> list[PrintJob]:
+        return [job for job in self._jobs if job.page_count is None and not job.page_count_failed]
+
     def _queue_page_counts(self, jobs: list[PrintJob]) -> None:
         if not jobs:
             return
@@ -361,6 +377,7 @@ class JobManager(QtCore.QObject):
                 file_type=job.file_type,
                 excel_sheets=list(job.excel_sheets),
                 revision=job.page_count_revision,
+                turn_sheets=self._context.settings.excel_orientation_mode == "auto",
             )
             self._pending_page_count.append(request)
         self._start_page_count_worker()

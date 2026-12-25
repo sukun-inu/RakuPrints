@@ -3,13 +3,14 @@
 どれも本物を作って、本物のボタンを押す。`exec()`（人の返事を待って止まる）だけは、`self.answer(...)` の操作に替える。
 """
 
+import re
 import unittest
 from pathlib import Path
 
 import pywintypes
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from app.i18n import set_language
+from app.i18n import set_language, t
 from app.ui import about_dialog, printer_selector
 from app.ui.about_dialog import AboutDialog
 from app.ui.excel_orientation_dialog import ExcelOrientationDialog
@@ -306,17 +307,17 @@ class ExcelSheetSelectorTest(DialogTestCase):
 
 
 class ExcelOrientationDialogTest(DialogTestCase):
-    ITEMS = [("id1", "a.xlsx", "横向き", "表が横に長い"), ("id2", "b.xlsx", "縦向き", "表が横に長くない")]
+    ITEMS = [("id1", "a.xlsx", "4月, 明細"), ("id2", "b.xlsx", "一覧")]
 
-    def test_the_advice_is_shown_and_the_ticked_files_are_returned(self):
-        """どのファイルを横にするかを、名前と理由を見て決められる。印を外したものは返らない。"""
+    def test_the_sheets_are_shown_and_the_ticked_files_are_returned(self):
+        """どのブックを横にするかを、シートの名前を見て決められる。印を外したものは返らない。"""
 
         def untick(dialog):
             table = dialog.table
-            rows = [[table.item(row, column).text() for column in range(3)] for row in range(table.rowCount())]
+            rows = [[table.item(row, column).text() for column in range(2)] for row in range(table.rowCount())]
             self.assertEqual(rows, [list(item[1:]) for item in self.ITEMS])
             self.assertEqual(dialog.selected_job_ids(), ["id1", "id2"], "はじめは全部に印")
-            table.item(0, 3).setCheckState(Unchecked)
+            table.item(0, 2).setCheckState(Unchecked)
             self.press(dialog, Button.Ok)
 
         self.answer(ExcelOrientationDialog, untick)
@@ -399,8 +400,20 @@ class HelpDialogsTest(DialogTestCase):
         button.click()
         self.assertEqual([type(one) for one in self.asked], [notes])
 
+    def bold(self, view: QtWidgets.QTextBrowser) -> list[str]:
+        """見出しでない所の、太字。"""
+        blocks, block = [], view.document().begin()
+        while block.isValid():
+            blocks += [] if block.blockFormat().headingLevel() else [block]
+            block = block.next()
+        parts = [part.fragment() for block in blocks for part in block]
+        return [part.text() for part in parts if part.charFormat().fontWeight() >= QtGui.QFont.Bold]
+
     def test_the_usage_is_readable_in_every_language(self):
-        """使い方が空だったり、記号のまま（## など）出たりしない。"""
+        """使い方が空だったり、記号のまま（## など）出たり、違う所が太字になったりしない。
+
+        「**自動（…）**は」のように、かっこのすぐ後ろに字が続くと、そこで太字が終わらない。
+        """
         for language, title in (("ja", "使い方"), ("en", "How to Use"), ("ko", None), ("zh", None)):
             with self.subTest(language=language):
                 set_language(language)
@@ -410,6 +423,7 @@ class HelpDialogsTest(DialogTestCase):
                 self.assertGreater(len(text), 500)
                 for mark in ("##", "**", "`"):
                     self.assertNotIn(mark, text)
+                self.assertEqual(self.bold(dialog.body_view), re.findall(r"\*\*(.+?)\*\*", t("usage_body")))
                 if title:
                     self.assertEqual(dialog.windowTitle(), title)
                 dialog.show()
@@ -422,7 +436,7 @@ class SmallScreenTest(DialogTestCase):
         """1280 x 720（フル HD を 150% で使うノート PC）から、タスクバーと窓の枠を引いた広さ。下のボタンが隠れない。"""
         failures = [("とても長い名前の見積書" * 6 + ".pdf", "プリンターに問題があります。", "長い理由。" * 60)] * 30
         sheets = [f"{month} 月の売上と仕入の控え" for month in range(1, 60)]
-        books = [(str(number), "とても長い名前" * 9 + ".xlsx", "横向き", "表が横に長い") for number in range(40)]
+        books = [(str(number), "とても長い名前" * 9 + ".xlsx", ", ".join(sheets)) for number in range(40)]
         for language in ("ja", "en", "ko", "zh"):
             set_language(language)
             self.dress()

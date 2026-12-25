@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
-from app.backend.excel_backend import printed_range
+from app.backend.excel_backend import turn_sideways_if_better
 from app.backend.office_utils import quit_office
 from app.i18n import t
 from app.model.print_job import PrintJob
@@ -15,7 +15,7 @@ from app.model.print_job import PrintJob
 class ExcelOrientationResult:
     job_id: str
     file_name: str
-    recommendation: str  # "landscape" か "portrait"。調べられなかったら ""
+    sheets: list[str]  # 横向きにするシート。調べられなかったら、空
 
 
 class ExcelOrientationAnalyzer(QtCore.QThread):
@@ -50,22 +50,12 @@ class ExcelOrientationAnalyzer(QtCore.QThread):
                 workbook = None
                 try:
                     workbook = app.Workbooks.Open(job.file_path, ReadOnly=True)
-                    sheets = job.excel_sheets or [sheet.Name for sheet in workbook.Worksheets]
-                    landscape = 0
-                    portrait = 0
-                    for name in sheets:
-                        sheet = workbook.Worksheets(name)
-                        used = printed_range(sheet)
-                        width = float(used.Width)
-                        height = float(used.Height)
-                        if width > height * 1.05:
-                            landscape += 1
-                        else:
-                            portrait += 1
-                    recommendation = "landscape" if landscape > portrait else "portrait"
-                    results.append(ExcelOrientationResult(job.id, job.file_name, recommendation))
+                    # 隠したシートは紙に出ない（-1 は xlSheetVisible）。
+                    sheets = job.excel_sheets or [s.Name for s in workbook.Worksheets if s.Visible == -1]
+                    turned = [name for name in sheets if turn_sideways_if_better(workbook.Worksheets(name))]
+                    results.append(ExcelOrientationResult(job.id, job.file_name, turned))
                 except Exception:
-                    results.append(ExcelOrientationResult(job.id, job.file_name, ""))
+                    results.append(ExcelOrientationResult(job.id, job.file_name, []))
                 finally:
                     if workbook is not None:
                         try:

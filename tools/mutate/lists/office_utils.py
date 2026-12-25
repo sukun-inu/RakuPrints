@@ -22,6 +22,7 @@ MUTS = [
     ),
     ("渡した Excel が、保存するかを聞かずに閉じる", P, "    app.DisplayAlerts = True  #", "    pass  #"),
     ("渡した Excel が、手を放したとたんに終わる", P, "        app.UserControl = True  #", "        pass  #"),
+    ("渡した Excel で、利用者のマクロが動かない", P, "        app.EnableEvents = True  #", "        pass  #"),
     (
         "UserControl を変えられない Word を、断られたと思って、30 秒待つ",
         P,

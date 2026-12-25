@@ -111,6 +111,13 @@ class QuitOfficeTest(OfficeTestCase):
                 self.assertFalse(quit_office(app, printer=USUAL))
                 self.assertEqual(app.effective_printer(), USUAL)
 
+    def test_the_macros_of_the_user_run_again(self):
+        """シートを数えるために止めたところで、利用者の書類が入ってきた。止めたまま渡すと、マクロが黙って動かない。"""
+        app = self.used("Excel", "書類")
+        app.EnableEvents = False
+        self.assertFalse(quit_office(app))
+        self.assertTrue(app.EnableEvents)
+
     def test_a_printer_that_is_gone_does_not_spoil_the_hand_over(self):
         """印刷している間に、いつものプリンターが消えた。それでも、保存するかは聞かれるようにして渡す。"""
         self.office.refused_printers = {USUAL}

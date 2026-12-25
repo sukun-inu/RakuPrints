@@ -245,6 +245,34 @@ MUTS = [
         "            duplex = DuplexMode.LONG_EDGE\n",
     ),
     (
+        "向きの決め方を変えても、枚数が前のまま",
+        P,
+        "            self._job_manager.count_excel_again()\n",
+        "            pass\n",
+    ),
+    (
+        "枚数の変わらない切り替えでも、全部のブックを数え直す",
+        P,
+        '        if "auto" in (before, mode):',
+        "        if True:",
+    ),
+    (
+        "「自動で調整」をやめても、枚数が前のまま",
+        P,
+        '        if "auto" in (before, mode):',
+        '        if mode == "auto":',
+    ),
+    (
+        "前の決め方のまま、数え直す",
+        P,
+        "        self._context.update_setting(excel_orientation_mode=mode)\n"
+        '        if "auto" in (before, mode):  # 「確認してから」と「変更しない」は、どちらもファイルの向きで数える\n'
+        "            self._job_manager.count_excel_again()\n",
+        '        if "auto" in (before, mode):\n'
+        "            self._job_manager.count_excel_again()\n"
+        "        self._context.update_setting(excel_orientation_mode=mode)\n",
+    ),
+    (
         "Excel の向きの選び方を覚えない",
         P,
         "        self._context.update_setting(excel_orientation_mode=mode)\n",
@@ -504,7 +532,19 @@ MUTS = [
         "        if self._orientation_analyzer and self._orientation_analyzer.isRunning():\n",
         "        if False:\n",
     ),
-    ("判定できないブックのことまで聞く", P, "            if result.recommendation\n", ""),
+    (
+        "横向きにするシートの無いブックのことまで聞く",
+        P,
+        " for result in results if result.sheets]",
+        " for result in results]",
+    ),
+    ("どのシートが横向きになるのかを見せない", P, '", ".join(result.sheets)', '""'),
+    (
+        "聞かなかったブックに、前の答えが残る",
+        P,
+        "        for job in excel_jobs:\n            job.excel_auto_orientation = job.id in selected_ids\n",
+        "        for job in excel_jobs:\n            job.excel_auto_orientation |= job.id in selected_ids\n",
+    ),
     # --- 数・ログ・ヘルプ ---
     (
         "失敗の数に、完了の数を出す",

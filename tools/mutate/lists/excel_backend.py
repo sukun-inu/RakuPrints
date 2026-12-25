@@ -144,8 +144,91 @@ MUTS = [
         '(auto_mode == "ask" and job.excel_auto_orientation)',
         "job.excel_auto_orientation",
     ),
-    ("縦と横が逆", P, "    if width > height * 1.05:", "    if width < height * 1.05:"),
-    ("わずかに横長なだけで横にする", P, "    if width > height * 1.05:", "    if width > height:"),
+    (
+        "シートを選んで印刷すると、横向きにしない",
+        P,
+        "                        turn_sideways_if_better(sheet)\n"
+        "                    _apply_sheet_centering(sheet)\n                    sheet.PrintOut(",
+        "                        pass\n"
+        "                    _apply_sheet_centering(sheet)\n                    sheet.PrintOut(",
+    ),
+    (
+        "ブックまるごとの印刷だと、横向きにしない",
+        P,
+        "                        turn_sideways_if_better(sheet)\n"
+        "                    _apply_sheet_centering(sheet)\n                workbook.PrintOut(",
+        "                        pass\n"
+        "                    _apply_sheet_centering(sheet)\n                workbook.PrintOut(",
+    ),
+    (
+        "横向きで保存してある表を、縦に戻す",
+        P,
+        "if setup.Orientation != _PORTRAIT or float(area.Width)",
+        "if float(area.Width)",
+    ),
+    ("縦に長い名簿まで、横向きにする", P, " or float(area.Width) <= float(area.Height) * 1.05:", ":"),
+    ("わずかに横長なだけで横向きにする", P, "float(area.Height) * 1.05:", "float(area.Height):"),
+    ("1 枚に入る様式でも、向きを変えて数え直す", P, "        if pages < 2:", "        if False:"),
+    ("枚数が減らなくても、横向きにする", P, "if 0 < pages_sideways < pages or", "if 0 < pages_sideways <= pages or"),
+    (
+        "横向きの枚数が分からないのに、横向きにする",
+        P,
+        "if 0 < pages_sideways < pages or",
+        "if pages_sideways < pages or",
+    ),
+    (
+        "分かれていた列が 1 枚に収まるのに、縦のまま",
+        P,
+        " or (pages_sideways == pages and 0 < across_sideways < across):",
+        ":",
+    ),
+    (
+        "枚数が増えても、列が収まるなら横向きにする",
+        P,
+        "(pages_sideways == pages and 0 < across_sideways < across)",
+        "(0 < across_sideways < across)",
+    ),
+    (
+        "横向きにしても列が分かれたままなのに、横向きにする",
+        P,
+        "and 0 < across_sideways < across)",
+        "and across_sideways)",
+    ),
+    (
+        "横向きの列の数が分からないのに、横向きにする",
+        P,
+        "and 0 < across_sideways < across)",
+        "and across_sideways < across)",
+    ),
+    ("Excel が答えた、でたらめな列の数を信じる", P, "across if across <= pages else 0", "across"),
+    ("試したあとで、元の向きに戻さない", P, "        setup.Orientation = _PORTRAIT\n", ""),
+    (
+        "向きを変えさせないシートがあると、印刷が止まる",
+        P,
+        "    except Exception:\n        pass  # 設定を",
+        "    except ZeroDivisionError:\n        pass  # 設定を",
+    ),
+    (
+        "列の数を答えない Excel だと、枚数まで分からないことにする",
+        P,
+        "        pages = int(sheet.PageSetup.Pages.Count) or pages_in_front(sheet)\n"
+        "        across = int(sheet.VPageBreaks.Count) + 1\n",
+        "        across = int(sheet.VPageBreaks.Count) + 1\n"
+        "        pages = int(sheet.PageSetup.Pages.Count) or pages_in_front(sheet)\n",
+    ),
+    (
+        "「ページ レイアウト」で保存したブックの、前に出ていない表が、分かれて出る",
+        P,
+        "Pages.Count) or pages_in_front(sheet)\n",
+        "Pages.Count)\n",
+    ),
+    ("前に出さずに、聞き直す", P, "        sheet.Activate()\n", ""),
+    (
+        "シートのマクロを動かして、見えない窓の返事を待ち続ける",
+        P,
+        "    app.EnableEvents = False  # 前に",
+        "    pass  # 前に",
+    ),
     ("左右の中央に寄せない", P, "        sheet.PageSetup.CenterHorizontally = True", "        pass"),
     (
         "中央に寄せさせないシートを、印刷できない",

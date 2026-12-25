@@ -327,57 +327,125 @@ class PrinterPaperTest(ExcelBackendTest):
 
 
 class OrientationTest(ExcelBackendTest):
+    """`pages=(2, 1)` は、縦向きだと 2 枚、横向きにすると 1 枚になるシート（tests/fake_office.py）。"""
+
     def setUp(self):
         super().setUp()
-        self.put(Sheet("横長", size=WIDE), Sheet("縦長", size=TALL))
-
-    def test_each_sheet_gets_the_orientation_that_fits_it(self):
-        """横長の表を縦の紙に出すと、右側の列が 2 枚目に分かれる。シートを選んでも、選ばなくても同じ。"""
         self.context.settings.excel_orientation_mode = "auto"
-        for sheets in ([], ["横長", "縦長"]):
-            with self.subTest(sheets=sheets):
-                self.office.printouts.clear()
-                self.print(excel_sheets=sheets)
-                self.assertEqual(self.orientations(), {"横長": LANDSCAPE, "縦長": PORTRAIT})
 
-    def test_a_sheet_saved_as_landscape_is_turned_back_when_it_is_tall(self):
-        """「自動」は、ブックに残っている向きより中身を優先する。"""
-        self.context.settings.excel_orientation_mode = "auto"
-        self.office.files[BOOK].Worksheets("縦長").PageSetup.Orientation = LANDSCAPE
+    def sideways(self, **sheets: dict) -> set[str]:
+        """横向きで出たシート。シートを選んで印刷しても、ブックまるごとでも、同じになること。"""
+        found = []
+        for chosen in ([], list(sheets)):
+            self.office.printouts.clear()
+            self.put(*(Sheet(name, **values) for name, values in sheets.items()))
+            self.print(excel_sheets=chosen)
+            printed = self.orientations()
+            self.assertEqual(list(printed), list(sheets))
+            found.append({name for name, orientation in printed.items() if orientation == LANDSCAPE})
+        self.assertEqual(*found)
+        return found[0]
+
+    def test_a_table_that_portrait_paper_splits_is_turned(self):
+        """横長の表を縦の紙に出すと、右の列だけが別の紙になり、並べないと読めない。"""
+        split = {"集計": {"size": WIDE, "pages": (2, 1)}, "明細": {"size": WIDE, "pages": (6, 4)}}
+        self.assertEqual(self.sideways(**split), {"集計", "明細"})
+
+    def test_everything_else_keeps_the_orientation_of_the_file(self):
+        """国の様式は、縦の紙に入るように作ってある。横長というだけで横にすると、紙の上のほうに小さく出る。
+
+        横向きで保存してある表は、縦に長くても、そのほうが枚数が減るとしても、作った人が決めたとおりに。
+        """
+        forms = {
+            "様式": {"size": WIDE},
+            "名簿": {"size": TALL, "pages": (2, 1)},
+            "横の様式": {"size": TALL, "pages": (1, 2), "landscape": True},
+            "横の表": {"size": WIDE, "pages": (3, 4), "landscape": True},
+        }
+        self.assertEqual(self.sideways(**forms), {"横の様式", "横の表"})
+
+    def test_a_table_is_not_turned_when_that_saves_no_paper(self):
+        """紙が増えるか、横にしても列が分かれたままなら、作った人が決めた向きのほうがよい。試したあとは、元に戻す。"""
+        tables = {
+            "増える": {"size": WIDE, "pages": (2, 3), "breaks": ((0, 2), (1, 0))},
+            "同じ": {"size": WIDE, "pages": 3, "breaks": (0, 2)},
+        }
+        self.assertEqual(self.sideways(**tables), set())
+
+    def test_columns_that_come_together_are_worth_the_same_number_of_sheets(self):
+        """縦だと左右の 2 枚、横だと上下の 2 枚。枚数は同じでも、1 件が 1 行のまま読めるのは、横のほう。"""
+        self.assertEqual(self.sideways(一覧={"size": WIDE, "pages": 2, "breaks": ((0, 1), (1, 0))}), {"一覧"})
+
+    def test_a_sheet_behind_the_others_is_asked_in_front(self):
+        """「ページ レイアウト」で保存したブックは、前に出ていないシートを、0 枚と答える。信じると、表が分かれる。"""
+        behind = {
+            "明細": {"size": WIDE, "pages": 0, "in_front": (2, 1)},
+            "一覧": {"size": WIDE, "pages": 0, "in_front": 2, "breaks": ((0, 1), (1, 0))},
+            "様式": {"size": WIDE, "pages": 0, "in_front": 1},
+        }
+        self.assertEqual(self.sideways(**behind), {"明細", "一覧"})
+
+    def test_a_sheet_that_is_only_just_wider_keeps_its_orientation(self):
+        """ほぼ正方形の表が、数ミリの差で横になったり縦になったりしないように、5% までは横長と見ない。"""
+        nearly = {
+            "ほぼ正方形": {"size": (105, 100), "pages": (2, 1)},
+            "少し横長": {"size": (106, 100), "pages": (2, 1)},
+        }
+        self.assertEqual(self.sideways(**nearly), {"少し横長"})
+
+    def test_only_the_print_area_decides_the_orientation(self):
+        """A4 縦の請求書の右に、計算用の列を並べたブックは多い。紙に出ない所まで見ると、縦の様式が横向きで出る。"""
+        sheets = {
+            "請求書": {"size": WIDE, "print_area": TALL, "pages": (2, 1)},
+            "工程表": {"size": TALL, "print_area": WIDE, "pages": (2, 1)},
+        }
+        self.assertEqual(self.sideways(**sheets), {"工程表"})
+
+    def test_a_number_excel_cannot_give_turns_nothing(self):
+        """何枚になるか分からないまま横にすると、1 枚に入っていた様式が崩れる。Excel は、でたらめな数も答える。"""
+        odd = {
+            "縦が 0": {"size": WIDE, "pages": (0, 1)},
+            "横が 0": {"size": WIDE, "pages": (2, 0)},
+            "どちらも 0": {"size": WIDE, "pages": 0, "breaks": ((0, 1), (1, 0))},
+            "答えない": {"size": WIDE, "pages": None, "breaks": ((0, 1), (1, 0))},
+            "列が答えない": {"size": WIDE, "pages": 2},
+            "枚数より多い列": {"size": WIDE, "pages": 2, "breaks": (0, (7, 1))},
+            "横だと枚数より多い列": {"size": WIDE, "pages": 4, "breaks": (0, (3, 9))},
+        }
+        self.assertEqual(self.sideways(**odd), set())
+
+    def test_a_sheet_that_lets_nobody_turn_it_is_still_printed(self):
+        """向きを変えられないだけで、印刷ごと止めない。ファイルの向きで出す。"""
+        for stubborn in ({"refuse": ["Orientation"]}, {"unreadable": ["Orientation"]}):
+            for chosen in ([], ["保護"]):
+                with self.subTest(stubborn, chosen=chosen):
+                    self.office.printouts.clear()
+                    self.put(Sheet("保護", size=WIDE, pages=(2, 1), **stubborn))
+                    self.print(excel_sheets=chosen)
+                    self.assertEqual([part for part, _, _ in self.printed()], ["保護"])
+
+    def test_sheets_that_fit_are_not_made_to_wait(self):
+        """向きを変えて数え直すと、1 シートに 1 秒近くかかる。30 シートの様式集では、刷り始めるまで 30 秒待たされる。"""
+        sheets = [Sheet("様式", size=WIDE), Sheet("名簿", size=TALL, pages=9), Sheet("横", size=WIDE, landscape=True)]
+        self.put(*sheets)
         self.print()
-        self.assertEqual(self.orientations()["縦長"], PORTRAIT)
-
-    def test_a_sheet_that_is_only_just_wider_stays_portrait(self):
-        """ほぼ正方形の表が、数ミリの差で横になったり縦になったりしないように、5% までは縦のまま。"""
-        self.context.settings.excel_orientation_mode = "auto"
-        self.put(Sheet("ほぼ正方形", size=(105, 100)), Sheet("少し横長", size=(106, 100)))
-        self.print()
-        self.assertEqual(self.orientations(), {"ほぼ正方形": PORTRAIT, "少し横長": LANDSCAPE})
+        self.assertEqual([sheet.Name for sheet in sheets if "Orientation" in sheet.PageSetup._written], [])
 
     def test_when_asked_only_the_workbooks_the_user_agreed_to_are_turned(self):
-        """「毎回きく」では、はいと答えたブックだけ向きを変える。断ったブックを勝手に変えない。"""
+        """「確認してから」では、チェックを付けたブックだけ向きを変える。外したブックを勝手に変えない。"""
         self.context.settings.excel_orientation_mode = "ask"
         for agreed, expected in ((True, LANDSCAPE), (False, PORTRAIT)):
             with self.subTest(agreed=agreed):
-                self.put(Sheet("横長", size=WIDE))
+                self.put(Sheet("横長", size=WIDE, pages=(2, 1)))
                 self.print(excel_auto_orientation=agreed)
                 self.assertEqual(self.orientations()["横長"], expected)
 
     def test_turned_off_it_never_touches_the_orientation(self):
         """自分で向きを決めて保存している人の設定は、前にきいたときの答えが残っていても変えない。"""
-        self.context.settings.excel_orientation_mode = "off"
+        self.context.settings.excel_orientation_mode = "none"
+        self.put(Sheet("横長", size=WIDE, pages=(2, 1)))
         self.print(excel_auto_orientation=True)
-        self.assertEqual(self.orientations(), {"横長": PORTRAIT, "縦長": PORTRAIT})
-
-    def test_only_the_print_area_decides_the_orientation(self):
-        """A4 縦の請求書の右に、計算用の列を並べたブックは多い。紙に出ない所まで見ると、縦の様式が横向きで出る。"""
-        self.context.settings.excel_orientation_mode = "auto"
-        self.put(Sheet("請求書", size=WIDE, print_area=TALL), Sheet("工程表", size=TALL, print_area=WIDE))
-        for sheets in ([], ["請求書", "工程表"]):
-            with self.subTest(sheets=sheets):
-                self.office.printouts.clear()
-                self.print(excel_sheets=sheets)
-                self.assertEqual(self.orientations(), {"請求書": PORTRAIT, "工程表": LANDSCAPE})
+        self.assertEqual(self.orientations(), {"横長": PORTRAIT})
 
 
 class CenteringTest(ExcelBackendTest):

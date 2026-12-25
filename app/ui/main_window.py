@@ -500,7 +500,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._job_manager.apply_settings_to_jobs()
 
     def _on_excel_orientation_mode_changed(self, mode: str) -> None:
+        before = self._context.settings.excel_orientation_mode
         self._context.update_setting(excel_orientation_mode=mode)
+        if "auto" in (before, mode):  # 「確認してから」と「変更しない」は、どちらもファイルの向きで数える
+            self._job_manager.count_excel_again()
 
     def _on_pdf_auto_rotate_changed(self, enabled: bool) -> None:
         self._context.update_setting(pdf_auto_rotate=enabled)
@@ -1074,25 +1077,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self._orientation_analyzer.wait()
             self._start_excel_orientation_analysis(excel_jobs)
             return
-        items = [
-            (
-                result.job_id,
-                result.file_name,
-                t(f"excel_orientation_{result.recommendation}"),
-                t(f"excel_orientation_why_{result.recommendation}"),
-            )
-            for result in results
-            if result.recommendation
-        ]
+        items = [(result.job_id, result.file_name, ", ".join(result.sheets)) for result in results if result.sheets]
+        selected_ids: list[str] = []
         if items:
             selected_ids, ok = ExcelOrientationDialog.get_selection(items, self)
             if not ok:
                 self._pending_jobs = []
                 return
-            pending_ids = {job.id for job in self._pending_jobs}
-            for job in self._job_manager.jobs():
-                if job.id in pending_ids and job.file_type == FileType.EXCEL:
-                    job.excel_auto_orientation = job.id in selected_ids
+        for job in excel_jobs:
+            job.excel_auto_orientation = job.id in selected_ids
         self._start_pending_jobs()
 
     def _on_excel_orientation_failed(self, message: str) -> None:

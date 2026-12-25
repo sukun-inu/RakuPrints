@@ -22,13 +22,13 @@ class PageCountWorkerTest(OfficeTestCase):
         self.requests: list[PageCountRequest] = []
         self.answers: list[tuple[str, object, int]] = []
 
-    def ask(self, file_type: FileType, content=None, sheets=(), name: str = "") -> str:
+    def ask(self, file_type: FileType, content=None, sheets=(), name: str = "", turn: bool = False) -> str:
         """1 件ぶんの頼みを足して、その番号を返す。`content` は Office の文書（か、開いたときの例外）。"""
         job_id = name or f"{len(self.requests) + 1}"
         path = f"C:/文書/{job_id}"
         if content is not None:
             self.office.files[path] = content
-        self.requests.append(PageCountRequest(job_id, path, file_type, list(sheets), 100 + len(self.requests)))
+        self.requests.append(PageCountRequest(job_id, path, file_type, list(sheets), 100 + len(self.requests), turn))
         return job_id
 
     def ask_pdf(self, pages: int) -> str:
@@ -75,11 +75,37 @@ class CountTest(PageCountWorkerTest):
         job = self.ask(EXCEL, book, sheets=["売上", "経費"])
         self.assertEqual(self.count(), {job: 6})
 
+    def test_a_sheet_that_will_be_turned_is_counted_the_way_it_comes_out(self):
+        """印刷するときに横向きにするシートは、縦向きの枚数を見せると、出てくる紙より多い。"""
+        for turn, pages in ((True, 6), (False, 9)):
+            for chosen in ([], ["明細", "様式"]):
+                with self.subTest(turn=turn, chosen=chosen):
+                    self.requests, self.answers = [], []
+                    book = Workbook(Sheet("明細", size=(400, 200), pages=(8, 5)), Sheet("様式", size=(400, 200)))
+                    job = self.ask(EXCEL, book, sheets=chosen, turn=turn)
+                    self.assertEqual(self.count(), {job: pages})
+
     def test_the_page_breaks_are_counted_when_excel_does_not_give_the_pages(self):
         """古い Excel は Pages に答えない。縦 2 つ・横 1 つの改ページなら、3 x 2 で 6 枚。"""
         broken = self.ask(EXCEL, Workbook(Sheet("売上", pages=None, breaks=(2, 1))))
         single = self.ask(EXCEL, Workbook(Sheet("売上", pages=None, breaks=(0, 0))))
         self.assertEqual(self.count(), {broken: 6, single: 1})
+
+    def test_sheets_with_nothing_on_them_use_no_paper(self):
+        """使っていない Sheet2 と Sheet3 が残ったブックは多い。1 枚ずつと数えると、出てくる紙より多い。"""
+        blank = [Sheet(name, pages=0, breaks=(0, 0)) for name in ("Sheet2", "Sheet3")]
+        for chosen in ([], ["請求書", "Sheet2"]):
+            with self.subTest(chosen=chosen):
+                self.requests, self.answers = [], []
+                job = self.ask(EXCEL, Workbook(Sheet("請求書", pages=2), *blank), sheets=chosen)
+                self.assertEqual(self.count(), {job: 2})
+
+    def test_a_sheet_that_says_zero_is_asked_again_in_front(self):
+        """「ページ レイアウト」で保存した国の様式。改ページの数から出すと、5 枚のブックが、2 千万枚になる。"""
+        sheets = [Sheet("第１面", pages=3), Sheet("第２面", pages=0, breaks=(1023, 22126), in_front=2)]
+        job = self.ask(EXCEL, Workbook(*sheets))
+        self.assertEqual(self.count(), {job: 5})
+        self.assertTrue(self.office.apps[0].EnableEvents)
 
     def test_a_protected_sheet_is_still_counted(self):
         """保護されたシートは、改ページの表示を変えさせない。それでも枚数は読める。"""
@@ -138,6 +164,7 @@ class FailureTest(PageCountWorkerTest):
         self.ask(WORD, Document(pages=0))
         self.ask(PPT, Presentation(slides=0))
         self.ask(EXCEL, Workbook())
+        self.ask(EXCEL, Workbook(Sheet("Sheet1", pages=0, breaks=(0, 0))))
         self.ask(EXCEL, Workbook(Sheet("売上", pages=3), Sheet("経費", pages=None)))
         self.assertEqual(set(self.count().values()), {FAILED})
 
@@ -154,6 +181,18 @@ class FailureTest(PageCountWorkerTest):
         """無いシートを 0 枚と数えて足すと、少ない枚数を信じて紙が足りなくなる。"""
         job = self.ask(EXCEL, Workbook(Sheet("売上", pages=4)), sheets=["売上", "旧シート"])
         self.assertEqual(self.count(), {job: FAILED})
+
+    def test_a_sheet_that_cannot_be_asked_again_is_a_failure(self):
+        """0 枚と答えたまま、前に出せないシート。0 枚と数えて足すと、紙が足りなくなる。ほかの行は、数える。"""
+
+        class StuckSheet(Sheet):
+            def Activate(self) -> None:
+                raise ComError("Worksheet クラスの Activate メソッドが失敗しました。")
+
+        stuck = self.ask(EXCEL, Workbook(Sheet("売上", pages=4), StuckSheet("様式", pages=0, breaks=(1023, 22126))))
+        good = self.ask(EXCEL, Workbook(Sheet("売上", pages=2)))
+        self.assertEqual(self.count(), {stuck: FAILED, good: 2})
+        self.assertTrue(self.office.apps[0].EnableEvents)
 
     def test_an_unknown_kind_of_file_fails_alone(self):
         """数え方の無いもの。ほかの行は数える。"""

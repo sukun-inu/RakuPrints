@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from PySide6 import QtCore
 
+from app.backend.excel_backend import pages_in_front, turn_sideways_if_better
 from app.backend.office_utils import hand_over, quit_office
 from app.backend.pdf_draw import one_at_a_time
 from app.backend.ppt_backend import open_slides, quit_powerpoint, start_powerpoint
@@ -18,6 +19,7 @@ class PageCountRequest:
     file_type: FileType
     excel_sheets: list[str]
     revision: int
+    turn_sheets: bool = False  # 「Excelの向き」が「自動で調整」
 
 
 class PageCountWorker(QtCore.QThread):
@@ -77,7 +79,7 @@ class PageCountWorker(QtCore.QThread):
                             excel_app.Visible = False
                             if hasattr(excel_app, "DisplayAlerts"):
                                 excel_app.DisplayAlerts = False
-                        count = _count_excel(req.file_path, excel_app, req.excel_sheets)
+                        count = _count_excel(req.file_path, excel_app, req.excel_sheets, req.turn_sheets)
                     elif req.file_type == FileType.PPT:
                         if not com_ready:
                             raise RuntimeError("pywin32 is required.")
@@ -178,7 +180,7 @@ def _count_word(file_path: str, app, constants) -> int:
     return count
 
 
-def _count_excel(file_path: str, app, sheet_names: list[str]) -> int:
+def _count_excel(file_path: str, app, sheet_names: list[str], turn_sheets: bool) -> int:
     workbook = None
     try:
         workbook = app.Workbooks.Open(file_path, ReadOnly=True)
@@ -191,8 +193,10 @@ def _count_excel(file_path: str, app, sheet_names: list[str]) -> int:
             total = int(workbook.Charts.Count)
         for name in sheets:
             sheet = workbook.Worksheets(name)
+            if turn_sheets:
+                turn_sideways_if_better(sheet)
             count = _excel_sheet_pages(sheet)
-            if count is None or count <= 0:
+            if count is None:
                 raise RuntimeError("Failed to read Excel pages.")
             total += count
     except Exception as exc:
@@ -209,21 +213,20 @@ def _count_excel(file_path: str, app, sheet_names: list[str]) -> int:
 
 
 def _excel_sheet_pages(sheet) -> int | None:
+    """紙に出る枚数。何も書いていないシートは 0（紙に出ない）。分からなければ None。"""
     try:
         sheet.DisplayPageBreaks = True
     except Exception:
         pass
     try:
-        pages = sheet.PageSetup.Pages
-        count = int(pages.Count)
-        if count > 0:
-            return count
+        count = int(sheet.PageSetup.Pages.Count)
     except Exception:
-        pass
+        count = None  # 古い Excel。改ページの数から出す
     try:
-        h_breaks = int(sheet.HPageBreaks.Count)
-        v_breaks = int(sheet.VPageBreaks.Count)
-        return max(1, (h_breaks + 1) * (v_breaks + 1))
+        if count is None:
+            return (int(sheet.HPageBreaks.Count) + 1) * (int(sheet.VPageBreaks.Count) + 1)
+        # 0 のときの改ページの数は、でたらめ（5 枚のブックが、2 千万枚になる）。
+        return count or pages_in_front(sheet)
     except Exception:
         return None
 

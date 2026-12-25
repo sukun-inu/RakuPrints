@@ -32,6 +32,8 @@ Excel が利用者の PC に居座り、ファイルが「使用中」のまま�
   文書を閉じた直後からになる。聞き直すあいだの時計は偽物で、待った秒数が `office.waited` に残る
 - Excel は、プリンターを自分の書き方（「名前 on Ne01:」）で答える。番号は、Windows が利用者ごとに付けたもので、
   プリンターのポート（USB001 など）とは違う。ほかの書き方を受け取るかは、PC によって違う（`refused_printers`）
+- Excel は、「ページ レイアウト」の表示で保存したブックの、前に出ていないシートを、書いてあっても 0 枚と答える
+  （国の様式で確かめた）。`Sheet(pages=0, in_front=4)` と書く。前に出すと、そのシートのマクロが動く
 - Word でプリンターを選ぶと、Windows の既定のプリンターまで、それに変わる（これも Microsoft の説明）
 - Word の余白は 0〜1584 ポイントで、外れると断る。章ごとに違う値は 9999999 と答える（これも Microsoft の説明）
 - `win32com.client.constants` は、makepy を動かしていない PC では空。`generate_constants()` で動かした PC になる
@@ -182,8 +184,10 @@ class PageSetup:
         self.__dict__.update({name: value for name, value in values.items() if name not in set(unreadable)})
         self.__dict__["_refuse"] = set(refuse)
         self.__dict__["_unreadable"] = set(unreadable)
+        self.__dict__["_written"] = []  # 書かれた名前。本物では、向きを 1 度変えるのに 0.5 秒かかる
 
     def __setattr__(self, name: str, value: Any) -> None:
+        self._written.append(name)
         if name in self._refuse:
             raise ComError(f"{name} を設定できません")
         if name.endswith("Margin") and not 0 <= value <= 1584:
@@ -227,10 +231,22 @@ class OfficeFile:
         office.printouts.append(Printout(self.path, part, copies, self.app.effective_printer(), setup, background))
 
 
+class Count:
+    """ページや改ページの数。（縦向きのとき, 横向きのとき）の組なら、聞かれたときの向きで答える。"""
+
+    def __init__(self, setup: PageSetup, answer: int | tuple[int, int]) -> None:
+        self._setup, self._answer = setup, answer
+
+    @property
+    def Count(self) -> int:
+        return self._answer if isinstance(self._answer, int) else self._answer[self._setup.Orientation - 1]
+
+
 class Sheet:
     """`size` は使っている範囲の幅と高さ。`print_area` は、印刷範囲を決めてあるときの、その幅と高さ。
 
-    `pages` が None なら Pages に答えず、`breaks`（横・縦の改ページ）だけ。
+    `pages` が None なら Pages に答えず、`breaks`（横・縦の改ページ）だけ。どの数も、`Count` に書いた組にできる。
+    `in_front` は、前に出したあとで答えるページの数。`landscape` は、横向きで保存してあるシート。
     """
 
     VISIBLE, HIDDEN = -1, 0  # xlSheetVisible, xlSheetHidden
@@ -239,13 +255,15 @@ class Sheet:
         self,
         name: str,
         size: tuple[float, float] = (100, 200),
-        pages: int | None = 1,
-        breaks: tuple[int, int] | None = None,
+        pages: int | tuple[int, int] | None = 1,
+        breaks: tuple[int | tuple[int, int], int | tuple[int, int]] | None = None,
         paper: int = EXCEL_CONSTANTS["xlPaperA4"],
         refuse: Iterable[str] = (),
         unreadable: Iterable[str] = (),
         print_area: tuple[float, float] | None = None,
         hidden: bool = False,
+        landscape: bool = False,
+        in_front: int | tuple[int, int] | None = None,
     ) -> None:
         self.Name = name
         self.Visible = self.HIDDEN if hidden else self.VISIBLE
@@ -255,17 +273,27 @@ class Sheet:
             refuse,
             unreadable,
             PaperSize=paper,
-            Orientation=1,
+            Orientation=2 if landscape else 1,
             CenterHorizontally=False,
             CenterVertically=False,
             PrintArea="$A$1:$H$50" if print_area else "",
         )
         if pages is not None:
-            self.PageSetup.Pages = SimpleNamespace(Count=pages)
+            self.PageSetup.Pages = Count(self.PageSetup, pages)
         if breaks is not None:
-            self.HPageBreaks = SimpleNamespace(Count=breaks[0])
-            self.VPageBreaks = SimpleNamespace(Count=breaks[1])
+            self.HPageBreaks, self.VPageBreaks = (Count(self.PageSetup, answer) for answer in breaks)
+        self._in_front = in_front
         self.book: Workbook | None = None
+
+    @property
+    def Application(self) -> FakeApp:
+        return self.book.app
+
+    def Activate(self) -> None:
+        if self.Application.EnableEvents:
+            self.Application.office.problems.append("シートのマクロを動かした（窓を出されると、返事を待って固まる）")
+        if self._in_front is not None:
+            self.PageSetup.Pages = Count(self.PageSetup, self._in_front)
 
     def Range(self, address: str) -> SimpleNamespace:
         if not address or address != self.PageSetup.PrintArea:
@@ -497,6 +525,7 @@ class ExcelApp(SeparateApp):
 
     ActivePrinter = property(active_printer, choose)
     UserControl = False  # このままだと、手を放したときに終わる
+    EnableEvents = True  # False だと、ブックやシートのマクロが、ひとりでに動かない
 
     @property
     def Workbooks(self) -> SimpleNamespace:
@@ -646,6 +675,8 @@ class FakeOffice:
                 found.append(f"確認の窓を止めたまま、返した: {type(app).__name__}")
             elif app.running and app.guests and not app.UserControl:
                 found.append(f"手を放すと、利用者の書類ごと終わる: {type(app).__name__}")
+            elif app.running and not getattr(app, "EnableEvents", True):
+                found.append(f"マクロを止めたまま、返した: {type(app).__name__}")
             elif app.running and app.guests and app.effective_printer() != self.win32print.default:
                 found.append(f"この印刷のプリンターを選んだまま、渡した: {type(app).__name__}")
         found += ["CoInitialize と CoUninitialize の数が合わない"] if any(self._com_users.values()) else []

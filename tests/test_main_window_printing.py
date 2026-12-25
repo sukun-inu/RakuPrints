@@ -14,7 +14,6 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from app.controller.excel_orientation_analyzer import ExcelOrientationResult
 from app.controller.job_executor import JobExecutor
-from app.i18n import set_language
 from app.model.print_job import JobStatus
 from app.ui import main_window
 from app.ui.excel_orientation_dialog import ExcelOrientationDialog
@@ -581,9 +580,10 @@ class FakeAnalyzer(QtCore.QObject):
         if self.running:
             raise AssertionError("the window would freeze until Excel has finished")
 
-    def finish(self, recommendations: dict[str, str]) -> None:
+    def finish(self, sheets: dict[str, list[str]]) -> None:
+        """`sheets` は、ファイルの名前と、その中の、横向きにするシート。"""
         self.running = False
-        results = [ExcelOrientationResult(job.id, job.file_name, recommendations[job.file_name]) for job in self.jobs]
+        results = [ExcelOrientationResult(job.id, job.file_name, sheets[job.file_name]) for job in self.jobs]
         self.completed.emit(results)
 
     def fail(self, message: str) -> None:
@@ -613,52 +613,51 @@ class AskingTheOrientationTest(PrintingTestCase):
         return any(one.isVisible() for one in self.window.findChildren(QtWidgets.QProgressDialog))
 
     def test_the_answer_decides_which_workbooks_are_turned(self):
-        """印を外したものまで向きが変わると、縦のつもりの表が横で出る。"""
-        self.open_with("a.pdf", "横.xlsx", "縦.xlsx", "外.xlsx")
+        """印を外したものまで向きが変わると、縦のつもりの表が横で出る。前に付けた印が残っていても、変えない。"""
+        self.open_with("a.pdf", "横.xlsx", "縦.xlsx", "様式.xlsx", "外.xlsx")
         self.manager.set_job_enabled(self.job("外.xlsx").id, False)
-        self.job("縦.xlsx").excel_auto_orientation = True
+        for name in ("縦.xlsx", "様式.xlsx"):
+            self.job(name).excel_auto_orientation = True
 
         def untick_the_second(dialog):
-            dialog.table.item(1, 3).setCheckState(QtCore.Qt.Unchecked)
+            self.assertEqual(dialog.table.rowCount(), 2, "横向きにするシートの無いブックのことは、聞かない")
+            dialog.table.item(1, 2).setCheckState(QtCore.Qt.Unchecked)
             dialog.accept()
 
         self.answer(ExcelOrientationDialog, untick_the_second)
         self.start()
         self.assertTrue(self.checking())
-        self.assertEqual([job.file_name for job in self.analyzer().jobs], ["横.xlsx", "縦.xlsx"])
+        self.assertEqual([job.file_name for job in self.analyzer().jobs], ["横.xlsx", "縦.xlsx", "様式.xlsx"])
         self.assertEqual(self.executors, [], "答えを聞く前に刷り始めない")
 
-        self.analyzer().finish({"横.xlsx": "landscape", "縦.xlsx": "portrait"})
+        self.analyzer().finish({"横.xlsx": ["4月"], "縦.xlsx": ["控え"], "様式.xlsx": []})
         self.wait_for_printing()
         self.assertFalse(self.checking())
-        self.assertEqual(self.backends.files(), ["a.pdf", "横.xlsx", "縦.xlsx"])
-        self.assertTrue(self.job("横.xlsx").excel_auto_orientation)
-        self.assertFalse(self.job("縦.xlsx").excel_auto_orientation)
+        self.assertEqual(self.backends.files(), ["a.pdf", "横.xlsx", "縦.xlsx", "様式.xlsx"])
+        turned = [job.file_name for job in self.manager.jobs() if job.excel_auto_orientation]
+        self.assertEqual(turned, ["横.xlsx"])
 
-    def test_the_advice_is_given_in_the_language_of_the_screen(self):
-        """英語の画面に「横向き」と出ても、読めない人は、どちらを選べばよいか分からない。"""
-        self.open_with("横.xlsx", "縦.xlsx")
-        set_language("en")
+    def test_the_question_names_the_sheets(self):
+        """20 シートのブックで、どれが横向きになるのかが分からないと、答えようがない。"""
+        self.open_with("横.xlsx")
         shown = []
 
         def read(dialog):
-            table = dialog.table
-            shown.extend(table.item(row, column).text() for row in range(2) for column in (1, 2))
+            shown.extend(dialog.table.item(0, column).text() for column in range(2))
             dialog.reject()
 
         self.answer(ExcelOrientationDialog, read)
         self.start()
-        self.analyzer().finish({"横.xlsx": "landscape", "縦.xlsx": "portrait"})
+        self.analyzer().finish({"横.xlsx": ["4月", "明細"]})
         self.process_events()
-        wide, tall = "The table is wider than it is tall", "The table is not wider than it is tall"
-        self.assertEqual(shown, ["Landscape", wide, "Portrait", tall])
+        self.assertEqual(shown, ["横.xlsx", "4月, 明細"])
 
     def test_cancelling_the_question_prints_nothing(self):
         """やめたのに PDF だけ出る、も含めて、何も出ない。"""
         self.open_with("a.pdf", "横.xlsx")
         self.answer(ExcelOrientationDialog, lambda dialog: dialog.reject())
         self.start()
-        self.analyzer().finish({"横.xlsx": "landscape"})
+        self.analyzer().finish({"横.xlsx": ["4月"]})
         self.process_events()
         self.assertEqual(len(self.asked), 1)
         self.assertEqual(self.executors, [])
@@ -670,15 +669,15 @@ class AskingTheOrientationTest(PrintingTestCase):
         self.answer(ExcelOrientationDialog, lambda dialog: dialog.accept())
         self.select("b.xlsx")
         self.window.print_selected_action.trigger()
-        self.analyzer().finish({"b.xlsx": "landscape"})
+        self.analyzer().finish({"b.xlsx": ["4月"]})
         self.wait_for_printing()
         self.assertEqual(self.backends.files(), ["b.xlsx"])
 
-    def test_workbooks_that_cannot_be_judged_are_printed_without_a_question(self):
+    def test_workbooks_that_stay_as_they_are_are_printed_without_a_question(self):
         """中身の無い質問を出さない。印刷は止めない。"""
         self.open_with("a.xlsx")
         self.start()
-        self.analyzer().finish({"a.xlsx": ""})
+        self.analyzer().finish({"a.xlsx": []})
         self.wait_for_printing()
         self.assertEqual(self.asked, [])
         self.assertEqual(self.backends.files(), ["a.xlsx"])
@@ -699,7 +698,7 @@ class AskingTheOrientationTest(PrintingTestCase):
         self.answer(ExcelOrientationDialog, lambda dialog: dialog.accept())
         self.start()
         self.start()
-        self.analyzer().finish({"a.xlsx": "縦向き"})
+        self.analyzer().finish({"a.xlsx": ["4月"]})
         self.wait_for_printing()
         self.assertEqual(self.backends.files(), ["a.xlsx"])
 
@@ -733,7 +732,7 @@ class AskingTheOrientationTest(PrintingTestCase):
             self.select("b.pdf")
             self.window.print_selected_action.trigger()
             self.wait_for_printing()
-            self.analyzer().finish({"a.xlsx": ""})
+            self.analyzer().finish({"a.xlsx": []})
             self.process_events()
             self.assertEqual(len(self.executors), 1)
             self.assertEqual(self.backends.files(), ["b.pdf"])
@@ -755,10 +754,10 @@ class AskingTheOrientationTest(PrintingTestCase):
             self.select("b.xlsx")
             self.window.print_selected_action.trigger()
             self.assertTrue(self.checking(), "押したのに何も起きないように見える")
-            self.analyzers[0].finish({"a.xlsx": "横向き", "b.xlsx": "横向き"})
+            self.analyzers[0].finish({"a.xlsx": ["4月"], "b.xlsx": ["4月"]})
             self.assertEqual(self.asked, [], "選んでいないファイルのことまで聞かない")
             self.assertEqual([job.file_name for job in self.analyzers[1].jobs], ["b.xlsx"])
-            self.analyzers[1].finish({"b.xlsx": "横向き"})
+            self.analyzers[1].finish({"b.xlsx": ["4月"]})
             self.wait_for_printing()
             self.assertFalse(self.checking())
             self.assertEqual(self.backends.files(), ["b.xlsx"])

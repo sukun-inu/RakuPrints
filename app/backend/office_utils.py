@@ -60,6 +60,7 @@ def _give_back(app, printer: str) -> None:
     app.DisplayAlerts = True  # 止めたままだと、利用者が閉じるときに、保存するかを聞かれない
     with contextlib.suppress(AttributeError):  # Word では変えられない（窓が出ていれば残る）
         app.UserControl = True  # このアプリが手を放しても、終わらない
+        app.EnableEvents = True  # 止めたままだと、利用者のブックのマクロが、何も言わずに動かない
     if printer:
         app.ActivePrinter = printer
 

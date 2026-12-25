@@ -21,6 +21,7 @@ from app.i18n import t
 from app.model.print_job import PrintJob
 
 _LOG = logging.getLogger(__name__)
+_PORTRAIT, _LANDSCAPE = 1, 2  # XlPageOrientation
 
 
 def _resolve_printer_name(job: PrintJob) -> str:
@@ -123,7 +124,7 @@ class ExcelBackend:
                     if paper_const is not None:
                         sheet.PageSetup.PaperSize = paper_const
                     if auto_orientation:
-                        sheet.PageSetup.Orientation = _suggest_sheet_orientation(sheet, win32com.client.constants)
+                        turn_sideways_if_better(sheet)
                     _apply_sheet_centering(sheet)
                     sheet.PrintOut(Copies=job.copies)
             else:
@@ -131,7 +132,7 @@ class ExcelBackend:
                     if paper_const is not None:
                         sheet.PageSetup.PaperSize = paper_const
                     if auto_orientation:
-                        sheet.PageSetup.Orientation = _suggest_sheet_orientation(sheet, win32com.client.constants)
+                        turn_sideways_if_better(sheet)
                     _apply_sheet_centering(sheet)
                 workbook.PrintOut(Copies=job.copies)
             _wait_for_print_queue(app)
@@ -222,10 +223,49 @@ def printed_range(sheet):
     return sheet.UsedRange
 
 
-def _suggest_sheet_orientation(sheet, constants) -> int:
-    used = printed_range(sheet)
-    width = float(used.Width)
-    height = float(used.Height)
-    if width > height * 1.05:
-        return getattr(constants, "xlLandscape", 2)
-    return getattr(constants, "xlPortrait", 1)
+def turn_sideways_if_better(sheet) -> bool:
+    """縦向きのままだと右の列が別の紙に分かれる、横長の表だけを、横向きにする。したら True。
+
+    ほかは、ファイルの向きのまま。形だけを見て決めると、縦向きに作ってある様式が、横向きの紙の上のほうに小さく出る。
+    印刷・印刷の前の確認・一覧の枚数が、同じこの関数で決める。違うと、見せたものと違う紙が出る。
+    """
+    try:
+        setup, area = sheet.PageSetup, printed_range(sheet)
+        if setup.Orientation != _PORTRAIT or float(area.Width) <= float(area.Height) * 1.05:
+            return False
+        pages, across = _spread(sheet)
+        if pages < 2:  # 1 枚に入っているか、数えられなかった。変えて数え直すと、1 シートに 1 秒近くかかる
+            return False
+        setup.Orientation = _LANDSCAPE
+        pages_sideways, across_sideways = _spread(sheet)
+        # 枚数が減るか、同じ枚数でも、分かれる列が減るとき。
+        if 0 < pages_sideways < pages or (pages_sideways == pages and 0 < across_sideways < across):
+            return True
+        setup.Orientation = _PORTRAIT
+    except Exception:
+        pass  # 設定を読ませない・変えさせないシートも、ファイルの向きで印刷する
+    return False
+
+
+def _spread(sheet) -> tuple[int, int]:
+    """いまの向きで何枚になり、横に何枚並ぶか。分からないものは 0（Excel が、でたらめな数を答えることがある）。"""
+    pages = across = 0
+    with contextlib.suppress(Exception):
+        pages = int(sheet.PageSetup.Pages.Count) or pages_in_front(sheet)
+        across = int(sheet.VPageBreaks.Count) + 1
+    return pages, across if across <= pages else 0
+
+
+def pages_in_front(sheet) -> int:
+    """0 枚と答えたシートを前に出して、もう 1 度聞く。何も書いていないシートなら、0 のまま。
+
+    「ページ レイアウト」の表示で保存したブックは、前に出ていないシートを、書いてあっても 0 枚と答える。
+    """
+    app = sheet.Application
+    events = app.EnableEvents
+    app.EnableEvents = False  # 前に出すと動くマクロが窓を出すと、見えないまま返事を待って、止まる
+    try:
+        sheet.Activate()
+        return int(sheet.PageSetup.Pages.Count)
+    finally:
+        app.EnableEvents = events

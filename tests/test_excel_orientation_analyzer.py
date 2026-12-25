@@ -1,4 +1,4 @@
-"""印刷の前に出す「横向きがおすすめ」の見立て（app/controller/excel_orientation_analyzer.py）。Excel は偽物。"""
+"""印刷の前に聞く、横向きにするシート（app/controller/excel_orientation_analyzer.py）。Excel は偽物。"""
 
 import unittest
 
@@ -9,7 +9,8 @@ from app.model.print_job import FileType, PrintJob
 from tests.fake_office import ComError, OfficeTestCase, Sheet, Workbook
 from tests.support import wait_until
 
-WIDE, TALL = (400, 200), (200, 400)
+WIDE = {"size": (400, 200), "pages": (2, 1)}  # 縦向きだと 2 枚に分かれ、横向きにすると 1 枚に入る
+FORM = {"size": (400, 200)}  # 横長でも、縦向きで 1 枚に入る
 
 
 class ExcelOrientationAnalyzerTest(OfficeTestCase):
@@ -17,10 +18,10 @@ class ExcelOrientationAnalyzerTest(OfficeTestCase):
         super().setUp()
         self.failures: list[str] = []
 
-    def book(self, name: str, *sizes: tuple[float, float], **values) -> PrintJob:
-        """`sizes` の大きさの表が Sheet1 から順に並んだブックを置き、その 1 件を返す。"""
+    def book(self, name: str, *sheets: dict, **values) -> PrintJob:
+        """`sheets` の中身のシートが Sheet1 から順に並んだブックを置き、その 1 件を返す。"""
         path = f"C:/帳票/{name}"
-        self.office.files[path] = Workbook(*(Sheet(f"Sheet{n}", size=size) for n, size in enumerate(sizes, 1)))
+        self.office.files[path] = Workbook(*(Sheet(f"Sheet{n}", **sheet) for n, sheet in enumerate(sheets, 1)))
         return self.job(path, FileType.EXCEL, **values)
 
     def analyzer(self, *jobs: PrintJob) -> tuple[ExcelOrientationAnalyzer, list]:
@@ -30,36 +31,28 @@ class ExcelOrientationAnalyzerTest(OfficeTestCase):
         analyzer.failed.connect(self.failures.append)
         return analyzer, completed
 
-    def analyze(self, *jobs: PrintJob) -> dict[str, str]:
+    def analyze(self, *jobs: PrintJob) -> dict[str, list[str]]:
         analyzer, completed = self.analyzer(*jobs)
         analyzer.run()
         self.assertEqual(len(completed), 1)
         self.assertEqual([result.job_id for result in completed[0]], [job.id for job in jobs])
-        return {result.file_name: result.recommendation for result in completed[0]}
+        return {result.file_name: result.sheets for result in completed[0]}
 
-    def test_the_shape_of_the_table_decides_the_orientation(self):
-        """見立てを信じて「はい」を押す。逆だと、横長の表の右側が 2 枚目に分かれて出る。"""
-        found = self.analyze(self.book("横長.xlsx", WIDE), self.book("縦長.xlsx", TALL))
-        self.assertEqual(found, {"横長.xlsx": "landscape", "縦長.xlsx": "portrait"})
-
-    def test_a_table_that_is_only_just_wider_stays_portrait(self):
-        """印刷のときの判断（5% までは縦）とそろえる。見立てと違う向きで出ると、何を信じてよいか分からない。"""
-        found = self.analyze(self.book("ほぼ正方形.xlsx", (105, 100)), self.book("少し横長.xlsx", (106, 100)))
-        self.assertEqual(list(found.values()), ["portrait", "landscape"])
-
-    def test_the_majority_of_the_sheets_decides_and_a_tie_stays_portrait(self):
-        """見立てはブックに 1 つ。半々なら、紙の普通の向きのままにする。"""
-        found = self.analyze(
-            self.book("横が多い.xlsx", WIDE, TALL, WIDE),
-            self.book("縦が多い.xlsx", TALL, WIDE, TALL),
-            self.book("半々.xlsx", WIDE, TALL),
-        )
-        self.assertEqual(list(found.values()), ["landscape", "portrait", "portrait"])
+    def test_the_sheets_that_printing_would_turn_are_named(self):
+        """この答えを見て「はい」を押す。印刷するときと決め方が違うと、見せたのと違う向きで出る。"""
+        found = self.analyze(self.book("集計.xlsx", WIDE, FORM, WIDE), self.book("様式.xlsx", FORM, FORM))
+        self.assertEqual(found, {"集計.xlsx": ["Sheet1", "Sheet3"], "様式.xlsx": []})
 
     def test_only_the_selected_sheets_are_looked_at(self):
-        """印刷しないシートの形に引きずられて、向きを決めない。"""
-        found = self.analyze(self.book("売上.xlsx", TALL, WIDE, TALL, excel_sheets=["Sheet2"]))
-        self.assertEqual(found["売上.xlsx"], "landscape")
+        """印刷しないシートのことまで聞かれても、答えようがない。"""
+        found = self.analyze(self.book("売上.xlsx", WIDE, FORM, WIDE, excel_sheets=["Sheet2", "Sheet3"]))
+        self.assertEqual(found["売上.xlsx"], ["Sheet3"])
+
+    def test_a_hidden_sheet_is_not_asked_about(self):
+        """ブックを開いても見えないシートの名前を出すと、何のことか分からない。紙にも出ない。"""
+        self.assertEqual(
+            self.analyze(self.book("売上.xlsx", WIDE, {**WIDE, "hidden": True})), {"売上.xlsx": ["Sheet1"]}
+        )
 
     def test_a_broken_workbook_does_not_spoil_the_others(self):
         """1 冊が開けないだけで、残りの見立てまで出なくなるのを防ぐ。"""
@@ -67,12 +60,12 @@ class ExcelOrientationAnalyzerTest(OfficeTestCase):
         self.office.files[broken.file_path] = ComError("ファイルが壊れています")
         gone = self.book("シート無し.xlsx", WIDE, excel_sheets=["旧シート"])
         found = self.analyze(broken, gone, self.book("横長.xlsx", WIDE))
-        self.assertEqual(found, {"壊れた.xlsx": "", "シート無し.xlsx": "", "横長.xlsx": "landscape"})
+        self.assertEqual(found, {"壊れた.xlsx": [], "シート無し.xlsx": [], "横長.xlsx": ["Sheet1"]})
         self.assertEqual(self.failures, [])
 
     def test_the_workbooks_are_only_read_and_excel_is_closed_afterwards(self):
         """見るだけのつもりが、共有のブックをつかんだり、Excel を残したりしない。"""
-        jobs = [self.book("a.xlsx", WIDE), self.book("b.xlsx", TALL)]
+        jobs = [self.book("a.xlsx", WIDE), self.book("b.xlsx", FORM)]
         self.analyze(*jobs)
         self.assertEqual([self.office.files[job.file_path].read_only for job in jobs], [True, True])
         self.assertEqual(len(self.office.apps), 1, "ブックごとに Excel を起こすと、1 冊に数秒ずつ待たされる")
@@ -105,28 +98,22 @@ class ExcelOrientationAnalyzerTest(OfficeTestCase):
             wait_until(lambda: bool(completed or self.failures))
         finally:
             analyzer.wait(10000)
-        self.assertEqual([result.recommendation for result in completed[0]], ["landscape"])
-
-    def test_only_the_print_area_is_looked_at(self):
-        """紙に出ない計算用の列まで見て「横向きがおすすめ」と言うと、縦の請求書が横向きで出てくる。"""
-        bill = self.book("請求書.xlsx", WIDE)
-        self.office.files[bill.file_path] = Workbook(Sheet("Sheet1", size=WIDE, print_area=TALL))
-        self.assertEqual(self.analyze(bill)["請求書.xlsx"], "portrait")
+        self.assertEqual([result.sheets for result in completed[0]], [["Sheet1"]])
 
     def test_trouble_while_closing_one_book_neither_spoils_the_rest_nor_leaves_excel_behind(self):
         """共有フォルダーのブックは、閉じるときにエラーになることがある。見終わった分まで「解析できません」にしない。"""
         trouble = self.book("共有.xlsx", WIDE)
         self.office.files[trouble.file_path].close_error = ComError("サーバーに接続できません")
         self.office.quit_error = ComError("RPC サーバーを利用できません")
-        found = self.analyze(trouble, self.book("縦長.xlsx", TALL))
-        self.assertEqual(list(found.values()), ["landscape", "portrait"])
+        found = self.analyze(trouble, self.book("様式.xlsx", FORM))
+        self.assertEqual(list(found.values()), [["Sheet1"], []])
         self.assertEqual(self.failures, [])
 
     def test_a_workbook_the_user_opens_meanwhile_stays_open(self):
         """「確認中」の窓を待つ間に、エクスプローラーで開いたブックが、調べ終わると、打ちかけのまま消える。"""
         book = self.book("a.xlsx", WIDE)
         self.office.opened_by_the_user[book.file_path] = "書類"
-        self.assertEqual(self.analyze(book), {"a.xlsx": "landscape"})
+        self.assertEqual(self.analyze(book), {"a.xlsx": ["Sheet1"]})
         self.assertTrue(self.office.apps[0].running)
 
     def test_closing_the_app_stops_the_check_and_closes_excel(self):
@@ -138,7 +125,7 @@ class ExcelOrientationAnalyzerTest(OfficeTestCase):
                 QtCore.QThread.currentThread().requestInterruption()  # この 1 冊の途中で、アプリが閉じられた
                 super().Close(SaveChanges)
 
-        self.office.files[first.file_path] = LastBook(Sheet("Sheet1", size=WIDE))
+        self.office.files[first.file_path] = LastBook(Sheet("Sheet1", **WIDE))
         analyzer, completed = self.analyzer(first, second)
         analyzer.start()
         self.assertTrue(analyzer.wait(10000))

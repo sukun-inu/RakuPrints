@@ -110,6 +110,16 @@ class SurvivingARestartTest(SettingsTestCase):
 
 
 class CommonSettingsTest(SettingsTestCase):
+    def test_the_pages_are_counted_again_when_sheets_are_turned_or_not(self):
+        """「自動で調整」から変えると、横向きになるはずだったシートの枚数が変わる。ほかの 2 つは、枚数が同じ。"""
+        again = self.patch(self.manager, "count_excel_again")
+        self.open_window()
+        counts = []
+        for mode in ("ask", "none", "auto"):
+            again.side_effect = lambda: counts.append(self.context.settings.excel_orientation_mode)
+            self.pick(self.panel.excel_orientation_combo, mode)
+        self.assertEqual(counts, ["ask", "auto"], "新しい設定を覚えてから、数える")
+
     def test_copies_duplex_and_paper_reach_files_already_in_the_list(self):
         """並べたあとで部数を変えるのは、いつもの使い方。古い部数のまま出てはいけない。"""
         self.manager.add_files(["C:/a.pdf", "C:/b.docx"])
