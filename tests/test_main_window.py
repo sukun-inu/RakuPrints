@@ -927,6 +927,20 @@ class PreviewTest(MainWindowTestCase):
         self.process_events()
         self.assertEqual((self.previewed(), len(self.rendered)), ([self.job("a.pdf").file_path], 1))
 
+    def test_the_number_of_pages_comes_back_to_the_preview_once_it_is_counted_again(self):
+        """「Excelの向き」を変えると、数え直す。選び直すまで枚数が消えたままだと、数えられなかったように見える。"""
+        self.manager.add_files(["C:/帳票.xlsx"])
+        window = self.open_window()
+        window.preview_toggle_action.trigger()
+        self.select("帳票.xlsx")
+        job, card = self.job("帳票.xlsx"), window.preview_panel.preview_list.item(0)
+        for mode, pages in (("ask", 2), ("auto", 3)):
+            self.pick(self.panel.excel_orientation_combo, mode)
+            self.assertEqual(card.text(), f"帳票.xlsx\n{t('label_excel')}")
+            self.manager._on_page_count_ready(job.id, pages, job.page_count_revision)
+            self.assertEqual(card.text(), f"帳票.xlsx\n{t('label_excel')}・{pages} ページ")
+        self.assertEqual(len(self.rendered), 1)
+
     def test_typing_the_number_of_copies_is_not_interrupted_by_the_preview(self):
         """プレビューを開いたまま「25」部と打つと、「2」で窓が前に出て「5」が届かず、2 部だけ印刷される。"""
         self.open_window()

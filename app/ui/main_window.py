@@ -261,6 +261,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._job_manager.jobs_changed.connect(self._update_status)
         self._job_manager.job_updated.connect(self._update_status)
+        self._job_manager.job_updated.connect(self.preview_panel.refresh_text)
         self._job_manager.jobs_changed.connect(self._update_selection_actions)
         self._job_manager.jobs_changed.connect(self._refresh_preview_selection)
         self._job_manager.jobs_changed.connect(self._refresh_printer_button)

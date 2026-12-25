@@ -928,13 +928,55 @@ class ZoomTest(PreviewTestCase):
         self.assertEqual(self.renders, drawn, "開けないファイルも、開こうとし直さない（Word だと、そのたびに起動する）")
         self.assertIn(t("preview_failed"), self.panel.preview_list.item(1).text())
 
+    def test_a_number_of_pages_that_comes_later_is_written_on_the_card(self):
+        """数え終わるのは、並べたあと。並べ直すと、大きく見ている絵がぼやけて、描き直しに Excel をもう一度起こす。"""
+        job, broken = self.pdf("a.pdf", "cyan", size=A5), self.pdf("broken.pdf", "red")
+        Path(broken.file_path).write_bytes(CORRUPT_PDF)
+        self.panel.set_zoom("custom", 400)
+        self.show_jobs(job, broken)
+        drawn, view = list(self.renders), self.panel.preview_list
+        told = {
+            "数え終わった": lambda: [self.panel.refresh_text(each.id) for each in (job, broken)],
+            "渡し直された": lambda: self.panel.set_jobs([job, broken]),
+        }
+        for how, tell in told.items():
+            for pages in (3, None, 4):
+                with self.subTest(how=how, pages=pages):
+                    job.page_count = broken.page_count = pages
+                    tell()
+                    said = t("preview_pages_fmt", kind=t("label_pdf"), count=pages) if pages else t("label_pdf")
+                    self.assertEqual(view.item(0).text(), f"a.pdf\n{said}")
+                    self.assertIn(t("preview_failed"), view.item(1).text(), "開けないことまで、消えた")
+                    self.assertGreater(self.panel._images_by_job[job.id].height(), 1000)
+        self.settle()
+        self.assertEqual(self.renders, drawn)
+        self.panel.refresh_text("一覧に無いもの")
+
+    def test_a_file_that_opens_the_second_time_no_longer_says_that_it_cannot(self):
+        """まだ写している途中のファイルは、開けない。写し終わってから大きくすると、中身と「表示できません」が並ぶ。"""
+        job = self.pdf("a.pdf", "red")
+        Path(job.file_path).write_bytes(CORRUPT_PDF)
+        self.show_jobs(job)
+        self.assertIn(t("preview_failed"), self.panel.preview_list.item(0).text())
+        self.pdf("a.pdf", "cyan")
+        self.panel.set_zoom("custom", 400)
+        self.settle()
+        self.assertEqual(self.colour(job), "cyan")
+        self.assertNotIn(t("preview_failed"), self.panel.preview_list.item(0).text())
+
+    def test_a_file_chosen_again_does_not_say_that_it_cannot_before_it_was_tried(self):
+        """Word を開くには何秒もかかる。その間、前の「表示できません」が残っていると、直したファイルなのに、諦める。"""
+        job = self.pdf("a.pdf", "red")
+        Path(job.file_path).write_bytes(CORRUPT_PDF)
+        self.show_jobs(job)
+        self.pdf("a.pdf", "cyan")
+        self.panel.set_jobs([job])
+        self.assertNotIn(t("preview_failed"), self.panel.preview_list.item(0).text())
+
     def test_the_same_file_with_something_new_is_shown_anew(self):
-        """ページ数は、あとから分かる。中身を直して保存したときも、選んでいるものを渡し直せば、新しいほうが出る。"""
+        """中身を直して保存したあと、選んでいるものを渡し直せば、新しいほうが出る。"""
         job = self.pdf("a.pdf", "cyan")
         self.show_jobs(job)
-        job.page_count = 3
-        self.panel.set_jobs([job])
-        self.assertIn(t("preview_pages_fmt", kind=t("label_pdf"), count=3), self.panel.preview_list.item(0).text())
         self.pdf("a.pdf", "yellow", "yellow")
         self.show_jobs(job)
         self.assertEqual(self.colour(job), "yellow")

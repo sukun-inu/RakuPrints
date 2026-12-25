@@ -635,6 +635,12 @@ MUTS = [
     ("落としたフォルダーが並ばない", P, "self._job_manager.add_paths(paths)", "self._job_manager.add_files(paths)"),
     ("メニューの上を通ると、件数が消えたままになる", P, "lambda text: None if text else self._update_status()", "str"),
     (
+        "数え終わっても、プレビューに枚数が戻らない",
+        P,
+        "        self._job_manager.job_updated.connect(self.preview_panel.refresh_text)\n",
+        "",
+    ),
+    (
         "既定のプリンターが変わっても、前の名前のまま",
         P,
         "        self._job_manager.jobs_changed.connect(self._refresh_printer_button)\n",

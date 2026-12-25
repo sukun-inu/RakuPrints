@@ -66,8 +66,8 @@ MUTS = [
     (
         "ページ数を出さない",
         P,
-        "        if job.page_count is not None:\n            detail",
-        "        if False:\n            detail",
+        "        elif job.page_count is not None:\n            detail",
+        "        elif False:\n            detail",
     ),
     ("Word を Excel と呼ぶ", P, 'return t("label_word")', 'return t("label_excel")'),
     # --- 選び直し ---
@@ -90,7 +90,7 @@ MUTS = [
         "        if False:\n",
     ),
     (
-        "ページ数が分かっても、中身が変わっても、前のカードのまま",
+        "中身が変わっても、前のカードのまま",
         P,
         "cards == self._cards:",
         "[card[0] for card in cards] == [card[0] for card in self._cards]:",
@@ -118,8 +118,8 @@ MUTS = [
     (
         "外したファイルまで、あとから描く",
         P,
-        '        self._requests.clear()\n        self._asked_edges.clear()\n        self.loading_label.setText("")\n',
-        '        self._asked_edges.clear()\n        self.loading_label.setText("")\n',
+        "        self._requests.clear()\n        self._asked_edges.clear()\n        self._failed.clear()\n",
+        "        self._asked_edges.clear()\n        self._failed.clear()\n",
     ),
     (
         "選び直しても前のカードが残る",
@@ -300,8 +300,8 @@ MUTS = [
     (
         "見えている絵の下に「表示できません」と出す",
         P,
-        " and job_id not in self._images_by_job:\n",
-        ":\n",
+        "            if job_id not in self._images_by_job:\n                self._failed",
+        "            if True:\n                self._failed",
     ),
     (
         "拡大した絵が 120 枚もたまる",
@@ -424,7 +424,21 @@ MUTS = [
         "pix = draw_for_print(pymupdf, page, pymupdf.Matrix(zoom, zoom))",
         "pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)",
     ),
-    ("描けなかったのに、何も言わない", P, "item.setText(f\"{job.file_name}\\n{t('preview_failed')}\")", "pass"),
+    ("描けなかったのに、何も言わない", P, "                self._failed.add(job_id)\n", ""),
+    ("選び直したファイルに、開いてみる前から「表示できません」と出す", P, "        self._failed.clear()\n", ""),
+    ("あとから開けても、「表示できません」のまま", P, "        self._failed.discard(job_id)", "        #"),
+    (
+        "ページ数が分かっても、カードに出ない",
+        P,
+        "            item.setText(self._item_text(job))\n",
+        "            pass\n",
+    ),
+    (
+        "渡し直されても、ページ数が前のまま",
+        P,
+        "            for job in shown:\n                self.refresh_text(job.id)\n",
+        "",
+    ),
     (
         "全画面で描けなかったのに、何も言わない",
         P,
