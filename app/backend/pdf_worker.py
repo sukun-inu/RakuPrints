@@ -78,6 +78,14 @@ def _auto_factor(pymupdf, page, matrix, paper: QtCore.QRectF, area: QtCore.QRect
     return min(largest, *((room - 1) / reach for room, reach in sides if reach > 0))
 
 
+def _ask_for_copies(printer: QtPrintSupport.QPrinter, copies: int) -> None:
+    if copies > 0:
+        printer.setCopyCount(copies)
+    if copies > 1:
+        # 1 部ずつそろえる。言わないと、Qt は「そろえる」に印を付けずに送り、見落とすドライバーでは、そろわない。
+        printer.setCollateCopies(True)
+
+
 def _next_sheet(printer: QtPrintSupport.QPrinter, number: int) -> None:
     # newPage は、断られても例外を出さない。見ないで進むと、このページのないまま「完了」になる。
     if not printer.newPage():
@@ -176,8 +184,7 @@ def main() -> int:
         printer.setDocName(Path(file_path).name)
         if printer_name and not select_printer(printer, printer_name):
             raise Refusal("pdf_refused_printer", f"Printer not found: {printer_name}")
-        if copies > 0:
-            printer.setCopyCount(copies)
+        _ask_for_copies(printer, copies)
         if duplex == "長辺とじ":
             printer.setDuplex(QtPrintSupport.QPrinter.DuplexLongSide)
         elif duplex == "短辺とじ":

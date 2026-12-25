@@ -86,6 +86,9 @@ class FilePrinter(Printer):
     def setCopyCount(self, count: int) -> None:
         self.told.append(("copies", count))
 
+    def setCollateCopies(self, on: bool) -> None:
+        self.told.append(("sorted", on))
+
     def setDuplex(self, duplex) -> None:
         self.told.append(("duplex", duplex))
 
@@ -849,7 +852,7 @@ class PrinterSettingsTest(PdfWorkerTestCase):
             with self.subTest(duplex=label):
                 told = self.told(printer_name=SLIPS, copies=3, duplex=label)
                 # 名前を変えると、部数と両面の設定は新しいプリンターの既定に戻る。だから名前が必ず先。
-                self.assertEqual(told, [("name", SLIPS), ("copies", 3), ("duplex", duplex)])
+                self.assertEqual(told, [("name", SLIPS), ("copies", 3), ("sorted", True), ("duplex", duplex)])
 
     def test_without_a_name_the_default_printer_is_left_selected(self):
         """空の名前を渡すと、Qt は「プリンターなし」にして、PDF ファイルへ書き出してしまう。"""

@@ -125,6 +125,7 @@ class FakeWin32Print:
         self.default = USUAL
         self.papers: dict[str, list[str]] = {}
         self.refused_as_default: set[str] = set()
+        self.most_copies, self.sorts = 999, 1  # 1 件で頼める部数と、1 部ずつそろえられるか（1 か 0）
         self.capability_calls: list[str] = []
         self.open_handles: list[str] = []
         self.port_is_required = True
@@ -172,15 +173,16 @@ class FakeWin32Print:
     def ClosePrinter(self, handle: str) -> None:
         self.open_handles.remove(handle)
 
-    def DeviceCapabilities(self, name: str, port: str, capability: int) -> list[str]:
+    def DeviceCapabilities(self, name: str, port: str, capability: int) -> Any:
         if port is None and self.port_is_required:
             raise TypeError("None is not a valid string in this context")
         self.capability_calls.append(name)
-        if capability != 16:
-            raise ComError("聞いているものが違います")
         if name not in self.papers:
             raise ComError("プリンター名が無効です")
-        return list(self.papers[name])
+        answers = {16: list(self.papers[name]), 18: self.most_copies, 22: self.sorts}
+        if capability not in answers:
+            raise ComError("聞いているものが違います")
+        return answers[capability]
 
 
 class PageSetup:

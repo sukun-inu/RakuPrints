@@ -30,6 +30,7 @@ def _require_win32print():
 _CACHE_TTL_SECONDS = 60 * 60
 _CACHE_FILE_NAME = "printer_paper_cache.json"
 _DC_PAPERNAMES = 16  # win32con.DC_PAPERNAMES（win32print には無い）
+_DC_COPIES, _DC_COLLATE = 18, 22  # 1 件で頼める部数と、1 部ずつそろえられるか
 
 # Word と Excel の印刷のために、Windows の既定のプリンターを借りる（default_printer_lent_to）。
 _LENT_MUTEX = "RakuPrintDefaultPrinter"  # 順番。らーく印刷を 2 つ開いていても、借りるのは 1 件ずつ
@@ -133,6 +134,14 @@ def list_paper_sizes(printer_name: str) -> list[str]:
         return sizes
     except Exception:
         return cached_sizes or []
+
+
+def sorts_copies(printer_name: str, copies: int) -> bool:
+    """その部数を 1 件で頼んで、1 部ずつそろえて出してもらえるか。分からないプリンターには、任せない。"""
+    with contextlib.suppress(Exception):
+        ask = _require_win32print().DeviceCapabilities
+        return ask(printer_name, "", _DC_COLLATE) == 1 and ask(printer_name, "", _DC_COPIES) >= copies
+    return False
 
 
 def excel_printer_names(printer_name: str) -> Iterator[str]:
